@@ -55,9 +55,12 @@ export function reopenSteps(detailsNodes, keys) {
     }
 }
 
-/** The Debug Log copy button: take the full log (even while the panel is folded) and do not toggle the panel. */
-export function onDebugLogCopyClick(event, button, pre) {
-    if (event && typeof event.stopPropagation === "function") event.stopPropagation();
+/** Put the full Debug Log on the copy button so Nautobot's ClipboardJS can copy it
+    even while the panel is folded (the <pre> is display:none, so the target is empty).
+    Do not stop the click: ClipboardJS listens on the document and shows the same
+    "Copied!" notice as the User Log. The button sits outside the fold toggle, so
+    the panel stays shut. */
+export function prepareDebugLogCopy(button, pre) {
     const text = pre ? (pre.textContent || "") : "";
     if (button) button.setAttribute("data-clipboard-text", text);
     return text;

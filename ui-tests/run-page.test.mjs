@@ -7,7 +7,7 @@ import {
     isTerminal,
     lineCountLabel,
     nextPollDelay,
-    onDebugLogCopyClick,
+    prepareDebugLogCopy,
     openStepKeys,
     progressClass,
     reopenSteps,
@@ -68,14 +68,11 @@ test("text from a run is escaped before it goes into the page", () => {
     assert.equal(escapeHtml(null), "");
 });
 
-test("copying the debug log uses the full text and does not toggle the panel", () => {
-    const calls = [];
-    const event = { stopPropagation: () => calls.push("stop") };
+test("the debug log copy button gets the full text so ClipboardJS can copy it while folded", () => {
     const button = { attrs: {}, setAttribute(name, value) { this.attrs[name] = value; } };
     const pre = { textContent: "line 1\nline 2" };
-    assert.equal(onDebugLogCopyClick(event, button, pre), "line 1\nline 2");
-    assert.deepEqual(calls, ["stop"]);
+    assert.equal(prepareDebugLogCopy(button, pre), "line 1\nline 2");
     assert.equal(button.attrs["data-clipboard-text"], "line 1\nline 2");
-    assert.equal(onDebugLogCopyClick(event, button, null), "");
-    assert.equal(onDebugLogCopyClick(event, button, { textContent: "" }), "");
+    assert.equal(prepareDebugLogCopy(button, null), "");
+    assert.equal(prepareDebugLogCopy(button, { textContent: "" }), "");
 });
