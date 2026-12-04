@@ -1,0 +1,45 @@
+{% comment %}
+  The Steps panel body for a run's page. The page renders it once, and the progress
+  endpoint renders it again as `steps_html` on every poll, so a live run and a fresh page
+  show the same thing. Expects `panel` from run_steps.run_step_panel().
+{% endcomment %}
+<div class="nwe-run-card-head">
+  <h2><i class="mdi mdi-format-list-checks" aria-hidden="true"></i> Steps</h2>
+  {% if panel.summary %}<span class="nwe-run-summary" id="run-steps-summary">{{ panel.summary }}</span>{% endif %}
+</div>
+{% if panel.phases %}
+  <ol class="nwe-wh nwe-run-steps">
+    {% for phase in panel.phases %}
+      <li class="phase" title="{{ phase.note }}">{{ phase.label }}</li>
+      {% for step in phase.steps %}
+        <li class="step {{ step.css }}" data-step-key="{{ step.key }}" data-state="{{ step.state }}">
+          <span class="ic" aria-hidden="true"><i class="mdi mdi-{{ step.icon }}{% if step.state == 'running' %} nwe-spin{% endif %}"></i></span>
+          <span class="tx">
+            <span class="nwe-step-line">
+              <b>{{ step.label }}</b>
+              <span class="nwe-step-state nwe-step-{{ step.state }}">{{ step.state_label }}</span>
+            </span>
+            {% if step.what %}<small>{{ step.what }}</small>{% endif %}
+            {% if step.reason %}
+              <small>{{ step.reason }}{% if step.when %}: <code>{{ step.when }}</code>{% endif %}</small>
+            {% endif %}
+            {% if step.error %}<pre class="nwe-step-error" role="alert">{{ step.error }}</pre>{% endif %}
+            {% if step.output %}
+              {% if step.output_inline %}
+                <small class="nwe-step-result">Result: <code>{{ step.output }}</code></small>
+              {% else %}
+                <details class="nwe-step-output" data-step-key="{{ step.key }}">
+                  <summary>Result</summary>
+                  <pre>{{ step.output }}</pre>
+                  {% if step.output_cut %}<small>Shortened here. The Debug Log has the whole result.</small>{% endif %}
+                </details>
+              {% endif %}
+            {% endif %}
+          </span>
+        </li>
+      {% endfor %}
+    {% endfor %}
+  </ol>
+{% else %}
+  <p class="nwe-muted small mb-0 nwe-run-card-note">This workflow has no steps.</p>
+{% endif %}

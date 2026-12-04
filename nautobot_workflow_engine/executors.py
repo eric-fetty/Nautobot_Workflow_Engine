@@ -5,6 +5,7 @@ import importlib.util
 import io
 import ipaddress
 import json
+import logging
 import os
 import pathlib
 import sys
@@ -23,6 +24,8 @@ from nautobot.extras.models import ExternalIntegration, SecretsGroupAssociation
 
 from .models import AwxRun, WorkflowRun
 from .settings_helpers import get_setting
+
+logger = logging.getLogger(__name__)
 
 
 def _should_show_workflow(workflow):
@@ -961,6 +964,30 @@ def _run_action_with_context(action, ctx, workflow_run):
     raise RuntimeError(f"Unsupported action type: {action.action_type}")
 
 
+def _record_step_progress(workflow_run, phase, results, any_failed, current=None):
+    """Save the steps finished so far, so the run page can show them while the phase is still going.
+
+    ``current`` is the step that is starting now. The phase's ``executed`` flag is left as it
+    was: only a finished phase sets it, and scheduled runs rely on that flag. Failing to save
+    this progress never stops the run.
+    """
+    try:
+        stored = getattr(workflow_run, "phase_results", None)
+        stored = stored if isinstance(stored, dict) else {}
+        previous = stored.get(phase) if isinstance(stored.get(phase), dict) else {}
+        stored[phase] = {
+            **previous,
+            "executed": bool(previous.get("executed")),
+            "any_failed": any_failed,
+            "results": dict(results),
+            "current": current,
+        }
+        workflow_run.phase_results = stored
+        workflow_run.save(update_fields=["phase_results"])
+    except Exception:
+        logger.warning("Could not save step progress for run %s", getattr(workflow_run, "pk", ""), exc_info=True)
+
+
 def _execute_phase_actions(workflow_run, ctx, phase, fail_fast=False):
     """Execute all actions for one phase and return summary data."""
     phase_results = {}
@@ -983,6 +1010,7 @@ def _execute_phase_actions(workflow_run, ctx, phase, fail_fast=False):
             ctx["results"][action.name] = result
             ctx["last"] = {"name": action.name, **result}
             phase_results[action.name] = result
+            _record_step_progress(workflow_run, phase, phase_results, any_failed)
             if fail_fast and any_failed:
                 break
             continue
@@ -994,8 +1022,10 @@ def _execute_phase_actions(workflow_run, ctx, phase, fail_fast=False):
             # Later conditions can test results.<name>.status == "skipped".
             ctx["results"][action.name] = result
             phase_results[action.name] = result
+            _record_step_progress(workflow_run, phase, phase_results, any_failed)
             continue
 
+        _record_step_progress(workflow_run, phase, phase_results, any_failed, current=action.name)
         workflow_run.log += f"\n[{phase}] Starting action '{action.name}' ({action.action_type})"
         workflow_run.save(update_fields=["log"])
 
@@ -1014,6 +1044,7 @@ def _execute_phase_actions(workflow_run, ctx, phase, fail_fast=False):
         ctx["results"][action.name] = result
         ctx["last"] = {"name": action.name, **result}
         phase_results[action.name] = result
+        _record_step_progress(workflow_run, phase, phase_results, any_failed)
 
         if fail_fast and any_failed:
             break

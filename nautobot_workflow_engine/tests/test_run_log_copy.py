@@ -1,6 +1,7 @@
 """The User Log and Debug Log panels on a run's page carry Nautobot's copy button."""
 
 import re
+from pathlib import Path
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase
@@ -65,11 +66,12 @@ class RunLogCopyButtonTestCase(TestCase):
         content = self._page(user_log="hello", log="world")
         for title, target in (("User Log", "#run-user-log"), ("Debug Log", "#run-debug-log")):
             header = re.search(
-                r'<div class="card-header d-flex align-items-center">\s*<h5 class="mb-0">\s*<i class="mdi [^"]+"></i> '
+                r'<h2 id="run-[a-z-]+-title"><i class="mdi [^"]+" aria-hidden="true"></i> '
                 + title
-                + r"\s*</h5>\s*<button[^>]*data-clipboard-target=\""
+                + r"</h2>.*?<span class=\"nwe-run-copy\">\s*<button[^>]*data-clipboard-target=\""
                 + re.escape(target),
                 content,
+                re.DOTALL,
             )
             self.assertIsNotNone(header, title)
 
@@ -80,3 +82,25 @@ class RunLogCopyButtonTestCase(TestCase):
         self._button(content, "#run-debug-log")
         self.assertIn('<pre id="run-user-log"', content)
         self.assertIn('<pre id="run-debug-log"', content)
+
+    def test_debug_copy_button_stays_in_the_header_while_the_log_is_folded(self):
+        content = self._page(user_log="hello", log="debug line 1\ndebug line 2")
+        section = re.search(r'<section class="nwe-run-card nwe-run-debug".*?</section>', content, re.DOTALL)
+        self.assertIsNotNone(section)
+        markup = section.group(0)
+        head, sep, rest = markup.partition('id="run-debug-collapse"')
+        self.assertTrue(sep)
+        self.assertIn("nwe-run-toggle collapsed", head)
+        self.assertIn('aria-expanded="false"', head)
+        self.assertIn('data-clipboard-target="#run-debug-log"', head)
+        self.assertNotIn("data-clipboard-target", rest)
+        self.assertRegex(rest, r'<pre id="run-debug-log"[^>]*>debug line 1\ndebug line 2</pre>')
+
+    def test_copy_buttons_are_not_hidden_until_hover(self):
+        css = (Path(__file__).resolve().parents[1] / "static/nautobot_workflow_engine/css/run_page.css").read_text()
+        self.assertNotIn(".nwe-run-toggle.collapsed ~ .nwe-run-copy", css)
+        self.assertIn(".nwe-run-card-head .nwe-run-copy .nb-btn-inline-hover", css)
+        self.assertRegex(
+            css,
+            r"\.nwe-run-card-head \.nwe-run-copy \.nb-btn-inline-hover\s*\{[^}]*opacity:\s*1",
+        )
