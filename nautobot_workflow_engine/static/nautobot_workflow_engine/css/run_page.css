@@ -378,9 +378,10 @@
     transform: rotate(-90deg);
 }
 
-/* The copy button reads the log's text, so it only shows while the log is open. */
-.nwe-run-debug .nwe-run-toggle.collapsed ~ .nwe-run-copy {
-    display: none;
+/* Nautobot hides .nb-btn-inline-hover until you hover its direct parent. Our
+   wrap is only as wide as the button, so the icon never appeared. Keep it on. */
+.nwe-run-card-head .nwe-run-copy .nb-btn-inline-hover {
+    opacity: 1;
 }
 
 .nwe-run-debug .nwe-run-copy {

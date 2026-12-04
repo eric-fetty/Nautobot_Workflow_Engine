@@ -7,6 +7,7 @@ import {
     isTerminal,
     lineCountLabel,
     nextPollDelay,
+    onDebugLogCopyClick,
     openStepKeys,
     progressClass,
     reopenSteps,
@@ -156,6 +157,38 @@ if (root) {
             const pre = byId("run-debug-log");
             if (pre) pre.scrollTop = pre.scrollHeight;
         });
+    }
+
+    // Keep the copy button from toggling the panel. The log <pre> is display:none while
+    // folded, so Nautobot's ClipboardJS would copy nothing; we copy textContent ourselves.
+    const debugCopy = root.querySelector(".nwe-run-debug .nwe-run-copy");
+    if (debugCopy) {
+        debugCopy.addEventListener(
+            "click",
+            (event) => {
+                const button = debugCopy.querySelector("[data-clipboard-target], [data-clipboard-text]");
+                const text = onDebugLogCopyClick(event, button, byId("run-debug-log"));
+                const fallback = () => {
+                    const ta = document.createElement("textarea");
+                    ta.value = text;
+                    ta.setAttribute("readonly", "");
+                    ta.style.cssText = "position:fixed;left:-9999px;top:0";
+                    document.body.appendChild(ta);
+                    ta.select();
+                    try {
+                        document.execCommand("copy");
+                    } finally {
+                        ta.remove();
+                    }
+                };
+                if (navigator.clipboard && window.isSecureContext) {
+                    navigator.clipboard.writeText(text).catch(fallback);
+                } else {
+                    fallback();
+                }
+            },
+            true,
+        );
     }
 
     setProgressBar(currentProgressPercent, "Connecting live updates…", "bg-info", true, false);

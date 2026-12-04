@@ -10,7 +10,7 @@
     <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/status_badges.css' %}">
     <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/object_pills.css' %}">
     <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/nwe.css' %}?v33">
-    <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/run_page.css' %}?v1">
+    <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/run_page.css' %}?v4">
     {# Inline fallback so theme/static caching cannot leave the badge unreadable #}
     <style>
         html body .badge.nwe-status-pending-approval {
@@ -286,5 +286,5 @@
 
 {% block javascript %}
     {{ block.super }}
-    <script type="module" src="{% static 'nautobot_workflow_engine/js/run/run_page.js' %}?v1"></script>
+    <script type="module" src="{% static 'nautobot_workflow_engine/js/run/run_page.js' %}?v4"></script>
 {% endblock javascript %}

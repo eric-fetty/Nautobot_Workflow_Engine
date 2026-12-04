@@ -90,7 +90,7 @@ A failed run shows where it went wrong without opening any log: the failed steps
 
 While a run is going, the page updates itself every few seconds. The progress bar, the elapsed time, the Steps panel, the AWX Jobs table and both logs all move without reloading, and a result you opened stays open. Each step's state is saved as soon as that step finishes, so the panel doesn't wait for the end of a phase.
 
-**Workflow Inputs** shows what was entered on the form, and **AWX Jobs** lists the AWX jobs the run started. The **User Log** shows what the scripts printed. The **Debug Log** holds the engine's detailed log. It is folded closed when the page opens, with its line count showing; click its heading to open it. Hover over the **User Log** or **Debug Log** heading and click the copy button to copy that log as plain text. (The Debug Log's copy button shows once the log is open.)
+**Workflow Inputs** shows what was entered on the form, and **AWX Jobs** lists the AWX jobs the run started. The **User Log** shows what the scripts printed. The **Debug Log** holds the engine's detailed log. It is folded closed when the page opens, with its line count showing; click its heading to open it. Each log's heading has a copy button that copies that log as plain text. The Debug Log's button is there even while the log is folded closed, and copying does not open the log.
 
 ![A run's detail page](../assets/images/launch/06-run-detail.png)
 

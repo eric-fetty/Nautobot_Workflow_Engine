@@ -54,3 +54,11 @@ export function reopenSteps(detailsNodes, keys) {
         if (keys.has(node.getAttribute("data-step-key"))) node.open = true;
     }
 }
+
+/** The Debug Log copy button: take the full log (even while the panel is folded) and do not toggle the panel. */
+export function onDebugLogCopyClick(event, button, pre) {
+    if (event && typeof event.stopPropagation === "function") event.stopPropagation();
+    const text = pre ? (pre.textContent || "") : "";
+    if (button) button.setAttribute("data-clipboard-text", text);
+    return text;
+}

@@ -7,6 +7,7 @@ import {
     isTerminal,
     lineCountLabel,
     nextPollDelay,
+    onDebugLogCopyClick,
     openStepKeys,
     progressClass,
     reopenSteps,
@@ -65,4 +66,16 @@ test("status colours", () => {
 test("text from a run is escaped before it goes into the page", () => {
     assert.equal(escapeHtml('<img src=x onerror="a">&\''), "&lt;img src=x onerror=&quot;a&quot;&gt;&amp;&#039;");
     assert.equal(escapeHtml(null), "");
+});
+
+test("copying the debug log uses the full text and does not toggle the panel", () => {
+    const calls = [];
+    const event = { stopPropagation: () => calls.push("stop") };
+    const button = { attrs: {}, setAttribute(name, value) { this.attrs[name] = value; } };
+    const pre = { textContent: "line 1\nline 2" };
+    assert.equal(onDebugLogCopyClick(event, button, pre), "line 1\nline 2");
+    assert.deepEqual(calls, ["stop"]);
+    assert.equal(button.attrs["data-clipboard-text"], "line 1\nline 2");
+    assert.equal(onDebugLogCopyClick(event, button, null), "");
+    assert.equal(onDebugLogCopyClick(event, button, { textContent: "" }), "");
 });
