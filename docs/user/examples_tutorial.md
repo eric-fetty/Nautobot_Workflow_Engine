@@ -201,7 +201,7 @@ Three rules make these patterns work:
 2. **Guard with `is defined`.** Write `results.verify is defined and results.verify.status == 'failed'`, so the condition is simply false when that step never produced a result.
 3. **A recovered run still ends Failed.** The run's status is **Failed** whenever any Main step failed, even when the recovery that followed worked. The run history then says truthfully that the change did not land, and the debug log shows the recovery succeeded. If an outcome is not really a failure, return it as a value instead and branch on that, as example 13 does.
 
-The run page shows each step's outcome in the **Debug Log**: `Starting action`, `Action '…' failed: …`, and `Skipped action '…' (when=… → False)`. The **User Log** shows what each script printed.
+The run page's **Steps** panel shows each step's outcome at a glance. The **Debug Log**, folded closed until you click its heading, has the detail: `Starting action`, `Action '…' failed: …`, and `Skipped action '…' (when=… → False)`. The **User Log** shows what each script printed.
 
 Like examples 6–10, these have **Apply these changes in Nautobot** off by default, and each has a switch that forces the failure path, so you can see both branches in a lab with no devices. The lab seed adds what they need: VLANs 110 and 120 at each site, a deliberately full management prefix and a fallback prefix per site, and an uplink cable on each site's first access switch.
 

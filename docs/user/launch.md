@@ -67,7 +67,30 @@ Device and virtual machine pages have a **Workflow runs** panel listing the late
 
 Search results, the panel and the narrowed list only include runs you're allowed to see (**View runs**). The panel isn't shown to people without that permission. An administrator can show the panel on other object types, such as prefixes or locations, from the app's Settings page; see [Workflow runs panel](../admin/install.md#workflow-runs-panel-on-object-pages).
 
-A run's page shows its status, the inputs it got, each step's result, the run's own log and the detailed log. Hover over the **User Log** or **Debug Log** heading and click the copy button to copy that log as plain text. While a run is going, the page shows progress, AWX job completion and elapsed time.
+### A run's page
+
+A run's page opens with the workflow's name, its status and a progress bar, then who started the run, when, the change ticket, and how long it took. **Run history** goes back to the list, **Run Again** starts the workflow again with the same answers, and **Cancel Run** appears while the run is waiting or going.
+
+The **Steps** panel lists every step in the order the run does them: **Before**, then **Main**, then **After**. Each step shows one of these states:
+
+| State | What it means |
+|---|---|
+| **Pending** | The run hasn't reached this step yet. |
+| **Running** | The step is going now. |
+| **Succeeded** | The step finished. Its result shows under the step: short results inline, longer ones behind **Result**. |
+| **Failed** | The step failed. The error shows under the step. |
+| **Skipped** | The step's **Run only if…** condition wasn't met, and the page says so. |
+| **Not run** | The run ended before this step started, for example because a Before step failed, or the run was canceled or blocked by a freeze. The page says why. |
+
+![A run's detail page](../assets/images/launch/06-run-detail.png)
+
+A failed run shows where it went wrong without opening any log: the failed steps carry their errors, and the steps that still ran after them are marked too.
+
+![A failed run's Steps panel](../assets/images/launch/12-run-steps-failed.png)
+
+While a run is going, the page updates itself every few seconds. The progress bar, the elapsed time, the Steps panel, the AWX Jobs table and both logs all move without reloading, and a result you opened stays open. Each step's state is saved as soon as that step finishes, so the panel doesn't wait for the end of a phase.
+
+**Workflow Inputs** shows what was entered on the form, and **AWX Jobs** lists the AWX jobs the run started. The **User Log** shows what the scripts printed. The **Debug Log** holds the engine's detailed log. It is folded closed when the page opens, with its line count showing; click its heading to open it. Each log's heading has a copy button that copies that log as plain text. The Debug Log's button is there even while the log is folded closed, and copying does not open the log.
 
 ![A run's detail page](../assets/images/launch/06-run-detail.png)
 
