@@ -1,1 +1,0 @@
-Added a live Steps panel to a run's page. It lists the Before, Main and After steps with each one pending, running, succeeded, failed, skipped or not run, plus its result or error, and it updates while the run goes. The executor now saves each step's result as soon as it finishes instead of waiting for the end of the phase.
