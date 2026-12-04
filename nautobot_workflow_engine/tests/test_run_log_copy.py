@@ -65,11 +65,12 @@ class RunLogCopyButtonTestCase(TestCase):
         content = self._page(user_log="hello", log="world")
         for title, target in (("User Log", "#run-user-log"), ("Debug Log", "#run-debug-log")):
             header = re.search(
-                r'<div class="card-header d-flex align-items-center">\s*<h5 class="mb-0">\s*<i class="mdi [^"]+"></i> '
+                r'<h2 id="run-[a-z-]+-title"><i class="mdi [^"]+" aria-hidden="true"></i> '
                 + title
-                + r"\s*</h5>\s*<button[^>]*data-clipboard-target=\""
+                + r"</h2>.*?<span class=\"nwe-run-copy\">\s*<button[^>]*data-clipboard-target=\""
                 + re.escape(target),
                 content,
+                re.DOTALL,
             )
             self.assertIsNotNone(header, title)
 

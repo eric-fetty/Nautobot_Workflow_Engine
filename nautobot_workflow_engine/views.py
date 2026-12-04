@@ -20,6 +20,7 @@ from django.db.models.functions import TruncDay, TruncWeek
 from django.http import Http404, HttpResponse, JsonResponse
 from django.middleware.csrf import get_token
 from django.shortcuts import get_object_or_404, redirect, render
+from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
@@ -59,6 +60,7 @@ from .launch_ui import launch_context, option_meta, related_for_meta
 from .models import GIT_STATUS_CHOICES, Workflow, WorkflowHelper, WorkflowInput, WorkflowRevision, WorkflowRun
 from .run_inputs import run_input_rows
 from .run_permissions import can_cancel, can_run
+from .run_steps import TERMINAL_RUN_STATUSES, run_step_panel
 from .scheduling import create_approval_gated_immediate_schedule
 from .schema.builder_payload import (
     actions_require_repository,
@@ -96,7 +98,7 @@ from .timezones import timezone_choices
 
 logger = logging.getLogger(__name__)
 
-TERMINAL_WORKFLOW_STATUSES = {"success", "failed", "partial", "canceled", "blocked"}
+TERMINAL_WORKFLOW_STATUSES = set(TERMINAL_RUN_STATUSES)
 # Left out of success-rate denominators: blocked runs never started, and canceled
 # runs should not count as successes or failures.
 SUCCESS_RATE_EXCLUDED_STATUSES = ("blocked", "canceled")
@@ -215,6 +217,7 @@ def _serialize_workflow_run_progress(workflow_run):
             }
         )
 
+    steps_panel = run_step_panel(workflow_run)
     expected_runtime_seconds = _estimate_expected_runtime_seconds(workflow_run)
     elapsed_seconds = (
         max(0, int((timezone.now() - workflow_run.started).total_seconds())) if workflow_run.started else 0
@@ -244,6 +247,12 @@ def _serialize_workflow_run_progress(workflow_run):
                 f"Running ({awx_completed}/{total_awx} AWX jobs complete) • "
                 f"elapsed {_format_duration_seconds(elapsed_seconds)}"
             )
+        elif steps_panel["total"]:
+            step_progress = int((steps_panel["finished"] / steps_panel["total"]) * 100)
+            progress_text = (
+                f"Running ({steps_panel['finished']}/{steps_panel['total']} steps finished) • "
+                f"elapsed {_format_duration_seconds(elapsed_seconds)}"
+            )
         else:
             progress_text = f"Running • elapsed {_format_duration_seconds(elapsed_seconds)}"
 
@@ -271,6 +280,7 @@ def _serialize_workflow_run_progress(workflow_run):
         "log": workflow_run.log or "",
         "user_log": workflow_run.user_log or "",
         "awx_runs": awx_runs,
+        "steps_html": render_to_string("nautobot_workflow_engine/inc/run_steps.html", {"panel": steps_panel}),
     }
 
 
@@ -1235,6 +1245,11 @@ class WorkflowRunDetailView(ObjectView):
         context["workflow_available"] = instance.workflow.enabled if instance.workflow else False
         context["can_cancel_run"] = can_cancel(request.user, instance)
         context["input_rows"] = run_input_rows(instance, request.user)
+        context["steps_panel"] = run_step_panel(instance)
+        context["status_badge"] = STATUS_BADGE_MAP.get(
+            instance.status,
+            {"label": instance.status.title(), "class": "bg-secondary", "icon": "mdi-help-circle"},
+        )
         return context
 
 

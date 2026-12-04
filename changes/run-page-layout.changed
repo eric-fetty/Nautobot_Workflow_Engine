@@ -1,0 +1,1 @@
+Tidied a run's page. It now has a clear header with the workflow name and status, a summary with progress and run facts, and groups steps, inputs, AWX jobs and logs. The Debug Log is folded closed by default and opens with a click.
