@@ -28,6 +28,7 @@ def members(path):
 
 
 def main(paths):
+    """Check each package file and return a process exit code."""
     if not paths:
         print("No package files given.")
         return 1
@@ -38,7 +39,9 @@ def main(paths):
         if DOCS_INDEX in names:
             print(f"OK   {path}: bundled docs present ({len(docs)} files)")
         else:
-            print(f"FAIL {path}: {DOCS_INDEX} is missing. Build the docs with `mkdocs build --no-directory-urls` before `poetry build`.")
+            print(
+                f"FAIL {path}: {DOCS_INDEX} is missing. Build the docs with `mkdocs build --no-directory-urls` before `poetry build`."
+            )
             failed = True
     return 1 if failed else 0
 
