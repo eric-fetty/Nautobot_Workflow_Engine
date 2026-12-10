@@ -1,53 +1,92 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 
-import { earlierSteps, literal, parseWhen, referencedSteps, writeWhen } from "../nautobot_workflow_engine/static/nautobot_workflow_engine/js/shared/conditions.js";
+import {
+    asTree,
+    compileCondition,
+    conditionProblems,
+    describeCondition,
+    earlierSteps,
+    literal,
+    parseCondition,
+    referencedSteps,
+    typedValue,
+    whenToJinja,
+} from "../nautobot_workflow_engine/static/nautobot_workflow_engine/js/shared/conditions.js";
 
-test("input conditions keep their existing YAML", () => {
-    assert.equal(writeWhen({ kind: "input", input: "wait", op: "is", value: true }), "{{ inputs.wait }}");
-    assert.equal(writeWhen({ kind: "input", input: "mode", op: "is", value: "soft" }), '{{ inputs.mode == "soft" }}');
-    assert.equal(writeWhen({ input: "mode", op: "is not", value: "soft" }), '{{ inputs.mode != "soft" }}');
-    assert.deepEqual(parseWhen('{{ inputs.mode == "soft" }}'), { kind: "input", input: "mode", op: "is", value: "soft" });
-    assert.deepEqual(parseWhen("{{ inputs.wait }}"), { kind: "input", input: "wait", op: "is", value: true });
-});
+// Shared with nautobot_workflow_engine/tests/test_condition_builder.py, so both compilers agree.
+const vectors = JSON.parse(readFileSync(new URL("../nautobot_workflow_engine/tests/fixtures/condition_vectors.json", import.meta.url), "utf8"));
 
-test("step status conditions round trip", () => {
-    for (const test of ["succeeded", "failed", "skipped"]) {
-        const text = writeWhen({ kind: "step", step: "check", test });
-        assert.match(text, /^\{\{ results\.check is defined and results\.check\.status == "(success|failed|skipped)" \}\}$/);
-        assert.deepEqual(parseWhen(text), { kind: "step", step: "check", test, field: "", value: "" });
+test("every shared vector compiles to the same Jinja as the Python compiler", () => {
+    for (const { tree, jinja } of [...vectors.round_trip, ...vectors.compile_only]) {
+        assert.equal(compileCondition(tree), jinja, JSON.stringify(tree));
     }
 });
 
-test("step output conditions round trip, with and without a field", () => {
-    const field = { kind: "step", step: "check", test: "output", field: "reachable", value: true };
-    const text = writeWhen(field);
-    assert.equal(text, "{{ results.check is defined and results.check.return_value is mapping and results.check.return_value.reachable == true }}");
-    assert.deepEqual(parseWhen(text), field);
-    const nested = { kind: "step", step: "check", test: "output_not", field: "facts.os", value: "ios" };
-    assert.deepEqual(parseWhen(writeWhen(nested)), nested);
-    const whole = { kind: "step", step: "count", test: "output", field: "", value: "3" };
-    assert.equal(writeWhen(whole), "{{ results.count is defined and results.count.return_value == 3 }}");
-    assert.deepEqual(parseWhen(writeWhen(whole)), whole);
+test("every shared vector parses back to its tree (lossless round trip)", () => {
+    for (const { tree, jinja } of vectors.round_trip) {
+        assert.deepEqual(parseCondition(jinja), tree, jinja);
+        assert.equal(compileCondition(parseCondition(jinja)), jinja);
+    }
+    for (const { tree, jinja } of vectors.parse_equivalent) {
+        assert.deepEqual(parseCondition(jinja), tree, jinja);
+    }
 });
 
-test("step keys that are not identifiers use bracket access", () => {
-    const row = { kind: "step", step: "check-device", test: "failed", field: "", value: "" };
-    assert.equal(writeWhen(row), '{{ results["check-device"] is defined and results["check-device"].status == "failed" }}');
-    assert.deepEqual(parseWhen(writeWhen(row)), row);
-    assert.deepEqual(referencedSteps(writeWhen(row)), ["check-device"]);
+test("Jinja the builder can't show losslessly stays Jinja", () => {
+    for (const text of vectors.advanced) assert.equal(parseCondition(text), null, text);
+    assert.equal(parseCondition('{{ results.a is defined and results.b.status == "success" }}'), null);
+    assert.equal(parseCondition("{{ inputs.a and inputs.b }}"), null);
 });
 
-test("mismatched or hand-written Jinja stays in the Jinja editor", () => {
-    assert.equal(parseWhen("{{ results.a is defined and results.b.status == \"success\" }}"), null);
-    assert.equal(parseWhen("{{ inputs.a and inputs.b }}"), null);
-    assert.equal(parseWhen("{{ results.a.status == 'success' }}"), null);
+test("invalid trees don't compile and say where", () => {
+    for (const { tree, pointer } of vectors.invalid) {
+        const problems = conditionProblems(tree);
+        assert.ok(problems.length, JSON.stringify(tree));
+        assert.equal(problems[0].path, pointer, JSON.stringify(tree));
+        assert.equal(compileCondition(tree), null);
+    }
 });
 
-test("literals", () => {
-    assert.equal(literal("5"), "5");
-    assert.equal(literal("up"), '"up"');
+test("conditions the old single-row builder wrote are still understood", () => {
+    assert.deepEqual(parseCondition("{{ inputs.wait }}"), { var: "inputs.wait", op: "is_true" });
+    assert.deepEqual(parseCondition('{{ inputs.mode != "soft" }}'), { var: "inputs.mode", op: "not_equals", value: "soft" });
+    assert.deepEqual(parseCondition('{{ results.check is defined and results.check.status == "skipped" }}'), { var: "results.check.status", op: "equals", value: "skipped" });
+    assert.deepEqual(referencedSteps('{{ results["check-device"] is defined and results["check-device"].status == "failed" }}'), ["check-device"]);
+});
+
+test("whenToJinja passes strings through and compiles trees", () => {
+    assert.equal(whenToJinja("{{ inputs.a | upper }}"), "{{ inputs.a | upper }}");
+    assert.equal(whenToJinja({ var: "inputs.a", op: "is_true" }), "{{ inputs.a }}");
+    assert.equal(whenToJinja(""), "");
+    assert.deepEqual(asTree({ var: "inputs.a", op: "is_true" }), { var: "inputs.a", op: "is_true" });
+    assert.equal(asTree("{{ inputs.a | upper }}"), null);
+});
+
+test("structured conditions list the steps they read", () => {
+    const tree = { any: [{ var: "results.check.status", op: "equals", value: "failed" }, { all: [{ var: "results.ping.return_value.ok", op: "is_true" }] }] };
+    assert.deepEqual(referencedSteps(tree), ["check", "ping"]);
+});
+
+test("plain words", () => {
+    const label = (kind, key) => ({ mode: "Mode", check: "Check device" })[key] || key;
+    assert.equal(describeCondition({ var: "inputs.mode", op: "equals", value: "soft" }, label), "“Mode” is soft");
+    assert.equal(describeCondition({ var: "results.check.status", op: "equals", value: "failed" }, label), "“Check device” failed");
+    assert.equal(
+        describeCondition({ all: [{ var: "inputs.mode", op: "in", value: ["a", "b"] }, { var: "inputs.wait", op: "is_true" }] }, label),
+        "“Mode” is one of a, b and “wait” is Yes",
+    );
+    assert.equal(describeCondition({ any: [{ var: "inputs.a", op: "is_true" }, { var: "inputs.b", op: "is_true" }, { var: "inputs.c", op: "is_true" }] }), "any of 3 conditions are met");
+});
+
+test("literals and typed values", () => {
+    assert.equal(literal(5), "5");
+    assert.equal(literal("5"), '"5"');
     assert.equal(literal("say \"hi\""), '"say \\"hi\\""');
+    assert.equal(typedValue("5"), 5);
+    assert.equal(typedValue("true"), true);
+    assert.equal(typedValue("up"), "up");
 });
 
 test("only steps that run earlier are offered", () => {

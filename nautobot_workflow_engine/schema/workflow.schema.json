@@ -814,12 +814,20 @@
           }
         },
         "when": {
-          "type": "string",
-          "maxLength": 10240,
+          "oneOf": [
+            {
+              "type": "string",
+              "maxLength": 10240
+            },
+            {
+              "type": "object",
+              "description": "A structured condition. Its full spec is condition.schema.json (docs: Conditions)."
+            }
+          ],
           "title": "Condition",
           "x-ui": {
             "label": "Run only if",
-            "help": "Run this step only when the condition is true. Jinja2 is allowed, for example {{ inputs.confirm }}. YAML key: when.",
+            "help": "Run this step only when the condition is true. A Jinja2 template such as {{ inputs.confirm }}, or a structured condition such as {var: inputs.confirm, op: is_true}. YAML key: when.",
             "widget": "template",
             "group": "steps",
             "advanced": false,
