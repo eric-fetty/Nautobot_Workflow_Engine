@@ -7,7 +7,7 @@
 {% block title %}Workflow Run {{ object.pk|truncatechars:8 }}{% endblock title %}
 
 {% block extra_styles %}
-    <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/status_badges.css' %}">
+    <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/status_badges.css' %}?v2">
     <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/object_pills.css' %}">
     <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/nwe.css' %}?v33">
     <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/run_page.css' %}?v5">
@@ -215,11 +215,11 @@
                                             </td>
                                             <td>
                                                 {% if awx_run.status == "successful" %}
-                                                    <span class="badge bg-success">{{ awx_run.status }}</span>
+                                                    <span class="badge nwe-badge-success">{{ awx_run.status }}</span>
                                                 {% elif awx_run.status == "failed" %}
                                                     <span class="badge bg-danger">{{ awx_run.status }}</span>
                                                 {% elif awx_run.status == "running" %}
-                                                    <span class="badge bg-primary">{{ awx_run.status }}</span>
+                                                    <span class="badge nwe-badge-running">{{ awx_run.status }}</span>
                                                 {% else %}
                                                     <span class="badge bg-secondary">{{ awx_run.status }}</span>
                                                 {% endif %}

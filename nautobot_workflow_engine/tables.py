@@ -9,15 +9,15 @@ from .models import ChangeFreeze, Workflow, WorkflowRun
 
 # Matches the status badges on the Run history page.
 RUN_STATUS_BADGES = {
-    "success": ("bg-success", "mdi-check"),
+    "success": ("nwe-badge-success", "mdi-check"),
     "failed": ("bg-danger", "mdi-close"),
-    "running": ("bg-primary", "mdi-play"),
-    "pending": ("bg-warning text-dark", "mdi-clock"),
-    "pending_approval": ("nwe-status-pending-approval bg-warning text-dark", "mdi-account-check"),
-    "scheduled": ("bg-info text-dark", "mdi-calendar-clock"),
+    "running": ("nwe-badge-running", "mdi-play"),
+    "pending": ("nwe-badge-warning", "mdi-clock"),
+    "pending_approval": ("nwe-status-pending-approval", "mdi-account-check"),
+    "scheduled": ("nwe-badge-scheduled", "mdi-calendar-clock"),
     "canceled": ("bg-secondary", "mdi-cancel"),
-    "partial": ("bg-warning text-dark", "mdi-alert"),
-    "blocked": ("text-bg-dark", "mdi-lock-outline"),
+    "partial": ("nwe-badge-warning", "mdi-alert"),
+    "blocked": ("nwe-badge-blocked", "mdi-lock-outline"),
 }
 
 
@@ -68,9 +68,9 @@ class WorkflowRunTable(BaseTable):
 
 FREEZE_STATE_PILLS = {
     freeze_rules.STATE_ACTIVE: "bg-danger",
-    freeze_rules.STATE_UPCOMING: "bg-warning text-dark",
+    freeze_rules.STATE_UPCOMING: "nwe-badge-warning",
     freeze_rules.STATE_EXPIRED: "bg-secondary",
-    freeze_rules.STATE_DISABLED: "bg-white text-secondary border border-secondary",
+    freeze_rules.STATE_DISABLED: "nwe-badge-disabled border border-secondary",
 }
 
 

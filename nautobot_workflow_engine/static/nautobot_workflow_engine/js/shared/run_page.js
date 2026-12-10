@@ -22,9 +22,9 @@ export function progressClass(status) {
 
 /** The badge colour for an AWX job status. */
 export function awxStatusClass(status) {
-    if (status === "successful") return "bg-success";
+    if (status === "successful") return "nwe-badge-success";
     if (status === "failed" || status === "error") return "bg-danger";
-    if (status === "running") return "bg-primary";
+    if (status === "running") return "nwe-badge-running";
     return "bg-secondary";
 }
 

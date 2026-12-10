@@ -12,7 +12,8 @@
     --nwe-accent-text: var(--bs-warning-text-emphasis);
     --nwe-accent-soft: rgba(var(--bs-warning-rgb), 0.1);
     --nwe-accent-line: rgba(var(--bs-warning-rgb), 0.55);
-    --nwe-on-accent: var(--bs-white);
+    /* Near-black on the orange accent: 5.7:1 in light and 8.2:1 in dark (white was 3.1:1 and 2.1:1). */
+    --nwe-on-accent: #1a1a1a;
     --nwe-ring: 0 0 0 3px rgba(var(--bs-warning-rgb), 0.2);
     --nwe-surface: var(--bs-body-bg);
     --nwe-line: var(--bs-border-color);
@@ -1616,4 +1617,24 @@ table.nwe-grid th.tb {
     font-weight: 600;
     letter-spacing: 0.06em;
     text-transform: uppercase;
+}
+
+/* ---------- contrast in the light theme ----------
+ * Nautobot's "emphasis" text colours equal the base colours, so in light mode the
+ * orange and green status pills and the outline accent button fall below 4.5:1.
+ * Darken just the text in light mode; dark mode already passes and is left alone.
+ */
+html[data-bs-theme="light"] .nwe-pill-draft {
+    color: #7a3e00; /* 7.5:1 on the pale orange pill (was 2.8:1) */
+}
+
+html[data-bs-theme="light"] .nwe-pill-ok {
+    color: #0f6b1a; /* 6.0:1 on the pale green pill (was 2.8:1) */
+}
+
+html[data-bs-theme="light"] .nwe-btn-outline-accent,
+html[data-bs-theme="light"] .nwe-ui .btn.nwe-btn-outline-accent {
+    --bs-btn-color: #7a3e00; /* 7.9:1 on white (was 3.1:1) */
+    --bs-btn-hover-color: #7a3e00;
+    --bs-btn-active-color: #7a3e00;
 }

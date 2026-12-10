@@ -2,6 +2,7 @@
 {% load static %}
 {% block title %}Run {{ workflow.name }}{% endblock title %}
 {% block extra_styles %}
+    <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/status_badges.css' %}?v2">
   {{ block.super }}
   <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/nwe.css' %}?v33">
   <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/launch.css' %}?v34">

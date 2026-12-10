@@ -646,15 +646,15 @@ function paintBadges() {
     const host = document.getElementById("builder-badges");
     host.replaceChildren();
     if (config.draft_number || dirty) {
-        host.append(badge("text-bg-secondary", config.draft_number ? `Draft r${config.draft_number}` : "Draft"));
+        host.append(badge("nwe-badge-neutral", config.draft_number ? `Draft r${config.draft_number}` : "Draft"));
     }
     if (config.published_number) {
-        host.append(badge("text-bg-primary", `Published r${config.published_number}`));
+        host.append(badge("nwe-badge-running", `Published r${config.published_number}`));
     } else {
-        host.append(badge("text-bg-light", "Not published"));
+        host.append(badge("nwe-badge-neutral", "Not published"));
     }
-    host.append(badge(state.payload.enabled ? "text-bg-success" : "text-bg-warning", state.payload.enabled ? "Available" : "Not available"));
-    host.append(badge(config.git_status === "not_synced" ? "text-bg-danger" : "text-bg-secondary", gitLabel(config.git_status)));
+    host.append(badge(state.payload.enabled ? "nwe-badge-success" : "nwe-badge-warning", state.payload.enabled ? "Available" : "Not available"));
+    host.append(badge(config.git_status === "not_synced" ? "nwe-badge-danger" : "nwe-badge-neutral", gitLabel(config.git_status)));
 }
 
 function badge(kind, text) {
