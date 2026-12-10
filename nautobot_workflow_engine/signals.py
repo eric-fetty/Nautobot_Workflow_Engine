@@ -10,6 +10,7 @@ REQUIRED_JOB_CLASS_NAMES = (
     "OrphanedWorkflowRunCleaner",
     "PublishWorkflowsToGit",
     "WorkflowGitMaintenance",
+    "WorkflowRunRetentionCleanup",
 )
 GIT_SCHEDULE_NAME = "Workflow Engine Git sync"
 
@@ -31,6 +32,17 @@ def enable_required_jobs(sender, *, apps, **kwargs):  # pylint: disable=unused-a
     if updated:
         logger.info("Enabled %s required Workflow Engine job(s).", updated)
     ensure_git_maintenance_schedule(apps)
+    ensure_retention_schedule()
+
+
+def ensure_retention_schedule():
+    """Match the daily run cleanup schedule to the setting (it is off unless an admin turns it on)."""
+    from .run_retention import ensure_schedule
+
+    try:
+        ensure_schedule()
+    except Exception:
+        logger.warning("Could not update the run history cleanup schedule.", exc_info=True)
 
 
 def git_sync_crontab(minutes):

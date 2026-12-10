@@ -116,6 +116,10 @@ Groups; they are not app settings.
 | AWX connection | `awx_external_integration_name` | `AWX` | Nautobot External Integration used for AWX actions. |
 | Check AWX jobs every (seconds) | `awx_poll_seconds` | `5` | Polling interval for AWX job monitoring. |
 | Show “Workflow runs” on | `run_history_object_types` | Devices, Virtual machines | Object types whose detail pages list the workflow runs that used the object. See below. |
+| Delete old runs automatically | `run_retention_enabled` | Off | Turns on the optional daily cleanup of old finished runs. See [Run History Cleanup](run_retention.md). |
+| Delete runs older than | `run_retention_age`, `run_retention_unit` | `365`, `days` | How long a finished run is kept: a number and days, weeks or months (at least 7 days). |
+| Delete runs that ended as | `run_retention_statuses` | Success, Canceled, Blocked by freeze | Finished statuses the cleanup may delete. Running, pending, pending-approval and scheduled runs are never deleted. |
+| Always keep the newest runs of each workflow | `run_retention_keep_latest` | `0` | Per workflow, keep this many of the newest runs whatever their age. 0 is off. |
 
 The create-new-item choice passes `__create__` to the workflow. Its action code must
 handle that value; choosing it does not create an object automatically.

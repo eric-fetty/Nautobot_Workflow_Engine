@@ -43,6 +43,7 @@ class EnableRequiredJobsTestCase(unittest.TestCase):
                 "OrphanedWorkflowRunCleaner",
                 "PublishWorkflowsToGit",
                 "WorkflowGitMaintenance",
+                "WorkflowRunRetentionCleanup",
             },
         )
         self.assertNotIn("SyncServiceNowScheduledWorkflowsJob", REQUIRED_JOB_CLASS_NAMES)
