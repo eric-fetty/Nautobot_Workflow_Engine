@@ -162,3 +162,34 @@ jobs:
 
       - name: "Run unit tests"
         run: "poetry run invoke unittest --skip-docs-build"
+
+  # Release packages must ship the built docs, or the in-app docs link 404s on a pip install.
+  bundled-docs:
+    name: "bundled docs in packages"
+    runs-on: "ubuntu-latest"
+    steps:
+      - name: "Check out repository code"
+        uses: "actions/checkout@v4"
+
+      - name: "Set up Python"
+        uses: "actions/setup-python@v5"
+        with:
+          python-version: "3.11"
+
+      - name: "Install Poetry"
+        uses: "snok/install-poetry@v1"
+        with:
+          version: "1.8.5"
+          virtualenvs-create: true
+
+      - name: "Install docs dependencies"
+        run: "poetry install --no-interaction --only docs"
+
+      - name: "Build the bundled documentation"
+        run: "poetry run mkdocs build --no-directory-urls --strict"
+
+      - name: "Build sdist and wheel"
+        run: "poetry build"
+
+      - name: "Check the packages contain the bundled docs"
+        run: "poetry run python development/check_bundled_docs.py dist/*.whl dist/*.tar.gz"
