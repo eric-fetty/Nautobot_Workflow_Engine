@@ -22,14 +22,14 @@ SCRIPT_SOURCE_MODELS = [models.WorkflowHelper, models.WorkflowFilterModule]
 
 def _feature_models(feature):
     """Model names Nautobot's import or export feature query returns for this app, or None before Nautobot 3.3."""
-    try:
-        from nautobot.extras.utils import FeatureQuery
-    except ImportError:  # pragma: no cover
+    from nautobot.core.models import BaseModel
+    from nautobot.extras.utils import FeatureQuery
+
+    # Nautobot 3.3 added the is_importable_model / is_exportable_model flags and the matching feature queries.
+    # Older versions have an unrelated "export" feature, so there is nothing to compare there.
+    if not hasattr(BaseModel, "is_importable_model"):
         return None
-    try:
-        query = FeatureQuery(feature).get_query()
-    except Exception:  # pragma: no cover - older Nautobot has no import/export feature
-        return None
+    query = FeatureQuery(feature).get_query()
     return {ct.model for ct in ContentType.objects.filter(query, app_label="nautobot_workflow_engine")}
 
 
@@ -57,7 +57,7 @@ class ImportExportOptOutTestCase(TestCase):
         importable = _feature_models("import")
         exportable = _feature_models("export")
         if importable is None or exportable is None:
-            self.skipTest("This Nautobot version has no import/export feature query.")
+            self.skipTest("Nautobot before 3.3 has no import/export opt-out flags.")
         self.assertEqual(importable, set())
         self.assertEqual(
             exportable,
