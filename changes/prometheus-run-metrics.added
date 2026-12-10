@@ -1,0 +1,1 @@
+Added Prometheus metrics for workflow runs (counts by workflow and status, run time histogram, finished and failed counts for the failure rate, and pending approvals) to Nautobot's `/metrics` endpoint.
