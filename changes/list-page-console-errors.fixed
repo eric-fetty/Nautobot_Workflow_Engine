@@ -1,1 +1,0 @@
-Fixed two JavaScript console errors ("Cannot read properties of null") on the Run History and Reports pages. They came from Nautobot list-page scripts for the filter drawer and the dynamic group assignment modal, which these pages do not render.
