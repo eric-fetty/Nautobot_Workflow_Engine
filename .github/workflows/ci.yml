@@ -158,7 +158,7 @@ jobs:
         run: "cp development/creds.example.env development/creds.env"
 
       - name: "Show the Nautobot version under test"
-        run: "docker run --rm --entrypoint '' ${{ env.APP_NAME }}/nautobot:${{ env.NAUTOBOT_VER }}-py${{ env.PYTHON_VER }} pip show nautobot | head -2"
+        run: "docker run --rm --entrypoint '' ${{ env.APP_NAME }}/nautobot:${{ env.NAUTOBOT_VER }}-py${{ env.PYTHON_VER }} pip show nautobot | grep -E '^(Name|Version)'"
 
       - name: "Run unit tests"
         run: "poetry run invoke unittest --skip-docs-build"
