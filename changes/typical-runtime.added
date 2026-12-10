@@ -1,0 +1,1 @@
+The launch page shows how long a workflow usually takes, added to the muted help line under "When should it run?": the median of its last 20 successful runs. It is hidden until there are three successful runs, and replaces the old "Typically takes" row in the About panel.
