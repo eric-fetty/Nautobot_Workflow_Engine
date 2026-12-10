@@ -532,6 +532,9 @@ class RunRetentionRecord(ChangeLoggedModel, BaseModel):
     The cleanup itself lives in ``run_retention.py``.
     """
 
+    # Nautobot 3.3's Import Objects job offers every app model by default. Cleanup records are written by the cleanup job. Keep it out of bulk import.
+    is_importable_model = False
+
     TRIGGER_CHOICES = [("scheduled", "Scheduled"), ("manual", "Run by hand")]
 
     trigger = models.CharField(max_length=16, choices=TRIGGER_CHOICES, default="scheduled")
