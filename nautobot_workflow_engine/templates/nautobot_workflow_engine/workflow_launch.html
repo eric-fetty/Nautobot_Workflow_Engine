@@ -48,7 +48,7 @@
 
       <section class="nwe-launch-section" aria-labelledby="nwe-timing-title">
         <h2 id="nwe-timing-title">When should it run?</h2>
-        <p>Run it now, or pick a time.</p>
+        <p>Run it now, or pick a time.{% if typical_runtime %} <span data-nwe-typical-runtime>{{ typical_runtime }}.</span>{% endif %}</p>
         <div id="nwe-launch-timing"></div>
       </section>
 
