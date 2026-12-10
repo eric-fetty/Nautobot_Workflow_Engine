@@ -44,7 +44,9 @@ class BadgeClassTestCase(SimpleTestCase):
         self.assertEqual(hits, [], "Use the nwe-badge-* classes from status_badges.css:\n" + "\n".join(hits))
 
     def test_badge_css_defines_the_status_classes(self):
-        css = (APP_DIR / "static" / "nautobot_workflow_engine" / "css" / "status_badges.css").read_text(encoding="utf-8")
+        css = (APP_DIR / "static" / "nautobot_workflow_engine" / "css" / "status_badges.css").read_text(
+            encoding="utf-8"
+        )
         for name in ("warning", "success", "running", "scheduled", "blocked", "disabled", "neutral", "danger"):
             with self.subTest(name=name):
                 self.assertIn(f".badge.nwe-badge-{name}", css)
