@@ -1,0 +1,1 @@
+Release packages (wheel and sdist) now include the built documentation, so the in-app docs link works on a pip install. The publish workflow builds the docs before packaging, and CI checks that the packages contain them.
