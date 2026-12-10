@@ -59,5 +59,16 @@ class ImportExportOptOutTestCase(TestCase):
         if importable is None or exportable is None:
             self.skipTest("This Nautobot version has no import/export feature query.")
         self.assertEqual(importable, set())
-        self.assertEqual(exportable, {"workflow", "workflowrevision", "workflowinput", "workflowaction", "workflowrun",
-                                      "workflowrunobjectreference", "awxrun", "changefreeze"})
+        self.assertEqual(
+            exportable,
+            {
+                "workflow",
+                "workflowrevision",
+                "workflowinput",
+                "workflowaction",
+                "workflowrun",
+                "workflowrunobjectreference",
+                "awxrun",
+                "changefreeze",
+            },
+        )
