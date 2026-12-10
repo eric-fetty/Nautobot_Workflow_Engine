@@ -34,6 +34,7 @@ from nautobot.apps.views import (
     ObjectView,
 )
 from nautobot.extras.models import ExternalIntegration, GitRepository
+from nautobot.extras.models import Job as JobModel
 
 from .approvals import (
     approval_stage_summary,
@@ -60,6 +61,7 @@ from .launch_ui import launch_context, option_meta, related_for_meta
 from .models import GIT_STATUS_CHOICES, Workflow, WorkflowHelper, WorkflowInput, WorkflowRevision, WorkflowRun
 from .run_inputs import run_input_rows
 from .run_permissions import can_cancel, can_run
+from .run_retention import build_policy, current_policy, ensure_schedule, last_cleanup, preview, preview_text
 from .run_steps import TERMINAL_RUN_STATUSES, run_step_panel
 from .scheduling import create_approval_gated_immediate_schedule
 from .schema.builder_payload import (
@@ -2559,14 +2561,29 @@ class WorkflowEngineSettingsView(AdminRequiredMixin, GenericView):
     template_name = "nautobot_workflow_engine/settings.html"
 
     def _render(self, request, form):
+        saved = current_policy()
+        last = last_cleanup()
+        job = JobModel.objects.filter(
+            module_name="nautobot_workflow_engine.jobs", job_class_name="WorkflowRunRetentionCleanup"
+        ).first()
         return render(
             request,
             self.template_name,
-            {"form": form, "groups": form.grouped_fields(), "file_locked_keys": form.file_locked_keys},
+            {
+                "form": form,
+                "groups": form.grouped_fields(),
+                "file_locked_keys": form.file_locked_keys,
+                "retention_preview": preview_text(preview(saved)),
+                "retention_preview_url": reverse("plugins:nautobot_workflow_engine:retention_preview"),
+                "retention_last": last,
+                "retention_job_url": job.get_absolute_url() if job else "",
+            },
         )
 
     def get(self, request):
         """Show every setting with its current value."""
+        # Keeps the daily cleanup schedule in step when the setting is pinned in nautobot_config.py.
+        ensure_schedule()
         return self._render(request, WorkflowEngineSettingsForm())
 
     def post(self, request):
@@ -2581,8 +2598,28 @@ class WorkflowEngineSettingsView(AdminRequiredMixin, GenericView):
             setattr(config, constance_key(key), value)
         if "git_sync_interval_minutes" in changed:
             apply_git_sync_interval(changed["git_sync_interval_minutes"])
+        if "run_retention_enabled" in changed:
+            ensure_schedule(bool(changed["run_retention_enabled"]))
         if changed:
             messages.success(request, "Settings saved.")
         else:
             messages.info(request, "Nothing changed.")
         return redirect(reverse("plugins:nautobot_workflow_engine:config"))
+
+
+class RunRetentionPreviewView(AdminRequiredMixin, GenericView):
+    """Counts the runs a cleanup with the values on the Settings form would remove. Deletes nothing."""
+
+    def get(self, request):
+        """Return ``{"text": ..., "total": ...}`` for the age, unit, statuses and keep-newest in the query string."""
+        saved = current_policy()
+        raw_statuses = request.GET.getlist("statuses") if "statuses" in request.GET else list(saved.statuses)
+        policy = build_policy(
+            enabled=saved.enabled,
+            age=request.GET.get("age", saved.age),
+            unit=request.GET.get("unit", saved.unit),
+            statuses=raw_statuses,
+            keep_latest=request.GET.get("keep_latest", saved.keep_latest),
+        )
+        result = preview(policy)
+        return JsonResponse({"text": preview_text(result), "total": result["total"]})

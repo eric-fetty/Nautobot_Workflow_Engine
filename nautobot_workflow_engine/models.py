@@ -506,6 +506,40 @@ class WorkflowRunObjectReference(BaseModel):
         return f"{self.object_display or self.object_id} ({self.input_key})"
 
 
+class RunRetentionRecord(ChangeLoggedModel, BaseModel):
+    """What one run history cleanup removed, kept after the runs themselves are gone.
+
+    Written only when a cleanup actually deleted runs, so a quiet schedule adds no rows.
+    It holds counts and dates, never run contents, and is in Nautobot's change log too.
+    The cleanup itself lives in ``run_retention.py``.
+    """
+
+    TRIGGER_CHOICES = [("scheduled", "Scheduled"), ("manual", "Run by hand")]
+
+    trigger = models.CharField(max_length=16, choices=TRIGGER_CHOICES, default="scheduled")
+    runs_removed = models.PositiveIntegerField(default=0)
+    by_status = models.JSONField(default=dict, blank=True, help_text="Runs removed, by status.")
+    cutoff = models.DateTimeField(help_text="Runs that finished before this were eligible.")
+    oldest_removed = models.DateTimeField(null=True, blank=True)
+    newest_removed = models.DateTimeField(null=True, blank=True)
+    policy = models.JSONField(default=dict, blank=True, help_text="The settings the cleanup ran with.")
+
+    class Meta:
+        """Newest first."""
+
+        ordering = ["-created"]
+
+    def get_absolute_url(self, **kwargs):
+        """Return the Settings page, where the latest cleanup is shown (no detail view)."""
+        from django.urls import reverse
+
+        return reverse("plugins:nautobot_workflow_engine:config")
+
+    def __str__(self):
+        """Return a short summary."""
+        return f"{self.runs_removed} runs removed on {self.created:%Y-%m-%d}" if self.created else "Run cleanup"
+
+
 class AwxRun(BaseModel):
     """An AWX job execution record associated with a workflow run."""
 

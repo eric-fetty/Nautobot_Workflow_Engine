@@ -112,6 +112,11 @@ DEFAULTS = {
     "awx_external_integration_name": "AWX",
     "awx_poll_seconds": 5,
     "run_history_object_types": list(DEFAULT_RUN_HISTORY_OBJECT_TYPES),
+    "run_retention_enabled": False,
+    "run_retention_age": 365,
+    "run_retention_unit": "days",
+    "run_retention_statuses": ["success", "canceled", "blocked"],
+    "run_retention_keep_latest": 0,
 }
 
 # Label, help text and the group each setting is shown in on the Settings page.
@@ -184,6 +189,28 @@ SETTING_META = {
         "Object types whose pages list the workflow runs that used the object. Changes apply straight away.",
         "runs",
     ),
+    "run_retention_enabled": (
+        "Delete old runs automatically",
+        "Off by default. When on, a daily job deletes finished runs older than the age below, with their logs. "
+        "Runs that are running, pending, waiting for approval or scheduled are never deleted.",
+        "retention",
+    ),
+    "run_retention_age": (
+        "Delete runs older than",
+        "How long a finished run is kept. At least 7 days.",
+        "retention",
+    ),
+    "run_retention_unit": ("Unit", "Days, weeks or calendar months.", "retention"),
+    "run_retention_statuses": (
+        "Delete runs that ended as",
+        "Only runs with these results are deleted. Keep Failed and Partial runs longer by leaving them unticked.",
+        "retention",
+    ),
+    "run_retention_keep_latest": (
+        "Always keep the newest runs of each workflow",
+        "Per workflow, this many of the most recent runs are kept however old they are. 0 turns it off.",
+        "retention",
+    ),
 }
 
 SETTING_GROUPS = (
@@ -192,6 +219,7 @@ SETTING_GROUPS = (
     ("publishing", "Publishing to Git"),
     ("awx", "AWX"),
     ("runs", "Run history"),
+    ("retention", "Run history cleanup"),
 )
 
 SETTING_KEYS = tuple(SETTING_META)

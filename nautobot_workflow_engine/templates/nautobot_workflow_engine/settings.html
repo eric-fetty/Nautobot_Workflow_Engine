@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load form_helpers %}
+{% load form_helpers static %}
 
 {% block title %}Workflow Engine settings{% endblock %}
 
@@ -33,6 +33,25 @@
                     {% for field in fields %}
                         {% render_field field %}
                     {% endfor %}
+                    {% if fields.0.name == "run_retention_enabled" %}
+                    <div class="border-top pt-2 small text-secondary" id="nwe-retention-extra">
+                        <div>
+                            <span id="nwe-retention-preview" data-url="{{ retention_preview_url }}">{{ retention_preview }}</span>
+                            Nothing is deleted until you save with the cleanup on and the daily job has run.
+                        </div>
+                        {% if retention_last %}
+                        <div class="mt-1">
+                            Last cleanup: {{ retention_last.created|date:"Y-m-d H:i" }}, deleted {{ retention_last.runs_removed }} run{{ retention_last.runs_removed|pluralize }}.
+                        </div>
+                        {% endif %}
+                        {% if retention_job_url %}
+                        <div class="mt-1">
+                            To count or delete now, run <a href="{{ retention_job_url }}">Clean Up Old Workflow Runs</a> from Jobs.
+                            Change the time of day under Jobs, Scheduled Jobs.
+                        </div>
+                        {% endif %}
+                    </div>
+                    {% endif %}
                 </div>
             </div>
             {% endfor %}
@@ -55,3 +74,8 @@
     </div>
 </form>
 {% endblock %}
+
+{% block javascript %}
+    {{ block.super }}
+    <script type="module" src="{% static 'nautobot_workflow_engine/js/settings/retention.js' %}?v1"></script>
+{% endblock javascript %}

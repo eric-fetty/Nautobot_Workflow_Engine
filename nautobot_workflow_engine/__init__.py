@@ -42,6 +42,10 @@ _CONSTANCE_FIELD_TYPES = {
     "builder_model_allowlist": "optional_json_field",
     "git_push_retry_backoff_minutes": "optional_json_field",
     "run_history_object_types": "optional_json_field",
+    "run_retention_enabled": bool,
+    "run_retention_age": int,
+    "run_retention_keep_latest": int,
+    "run_retention_statuses": "optional_json_field",
 }
 
 

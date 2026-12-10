@@ -37,7 +37,8 @@ workflow also limits what its script can do.
 Avoid collecting credentials through ordinary workflow inputs. Retrieve integration
 credentials through Nautobot Secrets Groups or your approved secrets provider, and
 do not print secrets from scripts. Review retention and backup access under your
-organization's policies; do not assume runs are automatically purged.
+organization's policies. Runs are kept until an administrator turns on the optional
+[run history cleanup](run_retention.md).
 
 ## External Integrations
 

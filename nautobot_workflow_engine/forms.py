@@ -22,6 +22,15 @@ from nautobot.extras.models import ExternalIntegration, Tag
 
 from .freezes import PRESETS, FreezeScopeEscape, check_scope_escape, localize, zone_for
 from .models import FREEZE_KIND_CHOICES, ChangeFreeze, Workflow, WorkflowInput
+from .run_retention import (
+    MAX_KEEP_LATEST,
+    MAX_RETENTION_DAYS,
+    MIN_RETENTION_DAYS,
+    TERMINAL_STATUS_CHOICES,
+    UNIT_CHOICES,
+    normalize_statuses,
+    retention_delta,
+)
 from .servicenow import normalize_change_ticket
 from .settings_helpers import (
     DEFAULTS,
@@ -1267,6 +1276,13 @@ class WorkflowEngineSettingsForm(BootstrapMixin, forms.Form):
     awx_external_integration_name = forms.ChoiceField(choices=[])
     awx_poll_seconds = forms.IntegerField(min_value=1, max_value=3600)
     run_history_object_types = forms.MultipleChoiceField(required=False, choices=[], widget=StaticSelect2Multiple())
+    run_retention_enabled = forms.BooleanField(required=False)
+    run_retention_age = forms.IntegerField(min_value=1, max_value=MAX_RETENTION_DAYS)
+    run_retention_unit = forms.ChoiceField(choices=UNIT_CHOICES)
+    run_retention_statuses = forms.MultipleChoiceField(
+        required=False, choices=TERMINAL_STATUS_CHOICES, widget=forms.CheckboxSelectMultiple
+    )
+    run_retention_keep_latest = forms.IntegerField(min_value=0, max_value=MAX_KEEP_LATEST)
 
     def __init__(self, *args, **kwargs):
         """Fill labels and choices from the settings, and lock what nautobot_config.py sets."""
@@ -1299,6 +1315,8 @@ class WorkflowEngineSettingsForm(BootstrapMixin, forms.Form):
         """Current values, in the shape the fields show them."""
         values = {key: get_setting(key, DEFAULTS[key]) for key in SETTING_META}
         values["show_disabled"] = bool(values["show_disabled"])
+        values["run_retention_enabled"] = bool(values["run_retention_enabled"])
+        values["run_retention_statuses"] = list(normalize_statuses(values["run_retention_statuses"]))
         values["show_add_new_item"] = _canonical_object_types(values["show_add_new_item"])
         values["run_history_object_types"] = normalize_object_type_labels(values["run_history_object_types"])
         values["builder_model_allowlist"] = "\n".join(str(item) for item in values["builder_model_allowlist"] or [])
@@ -1369,6 +1387,26 @@ class WorkflowEngineSettingsForm(BootstrapMixin, forms.Form):
     def clean_run_history_object_types(self):
         """Deduplicated, lower-case ``app_label.model`` values."""
         return normalize_object_type_labels(self.cleaned_data.get("run_history_object_types"))
+
+    def clean_run_retention_statuses(self):
+        """Only finished statuses, in a fixed order. Running, pending and scheduled runs can't be listed."""
+        return list(normalize_statuses(self.cleaned_data.get("run_retention_statuses")))
+
+    def clean(self):
+        """Refuse a retention age shorter than a week or longer than about ten years."""
+        cleaned = super().clean()
+        age, unit = cleaned.get("run_retention_age"), cleaned.get("run_retention_unit")
+        if age and unit and "run_retention_age" not in self.errors:
+            now = timezone.now()
+            span = now - (now - retention_delta(age, unit))
+            if span < timedelta(days=MIN_RETENTION_DAYS):
+                self.add_error(
+                    "run_retention_age",
+                    f"Keep runs for at least {MIN_RETENTION_DAYS} days, so recent history can't be deleted by mistake.",
+                )
+            elif span > timedelta(days=MAX_RETENTION_DAYS):
+                self.add_error("run_retention_age", "That is longer than ten years. Turn the cleanup off instead.")
+        return cleaned
 
     def changed_settings(self):
         """``{key: value}`` for unlocked settings that differ from what is stored now."""
