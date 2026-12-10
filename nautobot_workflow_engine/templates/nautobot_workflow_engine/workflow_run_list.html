@@ -367,4 +367,12 @@
             }
         }
     </script>
+<button type="button" id="dynamic_group_assignment_cancel" hidden></button>
 {% endblock content %}
+
+{# These pages replace Nautobot's list content and have their own filters, so they don't render Nautobot's
+   filter drawer or its dynamic group assignment modal. Nautobot's scripts for those (in the drawer and
+   javascript blocks of generic/object_list.html) would run against elements that aren't on the page and log
+   "Cannot read properties of null" errors. Leave the drawer empty, and give the dynamic group script a hidden
+   button to attach its cancel handler to. #}
+{% block drawer %}{% endblock drawer %}

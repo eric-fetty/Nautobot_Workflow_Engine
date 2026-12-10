@@ -47,6 +47,9 @@ class Workflow(ChangeLoggedModel, BaseModel):
     never written to the workflow YAML and a Git sync leaves them alone.
     """
 
+    # Nautobot 3.3's Import Objects job offers every app model by default. Definitions come from the builder, YAML and Git sync, which validate them. Keep it out of bulk import.
+    is_importable_model = False
+
     key = models.SlugField(unique=True)
     name = models.CharField(max_length=200)
     description = models.TextField(blank=True)
@@ -201,6 +204,9 @@ class WorkflowRevision(BaseModel):
     revision is outdated.
     """
 
+    # Nautobot 3.3's Import Objects job offers every app model by default. Revisions are written by the builder and Git sync. Keep it out of bulk import.
+    is_importable_model = False
+
     STATE_DRAFT = "draft"
     STATE_PUBLISHED = "published"
     STATE_SUPERSEDED = "superseded"
@@ -292,6 +298,9 @@ class WorkflowRevision(BaseModel):
 class WorkflowInput(BaseModel):
     """Input field definition for a workflow."""
 
+    # Nautobot 3.3's Import Objects job offers every app model by default. Inputs belong to a workflow definition that the builder, YAML and Git sync write. Keep it out of bulk import.
+    is_importable_model = False
+
     TYPE_CHOICES = input_type_choices()
 
     workflow = models.ForeignKey(Workflow, related_name="inputs", on_delete=models.CASCADE)
@@ -338,6 +347,9 @@ class WorkflowInput(BaseModel):
 class WorkflowAction(BaseModel):
     """An action definition within a workflow."""
 
+    # Nautobot 3.3's Import Objects job offers every app model by default. Actions belong to a workflow definition that the builder, YAML and Git sync write. Keep it out of bulk import.
+    is_importable_model = False
+
     ACTION_TYPES = action_type_choices()
     PHASE_CHOICES = phase_choices()
 
@@ -374,6 +386,9 @@ class WorkflowAction(BaseModel):
 
 class WorkflowRun(BaseModel):
     """A workflow execution instance."""
+
+    # Nautobot 3.3's Import Objects job offers every app model by default. Runs are written by the engine when a workflow is launched. Keep it out of bulk import.
+    is_importable_model = False
 
     SCHEDULE_SOURCE_CHOICES = [
         ("", "None"),
@@ -479,6 +494,9 @@ class WorkflowRunObjectReference(BaseModel):
     ``object_display`` keeps the name it had when the run was recorded.
     """
 
+    # Nautobot 3.3's Import Objects job offers every app model by default. Run object references are written by the engine from a run's inputs. Keep it out of bulk import.
+    is_importable_model = False
+
     workflow_run = models.ForeignKey(WorkflowRun, related_name="object_references", on_delete=models.CASCADE)
     content_type = models.ForeignKey(ContentType, on_delete=models.CASCADE, related_name="+")
     object_id = models.UUIDField()
@@ -509,6 +527,9 @@ class WorkflowRunObjectReference(BaseModel):
 class AwxRun(BaseModel):
     """An AWX job execution record associated with a workflow run."""
 
+    # Nautobot 3.3's Import Objects job offers every app model by default. AWX run records are written by the engine. Keep it out of bulk import.
+    is_importable_model = False
+
     workflow_run = models.ForeignKey(WorkflowRun, related_name="awx_runs", on_delete=models.CASCADE)
     template_id = models.IntegerField()
     job_id = models.IntegerField(null=True, blank=True)
@@ -527,6 +548,11 @@ class AwxRun(BaseModel):
 
 class WorkflowHelper(BaseModel):
     """Store helper Python files from Git repositories for modular script support."""
+
+    # Nautobot 3.3's Import Objects job offers every app model by default. Helper script source is synced from Git. Keep it out of bulk import.
+    is_importable_model = False
+    # Keep this file's Python source out of Nautobot 3.3's Export Object List job.
+    is_exportable_model = False
 
     source_repo = models.ForeignKey("extras.GitRepository", on_delete=models.CASCADE)
     file_path = models.CharField(max_length=500)  # e.g., "scripts/utils.py"
@@ -551,6 +577,11 @@ class WorkflowHelper(BaseModel):
 
 class WorkflowFilterModule(BaseModel):
     """Store Jinja filter Python files synced from Git repositories."""
+
+    # Nautobot 3.3's Import Objects job offers every app model by default. Jinja filter source is synced from Git. Keep it out of bulk import.
+    is_importable_model = False
+    # Keep this file's Python source out of Nautobot 3.3's Export Object List job.
+    is_exportable_model = False
 
     source_repo = models.ForeignKey("extras.GitRepository", on_delete=models.CASCADE)
     file_path = models.CharField(max_length=500)  # e.g., "filters/networking.py"
@@ -592,6 +623,9 @@ class ChangeFreeze(ChangeLoggedModel, BaseModel):
     key match, minus ``excluded_workflows``. There is no per-workflow exempt flag.
     The schedule math and enforcement live in ``freezes.py``.
     """
+
+    # Nautobot 3.3's Import Objects job offers every app model by default. Freezes are created and validated on the Change Freezes pages. Keep it out of bulk import.
+    is_importable_model = False
 
     name = models.CharField(max_length=100, unique=True)
     message = models.TextField(
