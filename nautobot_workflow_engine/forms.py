@@ -1280,7 +1280,7 @@ class WorkflowEngineSettingsForm(BootstrapMixin, forms.Form):
     run_retention_age = forms.IntegerField(min_value=1, max_value=MAX_RETENTION_DAYS)
     run_retention_unit = forms.ChoiceField(choices=UNIT_CHOICES)
     run_retention_statuses = forms.MultipleChoiceField(
-        required=False, choices=TERMINAL_STATUS_CHOICES, widget=forms.CheckboxSelectMultiple
+        required=False, choices=TERMINAL_STATUS_CHOICES, widget=StaticSelect2Multiple()
     )
     run_retention_keep_latest = forms.IntegerField(min_value=0, max_value=MAX_KEEP_LATEST)
 

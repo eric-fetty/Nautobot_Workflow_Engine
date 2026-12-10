@@ -66,9 +66,18 @@ def _run(workflow, user, status="success", ended=None, started=None, **fields):
     return run
 
 
+def _reset_retention_settings():
+    """Constance caches outside the test transaction, so start and finish every test from the defaults."""
+    for key in SETTING_KEYS:
+        if key.startswith("run_retention_"):
+            setattr(constance_config, constance_key(key), DEFAULTS[key])
+
+
 class _Base:
     def setUp(self):
         super().setUp()
+        _reset_retention_settings()
+        self.addCleanup(_reset_retention_settings)
         self.user = User.objects.create(username="retention-user")
         self.workflow = _workflow()
 
@@ -81,7 +90,7 @@ class _Base:
         return set(WorkflowRun.objects.values_list("pk", flat=True))
 
 
-class PolicyTestCase(TestCase):
+class PolicyTestCase(_Base, TestCase):
     """Settings are read and normalised safely."""
 
     def test_off_by_default(self):
@@ -285,6 +294,8 @@ class ScheduleTestCase(_Base, TestCase):
     def setUp(self):
         super().setUp()
         refresh_job_model_from_job_class(Job, WorkflowRunRetentionCleanup)
+        # A database kept between test runs may already hold the schedule from a migrate.
+        ScheduledJob.objects.filter(name=SCHEDULE_NAME).delete()
 
     def test_nothing_is_scheduled_while_off(self):
         self.assertFalse(ensure_schedule(False))

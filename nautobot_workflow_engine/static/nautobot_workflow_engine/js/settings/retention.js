@@ -7,8 +7,9 @@ const line = document.getElementById("nwe-retention-preview");
 if (form && toggle && line) {
     const detailNames = ["run_retention_age", "run_retention_unit", "run_retention_statuses", "run_retention_keep_latest"];
     const detailInputs = detailNames.flatMap((name) => Array.from(form.querySelectorAll(`[name="${name}"]`)));
-    const rowOf = (input) => input.closest(".form-group, .row, .mb-3") || input.parentElement;
-    const rows = Array.from(new Set(detailInputs.map(rowOf)));
+    const rows = detailNames
+        .map((name) => document.getElementById(`id_${name}-container`))
+        .filter((row) => row !== null);
     const extra = document.getElementById("nwe-retention-extra");
     if (extra) rows.push(extra);
 
@@ -29,8 +30,8 @@ if (form && toggle && line) {
         params.set("unit", unit.value);
         params.set("keep_latest", keep.value || "0");
         params.append("statuses", "");
-        form.querySelectorAll('input[name="run_retention_statuses"]:checked').forEach((box) =>
-            params.append("statuses", box.value),
+        Array.from(form.querySelector('[name="run_retention_statuses"]').selectedOptions).forEach((option) =>
+            params.append("statuses", option.value),
         );
         fetch(`${previewUrl}?${params.toString()}`, { headers: { Accept: "application/json" } })
             .then((response) => (response.ok ? response.json() : Promise.reject(new Error(response.status))))
@@ -46,5 +47,7 @@ if (form && toggle && line) {
         };
         input.addEventListener("input", queue);
         input.addEventListener("change", queue);
+        // Select2 announces picks through jQuery events only.
+        if (window.jQuery) window.jQuery(input).on("change select2:select select2:unselect", queue);
     });
 }
