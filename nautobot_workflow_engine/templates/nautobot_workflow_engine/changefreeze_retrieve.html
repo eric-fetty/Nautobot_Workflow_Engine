@@ -1,5 +1,9 @@
 {% extends "generic/object_retrieve.html" %}
-{% load helpers %}
+{% load helpers static %}
+
+{% block extra_styles %}
+    <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/status_badges.css' %}?v2">
+{% endblock extra_styles %}
 
 {% block content_left_page %}
 <div class="card mb-3">

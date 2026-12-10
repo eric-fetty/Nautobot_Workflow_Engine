@@ -105,20 +105,20 @@ TERMINAL_WORKFLOW_STATUSES = set(TERMINAL_RUN_STATUSES)
 # runs should not count as successes or failures.
 SUCCESS_RATE_EXCLUDED_STATUSES = ("blocked", "canceled")
 STATUS_BADGE_MAP = {
-    "success": {"label": "Success", "class": "bg-success", "icon": "mdi-check"},
+    "success": {"label": "Success", "class": "nwe-badge-success", "icon": "mdi-check"},
     "failed": {"label": "Failed", "class": "bg-danger", "icon": "mdi-close"},
-    "running": {"label": "Running", "class": "bg-primary", "icon": "mdi-play"},
-    "pending": {"label": "Pending", "class": "bg-warning text-dark", "icon": "mdi-clock"},
+    "running": {"label": "Running", "class": "nwe-badge-running", "icon": "mdi-play"},
+    "pending": {"label": "Pending", "class": "nwe-badge-warning", "icon": "mdi-clock"},
     "pending_approval": {
         "label": "Pending Approval",
         # Custom class: Nautobot remaps .badge/.text-dark in ways that wash out warning badges.
         "class": "nwe-status-pending-approval",
         "icon": "mdi-account-check",
     },
-    "scheduled": {"label": "Scheduled", "class": "bg-info text-dark", "icon": "mdi-calendar-clock"},
+    "scheduled": {"label": "Scheduled", "class": "nwe-badge-scheduled", "icon": "mdi-calendar-clock"},
     "canceled": {"label": "Canceled", "class": "bg-secondary", "icon": "mdi-cancel"},
-    "partial": {"label": "Partial", "class": "bg-warning text-dark", "icon": "mdi-alert"},
-    "blocked": {"label": "Blocked by freeze", "class": "text-bg-dark", "icon": "mdi-lock-outline"},
+    "partial": {"label": "Partial", "class": "nwe-badge-warning", "icon": "mdi-alert"},
+    "blocked": {"label": "Blocked by freeze", "class": "nwe-badge-blocked", "icon": "mdi-lock-outline"},
 }
 
 TERMINAL_AWX_STATUSES = {"successful", "failed", "error", "canceled"}

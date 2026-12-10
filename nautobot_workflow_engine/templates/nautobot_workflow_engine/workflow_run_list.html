@@ -6,7 +6,7 @@
 {% block title %}Workflow Run History{% endblock title %}
 
 {% block extra_styles %}
-    <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/status_badges.css' %}">
+    <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/status_badges.css' %}?v2">
     <style>
         html body .badge.nwe-status-pending-approval {
             --bs-badge-color: #ffffff;
@@ -210,7 +210,7 @@
                                     </td>
                                     <td>
                                         {% if run.status == "success" %}
-                                            <span class="badge bg-success">
+                                            <span class="badge nwe-badge-success">
                                                 <i class="mdi mdi-check"></i> Success
                                             </span>
                                         {% elif run.status == "failed" %}
@@ -218,11 +218,11 @@
                                                 <i class="mdi mdi-close"></i> Failed
                                             </span>
                                         {% elif run.status == "running" %}
-                                            <span class="badge bg-primary">
+                                            <span class="badge nwe-badge-running">
                                                 <i class="mdi mdi-play"></i> Running
                                             </span>
                                         {% elif run.status == "pending" %}
-                                            <span class="badge bg-warning text-dark">
+                                            <span class="badge nwe-badge-warning">
                                                 <i class="mdi mdi-clock"></i> Pending
                                             </span>
                                         {% elif run.status == "pending_approval" %}
@@ -230,7 +230,7 @@
                                                 <i class="mdi mdi-account-check"></i> Pending Approval
                                             </span>
                                         {% elif run.status == "scheduled" %}
-                                            <span class="badge bg-info text-dark">
+                                            <span class="badge nwe-badge-scheduled">
                                                 <i class="mdi mdi-calendar-clock"></i> Scheduled
                                             </span>
                                         {% elif run.status == "canceled" %}
@@ -238,11 +238,11 @@
                                                 <i class="mdi mdi-cancel"></i> Canceled
                                             </span>
                                         {% elif run.status == "partial" %}
-                                            <span class="badge bg-warning text-dark">
+                                            <span class="badge nwe-badge-warning">
                                                 <i class="mdi mdi-alert"></i> Partial
                                             </span>
                                         {% elif run.status == "blocked" %}
-                                            <span class="badge bg-dark" title="{% if run.freeze_name %}Change freeze “{{ run.freeze_name }}”{% endif %}">
+                                            <span class="badge nwe-badge-blocked" title="{% if run.freeze_name %}Change freeze “{{ run.freeze_name }}”{% endif %}">
                                                 <i class="mdi mdi-lock-outline"></i> Blocked by freeze
                                             </span>
                                         {% else %}
