@@ -14,6 +14,8 @@ from statistics import median
 from django.urls import reverse
 from django.utils import timezone
 
+from .conditions import describe_condition, is_structured, parse_condition, validate_condition
+
 # Material Design icons for the object types people pick most often.
 MODEL_ICONS = {
     "dcim.location": "map-marker-outline",
@@ -262,6 +264,12 @@ def _input_labels(definition):
 
 def when_sentence(when, labels, choice_labels):
     """Say a step condition in plain words."""
+    if is_structured(when):
+        if not when:
+            return ""
+        if validate_condition(when):
+            return "Only if a condition is met"
+        return f"Only if {describe_condition(when, labels, choice_labels)}"
     text = str(when or "").strip()
     if not text:
         return ""
@@ -275,6 +283,9 @@ def when_sentence(when, labels, choice_labels):
         shown = {"true": "Yes", "false": "No"}.get(raw.lower(), choice_labels.get(key, {}).get(raw, raw))
         verb = "is" if operator == "==" else "isn’t"
         return f"Only if “{labels.get(key, key)}” {verb} {shown}"
+    tree = parse_condition(text)
+    if tree is not None:
+        return f"Only if {describe_condition(tree, labels, choice_labels)}"
     return "Only if a condition is met"
 
 

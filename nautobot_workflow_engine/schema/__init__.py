@@ -5,6 +5,7 @@ from functools import lru_cache
 from pathlib import Path
 
 SCHEMA_PATH = Path(__file__).resolve().parent / "workflow.schema.json"
+CONDITION_SCHEMA_PATH = Path(__file__).resolve().parent / "condition.schema.json"
 CANONICAL_KEY_ORDER = (
     "key",
     "name",
@@ -28,6 +29,12 @@ OPERATIONAL_KEYS = frozenset({"enabled"})
 def load_schema():
     """Return the workflow JSON Schema document."""
     return json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
+
+
+@lru_cache(maxsize=1)
+def load_condition_schema():
+    """Return the JSON Schema for structured step conditions (a step's ``when`` as an object)."""
+    return json.loads(CONDITION_SCHEMA_PATH.read_text(encoding="utf-8"))
 
 
 def _property(name):

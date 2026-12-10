@@ -1836,3 +1836,41 @@ body.nwe-studio-body #header > .container-fluid {
 .nwe-rules-result .nwe-tag.nwe-rules-verdict {
     white-space: normal;
 }
+
+/* ---------- condition builder: AND/OR groups ---------- */
+.nwe-cond-group.nested {
+    margin: 0.1rem 0 0.45rem 1.2rem;
+    padding-left: 0.7rem;
+    border-left: 2px solid var(--nwe-line);
+}
+
+.nwe-cond-group .nwe-cond-row {
+    padding-left: 1.2rem;
+}
+
+.nwe-cond-head > .nwe-cond-kind {
+    flex: 0 1 12rem;
+}
+
+.nwe-cond-more {
+    display: flex;
+    gap: 0.75rem;
+    margin: -0.15rem 0 0.35rem;
+    font-size: 0.8rem;
+}
+
+.nwe-cond-group .nwe-cond-more {
+    padding-left: 1.2rem;
+}
+
+.nwe-cond > .nwe-cond-op {
+    flex: 0 1 9rem;
+}
+
+.nwe-cond > .nwe-checks.nwe-cond-value {
+    flex: 2 1 12rem;
+}
+
+.nwe-cond-advanced {
+    cursor: help;
+}

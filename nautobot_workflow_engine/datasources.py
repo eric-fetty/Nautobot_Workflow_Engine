@@ -11,6 +11,7 @@ from nautobot.apps.datasources import DatasourceContent
 from nautobot.extras.models import GitRepository
 
 from .approvals import ApprovalRemovalError, reconcile_approval_definition
+from .conditions import when_to_jinja
 from .executors import clear_repo_script_cache, validate_repo_filter_modules
 from .freezes import FreezeScopeEscape, check_sync_category, sync_skip_message
 from .models import (
@@ -377,7 +378,7 @@ def _apply_definition(
                     order=order,
                     action_type="nautobot",
                     name=act.get("name", "nautobot"),
-                    when=act.get("when", ""),
+                    when=when_to_jinja(act.get("when")),
                     script_path="/" + script_path,
                     with_vars=act.get("with", {}),
                 )
@@ -389,7 +390,7 @@ def _apply_definition(
                     order=order,
                     action_type="awx",
                     name=act.get("name", "awx"),
-                    when=act.get("when", ""),
+                    when=when_to_jinja(act.get("when")),
                     awx_template_id=act.get("template_id"),
                     awx_extra_vars=act.get("extra_vars", {}),
                     monitor=act.get("monitor", True),

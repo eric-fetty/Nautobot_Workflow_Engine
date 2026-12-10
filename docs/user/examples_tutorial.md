@@ -117,7 +117,7 @@ Steps are grouped into **Before**, **Main**, and **Always run at the end**. If a
 
 The Before step simulates a reachability check: it confirms the device exists in Nautobot and reports reachable. No packets are sent. The main step runs only if that check succeeded:
 
-![Condition: run only if an earlier step's output field is true](../assets/images/builder/08-condition-earlier-step-output.png)
+![Condition builder: rules on launch-form inputs and on an earlier step's output field](../assets/images/builder/07-condition-group.png)
 
 With Apply off, the main step only plans:
 

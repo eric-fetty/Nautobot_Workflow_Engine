@@ -152,6 +152,22 @@ class FieldErrorCodeTestCase(TestCase):
             _definition(inputs=[{"key": "host", "type": "string", "validators": [{"regex": "^(unclosed$"}]}])
         )
 
+        produced |= self._codes(
+            _definition(
+                actions=[
+                    {"type": "awx", "name": "a", "template_id": 1, "when": {"all": []}},
+                    {"type": "awx", "name": "b", "template_id": 1, "when": {"var": "user.name", "op": "is_true"}},
+                    {"type": "awx", "name": "c", "template_id": 1, "when": {"var": "inputs.x", "op": "=="}},
+                    {
+                        "type": "awx",
+                        "name": "d",
+                        "template_id": 1,
+                        "when": {"var": "inputs.x", "op": "gt", "value": "5"},
+                    },
+                ]
+            )
+        )
+
         missing = set(FIELD_ERROR_CODES) - produced
         self.assertEqual(missing, set(), msg=sorted(missing))
 

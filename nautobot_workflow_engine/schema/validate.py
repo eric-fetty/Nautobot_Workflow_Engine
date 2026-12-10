@@ -4,6 +4,7 @@ import re
 
 from jsonschema import Draft202012Validator
 
+from ..conditions import is_structured, validate_condition
 from ..timezones import is_valid_timezone
 from . import ACTION_TYPES, PHASE_YAML_KEYS, TEMPLATE_SOURCE_LIMIT, load_schema
 from .errors import FieldError
@@ -33,6 +34,10 @@ FIELD_ERROR_CODES = (
     "script_path",
     "template_required",
     "when_expression",
+    "condition_shape",
+    "condition_var",
+    "condition_op",
+    "condition_value",
     "step_order",
     "template_syntax",
     "template_rejected",
@@ -117,6 +122,11 @@ def _schema_message(error, code):
         return f"Unsupported value '{error.instance}'."
     if code == "max_length":
         return "Use fewer characters."
+    if error.validator == "oneOf" and error.absolute_path and error.absolute_path[-1] == "when":
+        return (
+            "A condition is a Jinja template such as {{ inputs.confirm }}, or a structured condition object "
+            "such as {var: inputs.confirm, op: is_true}."
+        )
     return error.message
 
 
@@ -359,7 +369,7 @@ def _step_order(definition, errors):
     for at, (key, index, row) in enumerate(order):
         when = row.get("when")
         if not isinstance(when, str) or "results" not in when:
-            continue
+            continue  # structured conditions are checked with the rest of the condition in _actions
         for match in _STEP_REF.finditer(when):
             ref = match.group(1) or match.group(2)
             if ref in position and position[ref] >= at:
@@ -377,9 +387,33 @@ def _step_order(definition, errors):
                 break
 
 
-def _actions(definition, errors, *, repo, check_scripts):
+def _input_keys(definition):
+    rows = definition.get("inputs")
+    if not isinstance(rows, list):
+        return set()
+    return {row.get("key") for row in rows if isinstance(row, dict) and isinstance(row.get("key"), str)}
+
+
+def _structured_when(when, pointer, name, earlier, inputs, errors):
+    """Field errors for a structured condition, each pointing at the rule part to fix."""
+    for problem in validate_condition(when, f"{pointer}/when", inputs=inputs, steps=earlier):
+        errors.append(
+            FieldError(
+                problem["pointer"],
+                problem["code"],
+                problem["message"],
+                section="steps",
+                item=name,
+                field_label="Condition",
+            )
+        )
+
+
+def _actions(definition, errors, *, repo, check_scripts):  # noqa: PLR0912
     _step_order(definition, errors)
     seen = {}
+    inputs = _input_keys(definition)
+    earlier = []
     for phase, key in PHASE_YAML_KEYS.items():
         actions = definition.get(key) or []
         if not isinstance(actions, list):
@@ -421,7 +455,9 @@ def _actions(definition, errors, *, repo, check_scripts):
                 else:
                     seen[name] = pointer
             when = action.get("when")
-            if isinstance(when, str) and when and "{{" not in when and "{%" not in when:
+            if is_structured(when):
+                _structured_when(when, pointer, name, list(earlier), inputs, errors)
+            elif isinstance(when, str) and when and "{{" not in when and "{%" not in when:
                 errors.append(
                     FieldError(
                         f"{pointer}/when",
@@ -432,6 +468,8 @@ def _actions(definition, errors, *, repo, check_scripts):
                         field_label="Condition",
                     )
                 )
+            if name:
+                earlier.append(name)
             if action_type == "nautobot":
                 script = action.get("script") or ""
                 if not script or ".." in str(script).split("/"):

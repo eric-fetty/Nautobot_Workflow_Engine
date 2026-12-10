@@ -18,7 +18,7 @@ from rest_framework.viewsets import ViewSet
 
 from nautobot_workflow_engine.dry_run import dry_run, render_sample
 from nautobot_workflow_engine.models import Workflow, WorkflowFilterModule, WorkflowHelper, WorkflowRevision
-from nautobot_workflow_engine.schema import load_schema
+from nautobot_workflow_engine.schema import load_condition_schema, load_schema
 from nautobot_workflow_engine.schema.builder_payload import (
     builder_from_definition,
     definition_from_builder,
@@ -294,16 +294,29 @@ def _filter_entries(content):
 
 
 class BuilderSchemaView(APIView):
-    """Return the workflow JSON Schema. The response is cached with an ETag."""
+    """Return the workflow JSON Schema, or with ``?document=condition`` the structured condition schema.
+
+    The response is cached with an ETag.
+    """
 
     permission_classes = [IsAuthenticated]
     parser_classes = [BodyParser]
 
-    @extend_schema(responses={200: OpenApiResponse(description="Workflow JSON Schema"), 403: DetailSerializer})
+    @extend_schema(
+        parameters=[
+            OpenApiParameter(
+                name="document",
+                required=False,
+                type=str,
+                description="condition returns the schema for a structured step condition (when).",
+            )
+        ],
+        responses={200: OpenApiResponse(description="Workflow JSON Schema"), 403: DetailSerializer},
+    )
     def get(self, request):
         """Return the schema document."""
         _require(request.user, "nautobot_workflow_engine.view_workflow")
-        document = load_schema()
+        document = load_condition_schema() if request.query_params.get("document") == "condition" else load_schema()
         etag = hashlib.sha256(json.dumps(document, sort_keys=True).encode("utf-8")).hexdigest()
         if request.META.get("HTTP_IF_NONE_MATCH") == etag:
             response = Response(status=304)

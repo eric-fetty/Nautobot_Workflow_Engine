@@ -2,7 +2,7 @@
 
 import { blankAction, blankInput, draftBody, referencesTo, setPath, slugify, tagOptions, tagTextColor, toggleTag } from "./store.js";
 import { createField } from "../shared/fields.js";
-import { parseWhen, STEP_TESTS, writeWhen as writeCondition } from "../shared/conditions.js";
+import { asTree, compileCondition, describeCondition, isStructured, OP_LABELS, OPERATORS, referencedSteps, splitVar, STATUSES, typedValue } from "../shared/conditions.js";
 import { draftSnapshot, mergeIssues, validationGate } from "../shared/issues.js";
 import { jinjaEditor } from "../shared/jinja.js";
 import { fixedText, fixedValue, inputRef, isTemplate, paramMode } from "../shared/template.js";
@@ -1240,10 +1240,6 @@ function filterValueControl(input, row, base, meta, others) {
     return h("input", { class: "form-control form-control-sm", "data-bind": `${base}.value`, value: row.value ?? "", placeholder: "Value" });
 }
 
-function writeWhen(row) {
-    return writeCondition(row);
-}
-
 function varBucket(action) {
     if (action.type === "awx") {
         if (!action.extra_vars || typeof action.extra_vars !== "object" || Array.isArray(action.extra_vars)) action.extra_vars = {};
@@ -1260,31 +1256,6 @@ function applyShowPart(index, part, value, rerender) {
     row[part] = value;
     input._showMode = "visual";
     input.show_if = writeShow(row);
-    if (rerender) renderAll();
-    touch();
-}
-
-function applyWhenPart(phase, index, part, value, rerender) {
-    const actionRow = payload.actions[phase] && payload.actions[phase][index];
-    if (!actionRow) return;
-    let row = parseWhen(actionRow.when) || { kind: "input", input: "", op: "is", value: "" };
-    if (part === "subject") {
-        const [kind, key] = String(value).split(/:(.*)/s);
-        if (kind === "step") {
-            row = row.kind === "step" ? { ...row, step: key } : { kind: "step", step: key, test: "succeeded", field: "", value: "" };
-        } else {
-            const input = inputByKey(key);
-            row = { kind: "input", input: key, op: "is", value: input && input.type === "boolean" ? true : "" };
-        }
-    } else {
-        row[part] = value;
-        if (part === "test" && !String(value).startsWith("output")) {
-            row.field = "";
-            row.value = "";
-        }
-    }
-    actionRow._whenMode = "visual";
-    actionRow.when = writeWhen(row);
     if (rerender) renderAll();
     touch();
 }
@@ -1363,20 +1334,6 @@ function visibilityEditor(input, index) {
             h("button", { type: "button", class: "nwe-iconbtn danger", "data-action": "clear-show", "data-index": String(index), title: "Always show", "aria-label": "Remove the condition" }, [icon("close")]),
         ]),
     ]);
-}
-
-function whenValue(source, row, phase, index) {
-    const attrs = { class: "form-select form-select-sm", "data-when": "value", "data-phase": phase, "data-index": String(index) };
-    if (source && source.type === "boolean") {
-        return h("select", attrs, [
-            h("option", { value: "true", text: "Yes", selected: row.value === true || row.value === "true" }),
-            h("option", { value: "false", text: "No", selected: row.value === false || row.value === "false" }),
-        ]);
-    }
-    if (source && (source.choices || []).length) {
-        return h("select", attrs, source.choices.map((choice) => h("option", { value: choice.value, text: choice.label || choice.value, selected: String(row.value) === String(choice.value) })));
-    }
-    return h("input", { class: "form-control form-control-sm", "data-when": "value", "data-phase": phase, "data-index": String(index), value: row.value ?? "" });
 }
 
 function showValue(source, row, index) {
@@ -1698,20 +1655,17 @@ function stepLabel(key) {
 }
 
 function whenPlain(action) {
-    const row = parseWhen(action.when);
-    if (!row) return action.when ? "a custom condition is true" : "";
-    if (row.kind === "step") {
-        const name = `“${stepLabel(row.step)}”`;
-        if (row.test === "succeeded") return `${name} succeeded`;
-        if (row.test === "failed") return `${name} failed`;
-        if (row.test === "skipped") return `${name} was skipped`;
-        const what = row.field ? `${name} output ${row.field}` : `${name} output`;
-        return `${what} ${row.test === "output_not" ? "is not" : "is"} ${row.value === true ? "true" : row.value === false ? "false" : row.value}`;
-    }
-    const input = inputByKey(row.input);
-    const label = input ? input.label || input.key : row.input;
-    const shown = row.value === true || row.value === "true" ? "Yes" : row.value === false || row.value === "false" ? "No" : row.value;
-    return `“${label}” ${row.op} ${shown}`;
+    const tree = asTree(action.when);
+    if (!tree) return action.when ? "a custom condition is true" : "";
+    const label = (kind, key) => (kind === "step" ? stepLabel(key) : (inputByKey(key) || {}).label || key);
+    const shown = (key, value) => {
+        if (value === true) return "Yes";
+        if (value === false) return "No";
+        const input = inputByKey(key);
+        const choice = input && (input.choices || []).find((item) => String(item.value) === String(value));
+        return choice ? choice.label || String(choice.value) : String(value);
+    };
+    return describeCondition(tree, label, shown);
 }
 
 /**
@@ -2228,16 +2182,328 @@ function setParamMode(phase, index, key, mode) {
     if (target) target.focus();
 }
 
+/* ---------- step conditions: structured builder <-> Jinja ---------- */
+
+const COND_OPS = {
+    boolean: ["is_true", "is_false", "equals", "not_equals"],
+    status: ["equals", "not_equals", "in", "not_in"],
+    number: ["equals", "not_equals", "gt", "gte", "lt", "lte", "in", "not_in", "is_empty", "is_not_empty"],
+    choice: ["equals", "not_equals", "in", "not_in", "is_empty", "is_not_empty"],
+    many: ["contains", "not_contains", "is_empty", "is_not_empty"],
+    object: ["is_not_empty", "is_empty"],
+    any: Object.keys(OPERATORS),
+};
+const STATUS_LABELS = { success: "succeeded", failed: "failed", skipped: "was skipped" };
+
+function condKindOf(input) {
+    const type = input && input.type;
+    if (type === "boolean") return "boolean";
+    if (type === "integer" || type === "number") return "number";
+    if (type === "choice") return "choice";
+    if (type === "multichoice" || type === "list" || type === "listdict") return "many";
+    if (type === "object" || type === "multiobject") return "object";
+    return "any";
+}
+
+/** What a rule's var points at, for the builder's pickers. */
+function condSubject(variable) {
+    const parts = splitVar(variable) || [];
+    if (parts[0] === "inputs" && parts.length === 2) {
+        const input = inputByKey(parts[1]);
+        return { value: variable, field: "", kind: condKindOf(input), input };
+    }
+    if (parts[0] === "results" && parts.length === 3 && parts[2] === "status") return { value: variable, field: "", kind: "status", step: parts[1] };
+    if (parts[0] === "results" && parts.length >= 3 && parts[2] === "return_value") {
+        return { value: parts.slice(0, 3).join("."), field: parts.slice(3).join("."), kind: "any", output: true, step: parts[1] };
+    }
+    return { value: variable || "", field: "", kind: "any", other: Boolean(variable) };
+}
+
+function condChoices(subject) {
+    if (subject.kind === "status") return STATUSES.map((value) => [value, STATUS_LABELS[value], value]);
+    const choices = (subject.input && subject.input.choices) || [];
+    return Array.isArray(choices) && choices.length ? choices.map((choice) => [String(choice.value), choice.label || String(choice.value), choice.value]) : null;
+}
+
+function condConvert(raw, subject) {
+    if (raw === true || raw === false) return raw;
+    const text = String(raw ?? "");
+    const choices = condChoices(subject);
+    const choice = choices && choices.find(([value]) => value === text);
+    if (choice) return choice[2];
+    if (subject.kind === "boolean") return text === "true" ? true : text === "false" ? false : typedValue(text);
+    if (subject.kind === "number") return /^\s*-?\d+(\.\d+)?\s*$/.test(text) ? Number(text) : text;
+    if (subject.input && ["string", "choice"].includes(subject.input.type)) return text;
+    return typedValue(text);
+}
+
+function condDefaultValue(op, subject) {
+    const kind = OPERATORS[op];
+    if (kind === "none") return undefined;
+    if (kind === "list") return [];
+    if (kind === "number") return undefined;
+    if (subject.kind === "status") return "success";
+    if (subject.kind === "boolean") return true;
+    const choices = condChoices(subject);
+    return choices ? choices[0][2] : "";
+}
+
+function condNewRule(phase, index) {
+    const input = payload.inputs.find((item) => item.key);
+    if (input) {
+        const subject = condSubject(`inputs.${input.key}`);
+        const op = (COND_OPS[subject.kind] || COND_OPS.any)[0];
+        const value = condDefaultValue(op, subject);
+        return value === undefined ? { var: subject.value, op } : { var: subject.value, op, value };
+    }
+    const before = earlierSteps(phase, index)[0];
+    if (before) return { var: `results.${before.name}.status`, op: "equals", value: "success" };
+    return { var: "", op: "equals", value: "" };
+}
+
+function condAt(tree, path) {
+    if (!path) return tree;
+    return path.split("/").reduce((node, part) => (node == null ? node : node[/^\d+$/.test(part) ? Number(part) : part]), tree);
+}
+
+/** The tree the builder edits (a copy), or null when the condition has to stay Jinja. */
+function condTree(action) {
+    const tree = asTree(action.when);
+    return tree ? JSON.parse(JSON.stringify(tree)) : null;
+}
+
+/** Store the edited tree. Conditions edited in the builder are saved structured. */
+function condStore(action, tree) {
+    action._whenMode = "visual";
+    action.when = tree && Object.keys(tree).length ? tree : "";
+}
+
+function condEdit(phase, index, change, rerender = true) {
+    const action = payload.actions[phase] && payload.actions[phase][index];
+    if (!action) return;
+    const tree = condTree(action);
+    if (!tree) return;
+    const next = change(tree);
+    condStore(action, next === undefined ? tree : next);
+    if (rerender) renderAll();
+    touch();
+}
+
+function applyCondPart(phase, index, path, part, raw, rerender) {
+    condEdit(phase, index, (tree) => {
+        const node = condAt(tree, path);
+        if (!node) return tree;
+        if (part === "kind") {
+            const from = "all" in node ? "all" : "any";
+            if (from !== raw) {
+                node[raw] = node[from];
+                delete node[from];
+            }
+            return tree;
+        }
+        const rule = node;
+        if (part === "var") {
+            const subject = condSubject(raw);
+            rule.var = raw;
+            const allowed = COND_OPS[subject.kind] || COND_OPS.any;
+            if (!allowed.includes(rule.op)) rule.op = allowed[0];
+            const value = condDefaultValue(rule.op, subject);
+            if (value === undefined) delete rule.value;
+            else rule.value = value;
+        } else if (part === "field") {
+            const subject = condSubject(rule.var);
+            const field = String(raw).trim().replace(/^\.+|\.+$/g, "");
+            rule.var = field ? `${subject.value}.${field}` : subject.value;
+        } else if (part === "op") {
+            const subject = condSubject(rule.var);
+            const before = rule.value;
+            rule.op = raw;
+            const kind = OPERATORS[raw];
+            if (kind === "none") delete rule.value;
+            else if (kind === "list") rule.value = Array.isArray(before) ? before : before === undefined || before === "" ? [] : [before];
+            else if (kind === "number") {
+                const first = Array.isArray(before) ? before[0] : before;
+                if (typeof first === "number") rule.value = first;
+                else delete rule.value;
+            } else if (Array.isArray(before)) rule.value = before.length ? before[0] : condDefaultValue(raw, subject);
+            else if (before === undefined) rule.value = condDefaultValue(raw, subject);
+        } else if (part === "value") {
+            const subject = condSubject(rule.var);
+            const kind = OPERATORS[rule.op];
+            if (kind === "list") rule.value = String(raw).split(",").map((item) => item.trim()).filter(Boolean).map((item) => condConvert(item, subject));
+            else if (kind === "number") {
+                if (String(raw).trim() === "" || !Number.isFinite(Number(raw))) delete rule.value;
+                else rule.value = Number(raw);
+            } else rule.value = condConvert(raw, subject);
+        }
+        return tree;
+    }, rerender);
+}
+
+function condRemove(phase, index, path) {
+    condEdit(phase, index, (tree) => {
+        if (!path) return null;
+        const parts = path.split("/");
+        const at = Number(parts.pop());
+        const list = condAt(tree, parts.join("/"));
+        if (!Array.isArray(list)) return tree;
+        list.splice(at, 1);
+        if (!list.length) {
+            const owner = parts.slice(0, -1).join("/");
+            return owner ? (condRemoveEmpty(tree, owner), tree) : null;
+        }
+        return condCollapse(tree);
+    });
+}
+
+function condRemoveEmpty(tree, path) {
+    const parts = path.split("/");
+    const at = Number(parts.pop());
+    const list = condAt(tree, parts.join("/"));
+    if (Array.isArray(list)) list.splice(at, 1);
+}
+
+/** A top-level group left with one rule becomes that rule again. */
+function condCollapse(tree) {
+    if (!tree || "var" in tree) return tree;
+    const kind = "all" in tree ? "all" : "any";
+    return tree[kind].length === 1 && "var" in tree[kind][0] ? tree[kind][0] : tree;
+}
+
+function condAttrs(phase, index, path, part) {
+    return { "data-cond": part, "data-cond-path": path, "data-phase": phase, "data-index": String(index) };
+}
+
+function condOpLabel(op, subject) {
+    if (subject.kind === "boolean" && op === "is_true") return "is Yes";
+    if (subject.kind === "boolean" && op === "is_false") return "is No";
+    return OP_LABELS[op] || op;
+}
+
+function condValueBox(phase, index, path, rule, subject) {
+    const kind = OPERATORS[rule.op];
+    if (!kind || kind === "none") return null;
+    const attrs = condAttrs(phase, index, path, "value");
+    const choices = condChoices(subject);
+    if (kind === "list") {
+        if (choices) {
+            const selected = new Set((Array.isArray(rule.value) ? rule.value : []).map(String));
+            return h("div", { class: "nwe-checks nwe-cond-value" }, choices.map(([value, text]) => checkChip({ "data-cond-chip": path, "data-phase": phase, "data-index": String(index), value }, selected.has(value), text)));
+        }
+        return h("input", { class: "form-control form-control-sm nwe-cond-value", ...attrs, value: Array.isArray(rule.value) ? rule.value.map(String).join(", ") : "", placeholder: "a, b, c", "aria-label": "Values, separated by commas" });
+    }
+    if (subject.kind === "boolean" && kind === "scalar") {
+        return h("select", { class: "form-select form-select-sm nwe-cond-value", ...attrs, "aria-label": "Value" }, [
+            h("option", { value: "true", text: "Yes", selected: rule.value === true }),
+            h("option", { value: "false", text: "No", selected: rule.value === false }),
+        ]);
+    }
+    if (choices && kind === "scalar") {
+        const current = rule.value === undefined ? "" : String(rule.value);
+        return h("select", { class: "form-select form-select-sm nwe-cond-value", ...attrs, "aria-label": "Value" }, [
+            choices.some(([value]) => value === current) ? null : h("option", { value: current, text: current || "Choose…", selected: true }),
+            ...choices.map(([value, text]) => h("option", { value, text, selected: value === current })),
+        ]);
+    }
+    const numeric = kind === "number" || subject.kind === "number";
+    return h("input", {
+        class: "form-control form-control-sm nwe-cond-value",
+        ...attrs,
+        type: numeric ? "number" : "text",
+        value: rule.value === undefined || rule.value === null ? "" : String(rule.value),
+        placeholder: numeric ? "0" : subject.output || subject.other ? "true, 3 or some text" : "Value",
+        "aria-label": "Value",
+    });
+}
+
+function condRuleParts(phase, index, rule, path) {
+    const subject = condSubject(rule.var);
+    const inputs = payload.inputs.filter((item) => item.key);
+    const steps = earlierSteps(phase, index);
+    const attrs = (part) => condAttrs(phase, index, path, part);
+    const subjectBox = h("select", { class: "form-select form-select-sm nwe-cond-subject", ...attrs("var"), "aria-label": "What to check" }, [
+        subject.value ? null : h("option", { value: "", text: "Choose…", selected: true }),
+        subject.other ? h("option", { value: subject.value, text: subject.value, selected: true }) : null,
+        inputs.length ? h("optgroup", { label: "Launch form" }, inputs.map((item) => h("option", { value: `inputs.${item.key}`, text: item.label || item.key, selected: subject.value === `inputs.${item.key}` }))) : null,
+        steps.length
+            ? h("optgroup", { label: "Earlier steps" }, steps.flatMap((item) => {
+                const name = `${item.label || item.name}${PHASE_SHORT[phaseOf(item)] ? ` · ${PHASE_SHORT[phaseOf(item)]}` : ""}`;
+                return [
+                    h("option", { value: `results.${item.name}.status`, text: `${name}: result`, selected: subject.value === `results.${item.name}.status` }),
+                    h("option", { value: `results.${item.name}.return_value`, text: `${name}: output`, selected: subject.value === `results.${item.name}.return_value` }),
+                ];
+            }))
+            : null,
+    ]);
+    const ops = [...new Set([...(COND_OPS[subject.kind] || COND_OPS.any), rule.op])].filter((op) => OPERATORS[op]);
+    const opBox = h("select", { class: "form-select form-select-sm nwe-cond-op", ...attrs("op"), "aria-label": "Comparison" }, ops.map((op) => h("option", { value: op, text: condOpLabel(op, subject), selected: rule.op === op })));
+    const field = subject.output
+        ? h("input", { class: "form-control form-control-sm nwe-cond-field", ...attrs("field"), value: subject.field, placeholder: "field (optional)", "aria-label": "Output field, optional. Use dots for nested fields." })
+        : null;
+    return [subjectBox, field, opBox, condValueBox(phase, index, path, rule, subject)];
+}
+
+function condButton(action, phase, index, path, iconName, text, extra = {}) {
+    return h("button", { type: "button", class: "nwe-link muted", "data-action": action, "data-phase": phase, "data-index": String(index), "data-cond-path": path, ...extra }, [icon(iconName), text]);
+}
+
+function condRemoveButton(phase, index, path, title) {
+    return h("button", { type: "button", class: "nwe-iconbtn danger", "data-action": "cond-remove", "data-phase": phase, "data-index": String(index), "data-cond-path": path, title, "aria-label": title }, [icon("close")]);
+}
+
+function condGroup(phase, index, group, path, depth) {
+    const kind = "all" in group ? "all" : "any";
+    const base = path ? `${path}/${kind}` : kind;
+    const rows = group[kind].map((child, at) => {
+        const childPath = `${base}/${at}`;
+        if (isStructured(child) && "var" in child) {
+            return h("div", { class: "nwe-cond nwe-cond-row" }, [...condRuleParts(phase, index, child, childPath), condRemoveButton(phase, index, childPath, "Remove this rule")]);
+        }
+        return isStructured(child) ? condGroup(phase, index, child, childPath, depth + 1) : null;
+    });
+    return h("div", { class: `nwe-cond-group${path ? " nested" : ""}`, "data-cond-group": base }, [
+        h("div", { class: "nwe-cond nwe-cond-head" }, [
+            h("span", { class: "nwe-where", text: path ? "And if" : "Run only if" }),
+            h("select", { class: "form-select form-select-sm nwe-cond-kind", ...condAttrs(phase, index, path, "kind"), "aria-label": "How the rules combine" }, [
+                h("option", { value: "all", text: "all of these match", selected: kind === "all" }),
+                h("option", { value: "any", text: "any of these match", selected: kind === "any" }),
+            ]),
+            path ? condRemoveButton(phase, index, path, "Remove this group") : null,
+        ]),
+        ...rows,
+        h("div", { class: "nwe-cond-more" }, [
+            condButton("cond-add-rule", phase, index, base, "plus", "Rule"),
+            depth < 3 ? condButton("cond-add-group", phase, index, base, "plus-box-multiple-outline", "Group") : null,
+        ]),
+    ]);
+}
+
 function whenEditor(phase, action, index) {
-    const advanced = action._whenMode === "jinja" || (action.when && !parseWhen(action.when));
-    if (advanced) {
+    const tree = action._whenMode === "jinja" ? null : condTree(action);
+    const text = typeof action.when === "string" ? action.when.trim() : "";
+    const has = isStructured(action.when) || Boolean(text);
+    const clear = h("button", { type: "button", class: "nwe-iconbtn danger", "data-action": "clear-when", "data-phase": phase, "data-index": String(index), title: "Always run", "aria-label": "Remove the condition" }, [icon("close")]);
+    const head = (tools) => h("div", { class: "nwe-params-head" }, [h("label", { class: "form-label mb-0", text: "Condition" }), h("span", { class: "nwe-cond-tools" }, tools)]);
+    if (!has && action._whenMode !== "jinja") {
         return h("div", {}, [
-            h("div", { class: "nwe-params-head" }, [
-                h("label", { class: "form-label mb-0", text: "Run only if" }),
-                h("button", { type: "button", class: "nwe-link muted", "data-action": "when-visual", "data-phase": phase, "data-index": String(index) }, [icon("filter-variant"), "Back to the condition builder"]),
+            h("label", { class: "form-label", text: "Condition" }),
+            h("div", { class: "nwe-inline" }, [
+                h("button", { type: "button", class: "nwe-link", "data-action": "add-when", "data-phase": phase, "data-index": String(index) }, [icon("plus"), "Run only if…"]),
+                h("span", { class: "nwe-muted", text: "Always runs" }),
+            ]),
+        ]);
+    }
+    if (!tree) {
+        const canBuild = !has || Boolean(asTree(action.when));
+        return h("div", {}, [
+            head([
+                canBuild
+                    ? h("button", { type: "button", class: "nwe-link muted", "data-action": "when-visual", "data-phase": phase, "data-index": String(index) }, [icon("filter-variant"), "Builder"])
+                    : h("span", { class: "nwe-muted small nwe-cond-advanced", title: "The builder can only show conditions it could have written itself. This one keeps the full power of Jinja.", text: "Advanced: stays in Jinja" }),
+                clear,
             ]),
             templateEditor({
-                value: action.when || "",
+                value: typeof action.when === "string" ? action.when : "",
                 phase,
                 index,
                 placeholder: "{{ inputs.wait_for_device }}",
@@ -2250,64 +2516,27 @@ function whenEditor(phase, action, index) {
             h("div", { class: "nwe-param-help", text: "The step runs when this renders to true, yes, on, y or 1. Anything else skips it." }),
         ]);
     }
-    const row = parseWhen(action.when);
-    if (!row) {
-        return h("div", {}, [
-            h("label", { class: "form-label", text: "Condition" }),
-            h("div", { class: "nwe-inline" }, [
-                h("button", { type: "button", class: "nwe-link", "data-action": "add-when", "data-phase": phase, "data-index": String(index) }, [icon("plus"), "Run only if…"]),
-                h("span", { class: "nwe-muted", text: "Always runs" }),
+    const earlier = new Set(earlierSteps(phase, index).map((item) => item.name));
+    const missing = referencedSteps(tree).filter((name) => !earlier.has(name));
+    const body = "var" in tree
+        ? [
+            h("div", { class: "nwe-cond" }, [h("span", { class: "nwe-where", text: "Run only if" }), ...condRuleParts(phase, index, tree, "")]),
+            h("div", { class: "nwe-cond-more" }, [
+                condButton("cond-wrap", phase, index, "", "plus", "And", { "data-kind": "all" }),
+                condButton("cond-wrap", phase, index, "", "plus", "Or", { "data-kind": "any" }),
             ]),
-        ]);
-    }
-    const inputs = payload.inputs.filter((item) => ["boolean", "choice", "string", "integer", "number"].includes(item.type) && item.key);
-    const steps = earlierSteps(phase, index);
-    const attrs = (part) => ({ class: "form-select form-select-sm", "data-when": part, "data-phase": phase, "data-index": String(index) });
-    const subject = row.kind === "step" ? `step:${row.step}` : `input:${row.input}`;
-    const subjects = h("select", { ...attrs("subject"), "aria-label": "What to check" }, [
-        h("optgroup", { label: "Launch form" }, inputs.map((item) => h("option", { value: `input:${item.key}`, text: item.label || item.key, selected: subject === `input:${item.key}` }))),
-        steps.length
-            ? h("optgroup", { label: "Earlier steps" }, steps.map((item) => h("option", { value: `step:${item.name}`, text: `${item.label || item.name} · ${PHASE_SHORT[phaseOf(item)] || ""}`.replace(/ · $/, ""), selected: subject === `step:${item.name}` })))
-            : null,
-    ]);
-    let rest;
-    let second = null;
-    if (row.kind === "step") {
-        const output = String(row.test).startsWith("output");
-        rest = [h("select", { ...attrs("test"), class: "form-select form-select-sm nwe-cond-test", "aria-label": "Outcome" }, STEP_TESTS.map(([value, text]) => h("option", { value, text, selected: row.test === value })))];
-        if (output) {
-            second = h("div", { class: "nwe-cond nwe-cond-sub" }, [
-                h("span", { class: "nwe-where", text: "Field" }),
-                h("input", { class: "form-control form-control-sm nwe-cond-field", "data-when": "field", "data-phase": phase, "data-index": String(index), value: row.field || "", placeholder: "whole output", "aria-label": "Output field, optional" }),
-                h("span", { class: "nwe-where", text: row.test === "output_not" ? "is not" : "is" }),
-                h("input", { class: "form-control form-control-sm", "data-when": "value", "data-phase": phase, "data-index": String(index), value: row.value === true ? "true" : row.value === false ? "false" : row.value ?? "", placeholder: "true, 3 or some text", "aria-label": "Value" }),
-            ]);
-        }
-    } else {
-        const source = inputByKey(row.input);
-        rest = [
-            h("select", { ...attrs("op"), "aria-label": "Comparison" }, ["is", "is not"].map((op) => h("option", { value: op, text: op, selected: row.op === op }))),
-            whenValue(source, row, phase, index),
-        ];
-    }
-    const missing = row.kind === "step" && !steps.some((item) => item.name === row.step);
-    return h("div", {}, [
-        h("label", { class: "form-label", text: "Condition" }),
-        h("div", { class: "nwe-cond" }, [
-            h("span", { class: "nwe-where", text: "Run only if" }),
-            subjects,
-            ...rest,
-            h("span", { class: "nwe-cond-tools" }, [
-                h("button", { type: "button", class: "nwe-link muted", "data-action": "when-jinja", "data-phase": phase, "data-index": String(index) }, [icon("code-braces"), "Advanced (Jinja)"]),
-                h("button", { type: "button", class: "nwe-iconbtn danger", "data-action": "clear-when", "data-phase": phase, "data-index": String(index), title: "Always run", "aria-label": "Remove the condition" }, [icon("close")]),
-            ]),
+        ]
+        : [condGroup(phase, index, tree, "", 1)];
+    return h("div", { class: "nwe-cond-builder" }, [
+        head([
+            h("button", { type: "button", class: "nwe-link muted", "data-action": "when-jinja", "data-phase": phase, "data-index": String(index), title: "Edit this condition as Jinja" }, [icon("code-braces"), "Jinja"]),
+            clear,
         ]),
-        second,
-        second ? h("div", { class: "nwe-param-help", text: "Leave Field empty to compare the whole output. Use dots for nested fields, for example facts.os." }) : null,
-        missing
-            ? h("div", { class: "nwe-param-help text-danger", text: `“${stepLabel(row.step)}” doesn’t run before this step any more. Pick an earlier step.` })
-            : row.kind === "step"
-                ? h("div", { class: "nwe-param-help", text: "If that step never ran, the condition counts as not matching." })
+        ...body,
+        missing.length
+            ? h("div", { class: "nwe-param-help text-danger", text: `${missing.map((name) => `“${stepLabel(name)}”`).join(", ")} doesn’t run before this step any more. Pick an earlier step.` })
+            : referencedSteps(tree).length
+                ? h("div", { class: "nwe-param-help", text: "If a step it checks never ran, that rule counts as not matching." })
                 : null,
     ]);
 }
@@ -2955,8 +3184,8 @@ app.addEventListener("input", (event) => {
         applyShowPart(Number(target.dataset.index), target.dataset.show, target.value, target.tagName === "SELECT");
         return;
     }
-    if (target.dataset.when) {
-        applyWhenPart(target.dataset.phase, Number(target.dataset.index), target.dataset.when, target.value, target.tagName === "SELECT");
+    if (target.dataset.cond) {
+        applyCondPart(target.dataset.phase, Number(target.dataset.index), target.dataset.condPath, target.dataset.cond, target.value, target.tagName === "SELECT");
         return;
     }
     if (target.dataset.paramFixed && target.tagName === "INPUT") {
@@ -3048,8 +3277,14 @@ app.addEventListener("change", (event) => {
         applyShowPart(Number(target.dataset.index), target.dataset.show, target.value, true);
         return;
     }
-    if (target.dataset.when) {
-        applyWhenPart(target.dataset.phase, Number(target.dataset.index), target.dataset.when, target.value, true);
+    if (target.dataset.cond) {
+        applyCondPart(target.dataset.phase, Number(target.dataset.index), target.dataset.condPath, target.dataset.cond, target.value, true);
+        return;
+    }
+    if (target.dataset.condChip !== undefined) {
+        const path = target.dataset.condChip;
+        const boxes = Array.from(app.querySelectorAll(`[data-cond-chip="${CSS.escape(path)}"][data-phase="${target.dataset.phase}"][data-index="${target.dataset.index}"]`));
+        applyCondPart(target.dataset.phase, Number(target.dataset.index), path, "value", boxes.filter((box) => box.checked).map((box) => box.value).join(", "), true);
         return;
     }
     if (target.dataset.paramInput || target.dataset.paramAttr || (target.dataset.paramFixed && target.tagName === "SELECT")) {
@@ -3303,31 +3538,60 @@ app.addEventListener("click", (event) => {
         if (!parseShow(input.show_if)) input.show_if = {};
         renderAll();
     } else if (action === "add-when") {
-        const actionRow = payload.actions[node.dataset.phase][Number(node.dataset.index)];
-        const other = payload.inputs.find((item) => item.key);
-        const before = earlierSteps(node.dataset.phase, Number(node.dataset.index))[0];
-        actionRow._whenMode = "visual";
-        actionRow.when = other
-            ? writeWhen({ kind: "input", input: other.key, op: "is", value: other.type === "boolean" ? true : "" })
-            : before
-                ? writeWhen({ kind: "step", step: before.name, test: "succeeded" })
-                : "";
+        const phase = node.dataset.phase;
+        const index = Number(node.dataset.index);
+        const actionRow = payload.actions[phase][index];
+        condStore(actionRow, condNewRule(phase, index));
         renderAll();
         touch();
     } else if (action === "clear-when") {
-        payload.actions[node.dataset.phase][Number(node.dataset.index)].when = "";
-        payload.actions[node.dataset.phase][Number(node.dataset.index)]._whenMode = "visual";
+        const actionRow = payload.actions[node.dataset.phase][Number(node.dataset.index)];
+        actionRow.when = "";
+        actionRow._whenMode = "visual";
         renderAll();
         touch();
     } else if (action === "when-jinja") {
         const actionRow = payload.actions[node.dataset.phase][Number(node.dataset.index)];
+        const tree = asTree(actionRow.when);
+        const text = tree ? compileCondition(tree) : typeof actionRow.when === "string" ? actionRow.when : "";
+        if (text === null) {
+            toast("Finish the condition first: every rule needs something to check and a value.");
+            return;
+        }
+        const changed = text !== actionRow.when;
         actionRow._whenMode = "jinja";
+        actionRow.when = text;
         renderAll();
+        if (changed) touch();
     } else if (action === "when-visual") {
         const actionRow = payload.actions[node.dataset.phase][Number(node.dataset.index)];
-        actionRow._whenMode = "visual";
-        if (!parseWhen(actionRow.when)) actionRow.when = "";
+        if (actionRow.when && !asTree(actionRow.when)) {
+            toast("This condition uses Jinja the builder can’t show, so it stays in Jinja.");
+            return;
+        }
+        // Back in the builder, the condition is saved structured again (the parse is lossless).
+        const wasText = typeof actionRow.when === "string" && actionRow.when.trim() !== "";
+        condStore(actionRow, asTree(actionRow.when));
         renderAll();
+        if (wasText) touch();
+    } else if (action === "cond-wrap") {
+        const kind = node.dataset.kind === "any" ? "any" : "all";
+        const phase = node.dataset.phase;
+        const index = Number(node.dataset.index);
+        condEdit(phase, index, (tree) => ({ [kind]: [tree, condNewRule(phase, index)] }));
+    } else if (action === "cond-add-rule" || action === "cond-add-group") {
+        const phase = node.dataset.phase;
+        const index = Number(node.dataset.index);
+        const base = node.dataset.condPath;
+        condEdit(phase, index, (tree) => {
+            const list = condAt(tree, base);
+            if (!Array.isArray(list)) return tree;
+            const other = base.endsWith("all") ? "any" : "all";
+            list.push(action === "cond-add-rule" ? condNewRule(phase, index) : { [other]: [condNewRule(phase, index)] });
+            return tree;
+        });
+    } else if (action === "cond-remove") {
+        condRemove(node.dataset.phase, Number(node.dataset.index), node.dataset.condPath);
     } else if (action === "add-var") {
         const actionRow = payload.actions[node.dataset.phase][Number(node.dataset.index)];
         const map = varBucket(actionRow);
@@ -3619,7 +3883,7 @@ function previewValues() {
 }
 
 function skipText(step, action) {
-    if (action && parseWhen(action.when)) return `Skipped: it runs only if ${whenPlain(action)}, and that isn’t the case here.`;
+    if (action && asTree(action.when)) return `Skipped: it runs only if ${whenPlain(action)}, and that isn’t the case here.`;
     const shown = step.when_rendered === "" ? "empty" : `“${step.when_rendered}”`;
     return `Skipped: the condition came out ${shown}. Only true, yes, on, y or 1 run it.`;
 }
