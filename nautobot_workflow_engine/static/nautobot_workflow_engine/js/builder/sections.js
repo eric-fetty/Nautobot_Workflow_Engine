@@ -323,8 +323,8 @@ function renderInputRow(input, index, context) {
                 h("span", { class: "nwe-chevron", "aria-hidden": "true", text: open ? "▾" : "▸" }),
                 h("span", { class: "nwe-summary-key", text: input.key || "new-field" }),
                 h("span", { class: "nwe-summary-label", text: input.label || "Untitled" }),
-                h("span", { class: "badge text-bg-light border nwe-summary-type", text: typeLabels[input.type] || "Text" }),
-                h("span", { class: `badge text-bg-primary nwe-summary-required ${input.required ? "" : "d-none"}`, text: "Required" })
+                h("span", { class: "badge nwe-badge-neutral border nwe-summary-type", text: typeLabels[input.type] || "Text" }),
+                h("span", { class: `badge nwe-badge-running nwe-summary-required ${input.required ? "" : "d-none"}`, text: "Required" })
             ),
             readOnly
                 ? null

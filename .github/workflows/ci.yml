@@ -99,3 +99,97 @@ jobs:
 
       - name: "Run unit tests"
         run: "poetry run invoke unittest --skip-docs-build"
+
+  # Compatibility job: the same unit tests against the newest Nautobot minor release.
+  # The "unittest (Python ...)" job above stays the primary job and uses the version locked in poetry.lock.
+  # Here the lock is re-resolved on the runner (never committed) so the image installs Nautobot NAUTOBOT_VER.
+  unittest-nautobot-3-3:
+    name: "unittest (Nautobot 3.3, Python ${{ matrix.python-version }})"
+    runs-on: "ubuntu-latest"
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12"]
+    env:
+      NAUTOBOT_VER: "3.3.0"
+      PYTHON_VER: "${{ matrix.python-version }}"
+      INVOKE_NAUTOBOT_WORKFLOW_ENGINE_NAUTOBOT_VER: "3.3.0"
+      INVOKE_NAUTOBOT_WORKFLOW_ENGINE_PYTHON_VER: "${{ matrix.python-version }}"
+    steps:
+      - name: "Check out repository code"
+        uses: "actions/checkout@v4"
+
+      - name: "Set up Python"
+        uses: "actions/setup-python@v5"
+        with:
+          python-version: "3.11"
+
+      - name: "Install Poetry"
+        uses: "snok/install-poetry@v1"
+        with:
+          version: "1.8.5"
+          virtualenvs-create: true
+
+      - name: "Install invoke"
+        run: "poetry install --no-interaction --without docs"
+
+      - name: "Constrain the lock file to Nautobot ${{ env.NAUTOBOT_VER }} (not committed)"
+        run: "poetry add --lock --no-interaction nautobot@${{ env.NAUTOBOT_VER }}"
+
+      - name: "Set up Docker Buildx"
+        uses: "docker/setup-buildx-action@v3"
+
+      - name: "Build Nautobot image"
+        uses: "docker/build-push-action@v6"
+        with:
+          context: "./"
+          push: false
+          load: true
+          tags: "${{ env.APP_NAME }}/nautobot:${{ env.NAUTOBOT_VER }}-py${{ env.PYTHON_VER }}"
+          file: "./development/Dockerfile"
+          cache-from: "type=gha,scope=${{ env.NAUTOBOT_VER }}-py${{ env.PYTHON_VER }}"
+          cache-to: "type=gha,scope=${{ env.NAUTOBOT_VER }}-py${{ env.PYTHON_VER }},mode=max"
+          build-args: |
+            NAUTOBOT_VER=${{ env.NAUTOBOT_VER }}
+            PYTHON_VER=${{ env.PYTHON_VER }}
+            CI=true
+
+      - name: "Copy credentials"
+        run: "cp development/creds.example.env development/creds.env"
+
+      - name: "Show the Nautobot version under test"
+        run: "docker run --rm --entrypoint '' ${{ env.APP_NAME }}/nautobot:${{ env.NAUTOBOT_VER }}-py${{ env.PYTHON_VER }} pip show nautobot | grep -E '^(Name|Version)'"
+
+      - name: "Run unit tests"
+        run: "poetry run invoke unittest --skip-docs-build"
+
+  # Release packages must ship the built docs, or the in-app docs link 404s on a pip install.
+  bundled-docs:
+    name: "bundled docs in packages"
+    runs-on: "ubuntu-latest"
+    steps:
+      - name: "Check out repository code"
+        uses: "actions/checkout@v4"
+
+      - name: "Set up Python"
+        uses: "actions/setup-python@v5"
+        with:
+          python-version: "3.11"
+
+      - name: "Install Poetry"
+        uses: "snok/install-poetry@v1"
+        with:
+          version: "1.8.5"
+          virtualenvs-create: true
+
+      - name: "Install docs dependencies"
+        run: "poetry install --no-interaction --only docs"
+
+      - name: "Build the bundled documentation"
+        run: "poetry run mkdocs build --no-directory-urls --strict"
+
+      - name: "Build sdist and wheel"
+        run: "poetry build"
+
+      - name: "Check the packages contain the bundled docs"
+        run: "poetry run python development/check_bundled_docs.py dist/*.whl dist/*.tar.gz"

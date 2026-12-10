@@ -1,0 +1,251 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/eric-fetty/Nautobot_Workflow_Engine/condition.schema.json",
+  "title": "Structured step condition",
+  "description": "The structured form of a step's `when`. It compiles to the Jinja template the step runs with. A Jinja string is still accepted for `when` and keeps full power.",
+  "$ref": "#/$defs/node",
+  "$defs": {
+    "node": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/rule"
+        },
+        {
+          "$ref": "#/$defs/all"
+        },
+        {
+          "$ref": "#/$defs/any"
+        }
+      ]
+    },
+    "all": {
+      "description": "Every child must be true (AND).",
+      "type": "object",
+      "properties": {
+        "all": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/node"
+          }
+        }
+      },
+      "required": [
+        "all"
+      ],
+      "additionalProperties": false
+    },
+    "any": {
+      "description": "At least one child must be true (OR).",
+      "type": "object",
+      "properties": {
+        "any": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/node"
+          }
+        }
+      },
+      "required": [
+        "any"
+      ],
+      "additionalProperties": false
+    },
+    "rule": {
+      "description": "One comparison. If var reads a step that never ran, the rule is false.",
+      "type": "object",
+      "properties": {
+        "var": {
+          "description": "inputs.<key>[.<attribute>...], results.<step>.status, results.<step>.error, or results.<step>.return_value[.<field>...]",
+          "type": "string",
+          "pattern": "^(inputs\\.[^.\\s\\[\\]\"'{}]+(\\.[^.\\s\\[\\]\"'{}]+)*|results\\.[^.\\s\\[\\]\"'{}]+\\.(status|error|return_value(\\.[^.\\s\\[\\]\"'{}]+)*))$"
+        },
+        "op": {
+          "enum": [
+            "equals",
+            "not_equals",
+            "in",
+            "not_in",
+            "contains",
+            "not_contains",
+            "is_empty",
+            "is_not_empty",
+            "gt",
+            "gte",
+            "lt",
+            "lte",
+            "is_true",
+            "is_false"
+          ]
+        },
+        "value": {
+          "description": "Depends on op: a scalar, a non-empty list (in, not_in), a number (gt, gte, lt, lte), or absent (is_empty, is_not_empty, is_true, is_false). A step status is success, failed or skipped."
+        }
+      },
+      "required": [
+        "var",
+        "op"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "enum": [
+                  "equals",
+                  "not_equals"
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "value"
+            ],
+            "properties": {
+              "value": {
+                "type": [
+                  "string",
+                  "number",
+                  "boolean",
+                  "null"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "enum": [
+                  "contains",
+                  "not_contains"
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "value"
+            ],
+            "properties": {
+              "value": {
+                "type": [
+                  "string",
+                  "number",
+                  "boolean"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "enum": [
+                  "in",
+                  "not_in"
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "value"
+            ],
+            "properties": {
+              "value": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "enum": [
+                  "gt",
+                  "gte",
+                  "lt",
+                  "lte"
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "value"
+            ],
+            "properties": {
+              "value": {
+                "type": "number"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "enum": [
+                  "is_empty",
+                  "is_not_empty",
+                  "is_true",
+                  "is_false"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "type": "null"
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "examples": [
+    {
+      "var": "inputs.confirm",
+      "op": "is_true"
+    },
+    {
+      "all": [
+        {
+          "var": "inputs.mode",
+          "op": "equals",
+          "value": "soft"
+        },
+        {
+          "any": [
+            {
+              "var": "results.check.status",
+              "op": "equals",
+              "value": "failed"
+            },
+            {
+              "var": "inputs.force",
+              "op": "is_true"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

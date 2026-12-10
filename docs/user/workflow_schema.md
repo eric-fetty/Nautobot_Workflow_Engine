@@ -86,7 +86,7 @@ One validation rule on a `string` or `list` input, or on a table column. The val
 | `type` | `nautobot`, `awx` | Type |  | Run a Nautobot script or launch an AWX job template. YAML key: type. |
 | `label` | string | Step name |  | The name on the card. Defaults to name, and is written only when it differs. YAML key: label. |
 | `name` | string | Step name |  | Results are available as {{ results.<name> }}. The name is the key and locks after the first publish. YAML key: name. |
-| `when` | string | Run only if | yes | Run this step only when the condition is true. Jinja2 is allowed, for example {{ inputs.confirm }}. YAML key: when. |
+| `when` | one of | Run only if | yes | Run this step only when the condition is true. A Jinja2 template such as {{ inputs.confirm }}, or a structured condition such as {var: inputs.confirm, op: is_true}. YAML key: when. |
 | `script` | string | Script | yes | Script path under the scripts directory. YAML key: script. |
 | `with` | object | Script parameters | yes | Values passed to the script. Each value can be a Jinja template. Jinja2 is allowed. YAML key: with. |
 | `template_id` | integer | Job template |  | The numeric job template ID from AWX. YAML key: template_id. |

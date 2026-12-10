@@ -1,0 +1,109 @@
+{
+  "_comment": "Shared by tests/test_condition_builder.py and ui-tests/condition-builder.test.mjs so the Python and browser compilers stay identical.",
+  "round_trip": [
+    {"tree": {"var": "inputs.wait", "op": "is_true"}, "jinja": "{{ inputs.wait }}"},
+    {"tree": {"var": "inputs.mode", "op": "equals", "value": "soft"}, "jinja": "{{ inputs.mode == \"soft\" }}"},
+    {"tree": {"var": "inputs.mode", "op": "not_equals", "value": "soft"}, "jinja": "{{ inputs.mode != \"soft\" }}"},
+    {"tree": {"var": "inputs.wait", "op": "equals", "value": false}, "jinja": "{{ inputs.wait == false }}"},
+    {"tree": {"var": "inputs.count", "op": "equals", "value": 3}, "jinja": "{{ inputs.count == 3 }}"},
+    {"tree": {"var": "inputs.ratio", "op": "equals", "value": -1.5}, "jinja": "{{ inputs.ratio == -1.5 }}"},
+    {"tree": {"var": "inputs.site", "op": "in", "value": ["dal", "aus"]}, "jinja": "{{ inputs.site in [\"dal\", \"aus\"] }}"},
+    {"tree": {"var": "inputs.site", "op": "not_in", "value": ["dal", 2, true]}, "jinja": "{{ inputs.site not in [\"dal\", 2, true] }}"},
+    {"tree": {"var": "inputs.tags", "op": "contains", "value": "core"}, "jinja": "{{ inputs.tags is iterable and \"core\" in inputs.tags }}"},
+    {"tree": {"var": "inputs.tags", "op": "not_contains", "value": "core"}, "jinja": "{{ not (inputs.tags is iterable and \"core\" in inputs.tags) }}"},
+    {"tree": {"var": "inputs.note", "op": "is_empty"}, "jinja": "{{ (inputs.note is not defined or inputs.note is none or (inputs.note is sequence and inputs.note|length == 0)) }}"},
+    {"tree": {"var": "inputs.note", "op": "is_not_empty"}, "jinja": "{{ not (inputs.note is not defined or inputs.note is none or (inputs.note is sequence and inputs.note|length == 0)) }}"},
+    {"tree": {"var": "inputs.count", "op": "gt", "value": 5}, "jinja": "{{ inputs.count is number and inputs.count > 5 }}"},
+    {"tree": {"var": "inputs.count", "op": "gte", "value": 5}, "jinja": "{{ inputs.count is number and inputs.count >= 5 }}"},
+    {"tree": {"var": "inputs.count", "op": "lt", "value": 0.5}, "jinja": "{{ inputs.count is number and inputs.count < 0.5 }}"},
+    {"tree": {"var": "inputs.count", "op": "lte", "value": 10}, "jinja": "{{ inputs.count is number and inputs.count <= 10 }}"},
+    {"tree": {"var": "inputs.wait", "op": "is_false"}, "jinja": "{{ inputs.wait|string|lower not in [\"true\", \"1\", \"yes\", \"on\", \"y\"] }}"},
+    {"tree": {"var": "inputs.my-key", "op": "equals", "value": "a\"b"}, "jinja": "{{ inputs[\"my-key\"] == \"a\\\"b\" }}"},
+    {"tree": {"var": "results.check.status", "op": "equals", "value": "success"}, "jinja": "{{ results.check is defined and results.check.status == \"success\" }}"},
+    {"tree": {"var": "results.check.status", "op": "equals", "value": "failed"}, "jinja": "{{ results.check is defined and results.check.status == \"failed\" }}"},
+    {"tree": {"var": "results.check-device.status", "op": "equals", "value": "failed"}, "jinja": "{{ results[\"check-device\"] is defined and results[\"check-device\"].status == \"failed\" }}"},
+    {"tree": {"var": "results.check.return_value.reachable", "op": "equals", "value": true}, "jinja": "{{ results.check is defined and results.check.return_value is mapping and results.check.return_value.reachable == true }}"},
+    {"tree": {"var": "results.check.return_value.facts.os", "op": "not_equals", "value": "ios"}, "jinja": "{{ results.check is defined and results.check.return_value is mapping and results.check.return_value.facts.os != \"ios\" }}"},
+    {"tree": {"var": "results.count.return_value", "op": "equals", "value": 3}, "jinja": "{{ results.count is defined and results.count.return_value == 3 }}"},
+    {"tree": {"var": "results.count.return_value", "op": "gt", "value": 3}, "jinja": "{{ results.count is defined and results.count.return_value is number and results.count.return_value > 3 }}"},
+    {"tree": {"var": "results.check.status", "op": "in", "value": ["failed", "skipped"]}, "jinja": "{{ results.check is defined and results.check.status in [\"failed\", \"skipped\"] }}"},
+    {
+      "tree": {"all": [{"var": "inputs.mode", "op": "equals", "value": "soft"}, {"var": "inputs.wait", "op": "is_true"}]},
+      "jinja": "{{ inputs.mode == \"soft\" and inputs.wait|string|lower in [\"true\", \"1\", \"yes\", \"on\", \"y\"] }}"
+    },
+    {
+      "tree": {"any": [{"var": "results.check.status", "op": "equals", "value": "failed"}, {"var": "inputs.force", "op": "equals", "value": true}]},
+      "jinja": "{{ (results.check is defined and results.check.status == \"failed\") or inputs.force == true }}"
+    },
+    {
+      "tree": {"all": [
+        {"var": "inputs.mode", "op": "in", "value": ["soft", "hard"]},
+        {"any": [
+          {"var": "inputs.count", "op": "gt", "value": 2},
+          {"var": "inputs.tags", "op": "contains", "value": "core"},
+          {"var": "inputs.note", "op": "is_empty"}
+        ]}
+      ]},
+      "jinja": "{{ inputs.mode in [\"soft\", \"hard\"] and ((inputs.count is number and inputs.count > 2) or (inputs.tags is iterable and \"core\" in inputs.tags) or (inputs.note is not defined or inputs.note is none or (inputs.note is sequence and inputs.note|length == 0))) }}"
+    },
+    {
+      "tree": {"any": [{"all": [{"var": "inputs.a", "op": "equals", "value": 1}, {"var": "inputs.b", "op": "equals", "value": 2}]}, {"var": "inputs.c", "op": "not_contains", "value": "x"}]},
+      "jinja": "{{ (inputs.a == 1 and inputs.b == 2) or not (inputs.c is iterable and \"x\" in inputs.c) }}"
+    }
+  ],
+  "compile_only": [
+    {"tree": {"all": [{"var": "inputs.wait", "op": "is_true"}]}, "jinja": "{{ inputs.wait }}"},
+    {"tree": {"any": [{"all": [{"var": "inputs.mode", "op": "equals", "value": "soft"}]}]}, "jinja": "{{ inputs.mode == \"soft\" }}"},
+    {"tree": {"var": "inputs.count", "op": "equals", "value": 3.0}, "jinja": "{{ inputs.count == 3 }}"},
+    {"tree": {"var": "inputs.mode", "op": "equals", "value": null}, "jinja": "{{ inputs.mode == none }}"}
+  ],
+  "parse_equivalent": [
+    {"jinja": "{{inputs.mode=='soft'}}", "tree": {"var": "inputs.mode", "op": "equals", "value": "soft"}},
+    {"jinja": "  {{   inputs.wait   }}  ", "tree": {"var": "inputs.wait", "op": "is_true"}},
+    {"jinja": "{{ inputs.wait == True }}", "tree": {"var": "inputs.wait", "op": "equals", "value": true}},
+    {"jinja": "{{ results['check-device'] is defined and results['check-device'].status == 'failed' }}", "tree": {"var": "results.check-device.status", "op": "equals", "value": "failed"}}
+  ],
+  "advanced": [
+    "",
+    "true",
+    "{{ inputs.mode == 'soft' and inputs.count > 3 }}",
+    "{{ inputs.mode | upper == 'SOFT' }}",
+    "{{ inputs.device.name == 'edge-01' and user.username == 'eric' }}",
+    "{% if inputs.wait %}true{% endif %}",
+    "{{ inputs.wait }} {{ inputs.mode }}",
+    "{{ inputs.a == 1 and inputs.b == 2 or inputs.c == 3 }}",
+    "{{ results.check.status == 'failed' }}",
+    "{{ results.check is defined and results.check.status == 'failed' and inputs.force }}",
+    "{{ last.status == 'failed' }}",
+    "{{ inputs.count > 3 }}",
+    "{{ inputs.when == now() }}",
+    "{{- inputs.wait -}}",
+    "{{ inputs.mode == \"a\\qb\" }}",
+    "{{ not inputs.wait }}",
+    "{{ inputs.wait|string|lower in ['true', '1'] }}",
+    "{{ (inputs.mode == 'soft') }}"
+  ],
+  "invalid": [
+    {"tree": [], "pointer": "", "code": "condition_shape"},
+    {"tree": {"all": []}, "pointer": "/all", "code": "condition_shape"},
+    {"tree": {"all": [{"var": "inputs.a", "op": "is_true"}], "any": []}, "pointer": "", "code": "condition_shape"},
+    {"tree": {"input": "a", "op": "is_true"}, "pointer": "", "code": "condition_shape"},
+    {"tree": {"var": "inputs.a", "op": "==", "value": 1}, "pointer": "/op", "code": "condition_op"},
+    {"tree": {"var": "inputs.a"}, "pointer": "/op", "code": "condition_op"},
+    {"tree": {"var": "user.username", "op": "equals", "value": "x"}, "pointer": "/var", "code": "condition_var"},
+    {"tree": {"var": "inputs", "op": "is_true"}, "pointer": "/var", "code": "condition_var"},
+    {"tree": {"var": "inputs.a b", "op": "is_true"}, "pointer": "/var", "code": "condition_var"},
+    {"tree": {"var": "results.check", "op": "is_true"}, "pointer": "/var", "code": "condition_var"},
+    {"tree": {"var": "results.check.status.code", "op": "is_true"}, "pointer": "/var", "code": "condition_var"},
+    {"tree": {"var": "inputs.a", "op": "equals"}, "pointer": "/value", "code": "condition_value"},
+    {"tree": {"var": "inputs.a", "op": "is_empty", "value": "x"}, "pointer": "/value", "code": "condition_value"},
+    {"tree": {"var": "inputs.a", "op": "in", "value": "x"}, "pointer": "/value", "code": "condition_value"},
+    {"tree": {"var": "inputs.a", "op": "in", "value": []}, "pointer": "/value", "code": "condition_value"},
+    {"tree": {"var": "inputs.a", "op": "in", "value": ["x", {"y": 1}]}, "pointer": "/value/1", "code": "condition_value"},
+    {"tree": {"var": "inputs.a", "op": "gt", "value": "5"}, "pointer": "/value", "code": "condition_value"},
+    {"tree": {"var": "inputs.a", "op": "gt", "value": true}, "pointer": "/value", "code": "condition_value"},
+    {"tree": {"var": "inputs.a", "op": "equals", "value": {"x": 1}}, "pointer": "/value", "code": "condition_value"},
+    {"tree": {"var": "results.check.status", "op": "equals", "value": "succeeded"}, "pointer": "/value", "code": "condition_value"},
+    {"tree": {"any": [{"var": "inputs.a", "op": "is_true", "negate": true}]}, "pointer": "/any/0/negate", "code": "condition_shape"}
+  ]
+}

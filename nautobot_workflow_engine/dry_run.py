@@ -9,6 +9,7 @@ from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ValidationError as DjangoValidationError
 from jinja2 import TemplateError
 
+from .conditions import ConditionError, when_to_jinja
 from .executors import _render, get_jinja_environment
 from .forms import DynamicWorkflowForm
 from .models import Workflow, WorkflowInput
@@ -121,7 +122,18 @@ def _output_assumption(raw_when, simulated):
 
 def _render_step(action, context, env, max_output, *, simulated=frozenset()):
     name = action.get("name") or "step"
-    raw_when = action.get("when") or ""
+    try:
+        raw_when = when_to_jinja(action.get("when"))
+    except ConditionError as exc:
+        return {
+            "name": name,
+            "when_rendered": "",
+            "will_run": False,
+            "params": {},
+            "error": f"Condition: {exc}",
+            "skip_reason": "",
+            "assumption": "",
+        }
     had_when = bool(str(raw_when).strip())
     step = {
         "name": name,

@@ -58,7 +58,7 @@ test("status colours", () => {
     assert.equal(progressClass("failed"), "bg-danger");
     assert.equal(progressClass("running"), "bg-primary");
     assert.equal(progressClass("scheduled"), "bg-info");
-    assert.equal(awxStatusClass("successful"), "bg-success");
+    assert.equal(awxStatusClass("successful"), "nwe-badge-success");
     assert.equal(awxStatusClass("error"), "bg-danger");
     assert.equal(awxStatusClass("pending"), "bg-secondary");
 });

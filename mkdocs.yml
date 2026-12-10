@@ -109,12 +109,15 @@ nav:
   - Administrator Guide:
       - Install and Configure: "admin/install.md"
       - Security and Data Handling: "admin/security.md"
+      - Prometheus Metrics: "admin/metrics.md"
       - Change Freezes: "admin/change_freezes.md"
+      - Run History Cleanup: "admin/run_retention.md"
       - Upgrade: "admin/upgrade.md"
       - Uninstall: "admin/uninstall.md"
       - Compatibility Matrix: "admin/compatibility_matrix.md"
       - Release Notes:
           - "admin/release_notes/index.md"
+          - v1.7: "admin/release_notes/version_1.7.md"
           - v1.6: "admin/release_notes/version_1.6.md"
           - v1.5: "admin/release_notes/version_1.5.md"
           - v1.4: "admin/release_notes/version_1.4.md"

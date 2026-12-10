@@ -3,13 +3,14 @@
 from datetime import timedelta
 
 from django.utils import timezone
-from nautobot.apps.jobs import Job, StringVar, register_jobs
+from nautobot.apps.jobs import BooleanVar, Job, StringVar, register_jobs
 from nautobot.extras.models import Job as JobModel
 from nautobot.extras.models import ScheduledJob
 
 from .executors import run_workflow
 from .freezes import FreezeBlocked, block_run, check_run
 from .models import WorkflowRun
+from .run_retention import current_policy, run_cleanup
 from .scheduling import cancel_scheduled_run, create_scheduled_job_for_run, sync_servicenow_workflow_run
 from .servicenow import VALIDATION_PHASE_EXECUTION, VALIDATION_PHASE_SYNC, ServiceNowValidationError
 
@@ -275,9 +276,44 @@ class WorkflowGitMaintenance(Job):
         run_git_maintenance(self.logger)
 
 
+class WorkflowRunRetentionCleanup(Job):
+    """Delete old finished workflow runs, when the Settings page turns that on."""
+
+    class Meta:
+        """Job metadata."""
+
+        name = "Clean Up Old Workflow Runs"
+        description = (
+            "Delete finished workflow runs older than the age set under Workflow Engine settings, "
+            "Run history cleanup. Does nothing unless that is turned on. Tick Dry run to only count."
+        )
+        has_sensitive_variables = False
+
+    dry_run = BooleanVar(
+        required=False,
+        default=False,
+        description="Only count and log what would be deleted. Works even when the cleanup is turned off.",
+    )
+
+    def run(self, dry_run=False):
+        """Delete finished runs past the retention age and log what went."""
+        scheduled = bool(getattr(getattr(self, "job_result", None), "scheduled_job_id", None))
+        policy = current_policy()
+        if dry_run and not policy.enabled:
+            self.logger.warning("Run history cleanup is turned off. This count is what it would delete if turned on.")
+        result = run_cleanup(
+            policy,
+            dry_run=bool(dry_run),
+            trigger="scheduled" if scheduled else "manual",
+            log=self.logger.info,
+        )
+        return f"{'Would delete' if dry_run else 'Deleted'} {result['removed']} workflow runs."
+
+
 register_jobs(
     ScheduledWorkflowExecutorJob,
     OrphanedWorkflowRunCleaner,
+    WorkflowRunRetentionCleanup,
     SyncServiceNowScheduledWorkflowsJob,
     PublishWorkflowsToGit,
     WorkflowGitMaintenance,

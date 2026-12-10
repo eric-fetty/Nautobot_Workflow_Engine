@@ -14,6 +14,8 @@ from statistics import median
 from django.urls import reverse
 from django.utils import timezone
 
+from .conditions import describe_condition, is_structured, parse_condition, validate_condition
+
 # Material Design icons for the object types people pick most often.
 MODEL_ICONS = {
     "dcim.location": "map-marker-outline",
@@ -262,6 +264,12 @@ def _input_labels(definition):
 
 def when_sentence(when, labels, choice_labels):
     """Say a step condition in plain words."""
+    if is_structured(when):
+        if not when:
+            return ""
+        if validate_condition(when):
+            return "Only if a condition is met"
+        return f"Only if {describe_condition(when, labels, choice_labels)}"
     text = str(when or "").strip()
     if not text:
         return ""
@@ -275,6 +283,9 @@ def when_sentence(when, labels, choice_labels):
         shown = {"true": "Yes", "false": "No"}.get(raw.lower(), choice_labels.get(key, {}).get(raw, raw))
         verb = "is" if operator == "==" else "isn’t"
         return f"Only if “{labels.get(key, key)}” {verb} {shown}"
+    tree = parse_condition(text)
+    if tree is not None:
+        return f"Only if {describe_condition(tree, labels, choice_labels)}"
     return "Only if a condition is met"
 
 
@@ -362,18 +373,51 @@ def _ago(when, now):
     return f"{delta.days} days ago"
 
 
+# Typical run time: the median of the workflow's most recent successful runs.
+TYPICAL_RUNTIME_SAMPLE_SIZE = 20
+TYPICAL_RUNTIME_MINIMUM_SAMPLES = 3
+# A run whose scheduled time is later than this after it was booked spent most of its life waiting,
+# so its booked-to-finished span isn't its run time.
+TYPICAL_RUNTIME_WAIT_TOLERANCE = timedelta(minutes=5)
+
+
+def typical_runtime(workflow):
+    """How long the workflow usually takes, as a short sentence, or None when too little is known.
+
+    Uses the median of the last ``TYPICAL_RUNTIME_SAMPLE_SIZE`` successful runs, measured from when
+    the run was booked (``started``) to when it finished. Runs booked well ahead of their scheduled
+    time are left out, because that span includes the wait. Fewer than
+    ``TYPICAL_RUNTIME_MINIMUM_SAMPLES`` usable runs gives None, so the launch page shows nothing.
+    One query.
+    """
+    from .models import WorkflowRun
+
+    rows = (
+        WorkflowRun.objects.filter(workflow=workflow, status="success", finished__isnull=False)
+        .order_by("-finished")
+        .values_list("started", "finished", "scheduled_for")[:TYPICAL_RUNTIME_SAMPLE_SIZE]
+    )
+    durations = []
+    for started, finished, scheduled_for in rows:
+        if not started or finished < started:
+            continue
+        if scheduled_for and scheduled_for - started > TYPICAL_RUNTIME_WAIT_TOLERANCE:
+            continue
+        durations.append((finished - started).total_seconds())
+    if len(durations) < TYPICAL_RUNTIME_MINIMUM_SAMPLES:
+        return None
+    took = _humanize_minutes(median(durations))
+    lead = f"Usually takes {took}" if took == "under a minute" else f"Usually takes about {took}"
+    count = len(durations)
+    return f"{lead} (last {count} successful run{'' if count == 1 else 's'})"
+
+
 def about_rows(workflow):
     """Run facts for the About panel. Facts that aren't known are left out."""
     from .models import WorkflowRun
 
     now = timezone.now()
     rows = []
-    finished = WorkflowRun.objects.filter(
-        workflow=workflow, status="success", finished__isnull=False, started__gte=now - timedelta(days=90)
-    ).values_list("started", "finished")[:200]
-    durations = [(end - start).total_seconds() for start, end in finished if start and end and end >= start]
-    if durations:
-        rows.append(["Typically takes", _humanize_minutes(median(durations))])
     if workflow.manual_duration_minutes:
         rows.append(["By hand it takes", f"{workflow.manual_duration_minutes} min"])
     recent = WorkflowRun.objects.filter(workflow=workflow, started__gte=now - timedelta(days=30))
@@ -467,5 +511,6 @@ def launch_context(request, workflow, form):
         "launch_config": config,
         "what_happens": what_happens(workflow, len(config["fields"])),
         "about_rows": about_rows(workflow),
+        "typical_runtime": typical_runtime(workflow),
         "non_field_errors": [str(error) for error in form.non_field_errors()] if form.is_bound else [],
     }

@@ -1,10 +1,89 @@
 /*
- * Nautobot remaps .badge to body fg/bg, which destroys warning contrast.
- * Use a self-contained deep amber chip with white type — readable on light and dark pages.
+ * Badge contrast in Nautobot's light and dark themes.
+ *
+ * Nautobot remaps .badge colours: coloured badges take the page background as their text
+ * colour, and .text-dark uses Nautobot's grey "dark" (--bs-dark-rgb), so a badge written as
+ * "bg-warning text-dark" ends up grey on orange (about 2:1 in light, 1:1 in dark).
+ * Each status therefore gets a self-contained pair of background and text colours that
+ * meets WCAG AA (at least 4.5:1) in both themes. Ratios below are light / dark.
  */
+
+/* Pending approval: deep amber with white type (7.3:1). */
 html body .badge.nwe-status-pending-approval {
   --bs-badge-color: #ffffff;
   background-color: #9a3412 !important;
   color: #ffffff !important;
   border: 0.0625rem solid #9a3412 !important;
+}
+
+/* Pending, partial and the freeze "Upcoming" pill: Nautobot's orange with near-black type (5.7:1 / 8.2:1). */
+html body .badge.nwe-badge-warning {
+  --bs-badge-color: #1a1a1a;
+  background-color: var(--bs-warning) !important;
+  color: #1a1a1a !important;
+}
+
+/* Success: Nautobot's green with near-black type (5.6:1 / 8.1:1). White type was 3.1:1 in light. */
+html body .badge.nwe-badge-success {
+  --bs-badge-color: #1a1a1a;
+  background-color: var(--bs-success) !important;
+  color: #1a1a1a !important;
+}
+
+/* Running, and run-count badges: a lighter blue with near-black type (5.4:1 / 6.8:1).
+   Nautobot's own blue gives 3.9:1 with white type and 4.5:1 with dark type in light mode. */
+html body .badge.nwe-badge-running {
+  --bs-badge-color: #1a1a1a;
+  background-color: #2e90ff !important;
+  color: #1a1a1a !important;
+}
+
+/* Scheduled: a lighter blue with near-black type (6.6:1 / 7.6:1). Grey "text-dark" on blue was 1.7:1 / 1.4:1. */
+html body .badge.nwe-badge-scheduled {
+  --bs-badge-color: #1a1a1a;
+  background-color: #4da3ff !important;
+  color: #1a1a1a !important;
+}
+
+/* Blocked by a freeze: Nautobot's grey "dark" background. White type in light (6.8:1), near-black in dark (8.5:1). */
+html body .badge.nwe-badge-blocked {
+  --bs-badge-color: #ffffff;
+  background-color: rgb(var(--bs-dark-rgb)) !important;
+  color: #ffffff !important;
+}
+
+html[data-bs-theme="dark"] body .badge.nwe-badge-blocked {
+  --bs-badge-color: #1a1a1a;
+  color: #1a1a1a !important;
+}
+
+/* Disabled freeze: white chip with grey text and a grey border, readable in dark mode too (6.8:1). */
+html body .badge.nwe-badge-disabled {
+  --bs-badge-color: #505d68;
+  background-color: #ffffff !important;
+  color: #505d68 !important;
+}
+
+/* Builder "Draft", "Not published" and "synced" badges: Nautobot's grey. White type in light (6.8:1), near-black in dark (8.5:1). */
+html body .badge.nwe-badge-neutral {
+  --bs-badge-color: #ffffff;
+  background-color: rgb(var(--bs-dark-rgb)) !important;
+  color: #ffffff !important;
+}
+
+html[data-bs-theme="dark"] body .badge.nwe-badge-neutral {
+  --bs-badge-color: #1a1a1a;
+  color: #1a1a1a !important;
+}
+
+/* Builder "not synced": Nautobot's red. White type in light (4.8:1), near-black in dark (5.3:1). */
+html body .badge.nwe-badge-danger {
+  --bs-badge-color: #ffffff;
+  background-color: var(--bs-danger) !important;
+  color: #ffffff !important;
+}
+
+html[data-bs-theme="dark"] body .badge.nwe-badge-danger {
+  --bs-badge-color: #1a1a1a;
+  color: #1a1a1a !important;
 }

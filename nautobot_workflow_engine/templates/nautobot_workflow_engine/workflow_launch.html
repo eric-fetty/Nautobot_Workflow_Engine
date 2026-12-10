@@ -2,6 +2,7 @@
 {% load static %}
 {% block title %}Run {{ workflow.name }}{% endblock title %}
 {% block extra_styles %}
+    <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/status_badges.css' %}?v2">
   {{ block.super }}
   <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/nwe.css' %}?v33">
   <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/launch.css' %}?v34">
@@ -48,7 +49,7 @@
 
       <section class="nwe-launch-section" aria-labelledby="nwe-timing-title">
         <h2 id="nwe-timing-title">When should it run?</h2>
-        <p>Run it now, or pick a time.</p>
+        <p>Run it now, or pick a time.{% if typical_runtime %} <span data-nwe-typical-runtime>{{ typical_runtime }}.</span>{% endif %}</p>
         <div id="nwe-launch-timing"></div>
       </section>
 

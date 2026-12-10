@@ -10,6 +10,7 @@ Open **Workflows** and choose **Run** on a row. People need permission to view t
 - The form has the workflow's [inputs](inputs.md). Required fields are marked with a red asterisk. Help text sits under each field. A field that depends on another one says so, for example *Choose Location first.*, and object pickers say how many objects are available.
 - **What happens** on the right lists the steps in the order they run, with notes such as *waits for the job to finish* or *Only if “Wait for the device to come back online” is Yes*.
 - **About** shows how long the job takes by hand, how many runs there were in the last 30 days and how many succeeded, the last run, and a link to **Run history**.
+- Under **When should it run?**, the muted help line also says how long the workflow usually takes, for example *Usually takes about 2 min (last 20 successful runs)*. It is the median of the workflow's last 20 successful runs, measured from when each run was booked to when it finished. Runs that were booked well ahead of their scheduled time are left out, because that span is mostly waiting. The line is hidden until the workflow has three successful runs.
 
 Problems are shown on the field as you go. The form can't be sent until required fields are filled in and every value passes its checks. The same checks run again on the server.
 

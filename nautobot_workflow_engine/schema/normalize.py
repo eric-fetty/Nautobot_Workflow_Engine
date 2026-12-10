@@ -2,6 +2,7 @@
 
 import yaml
 
+from ..conditions import is_structured, order_condition
 from . import (
     ACTION_TYPES,
     CANONICAL_KEY_ORDER,
@@ -164,6 +165,8 @@ def _normalize_action(item):
     for field in ("with", "extra_vars"):
         if field in built:
             built[field] = _parse_loose(built.get(field))
+    if is_structured(built.get("when")):
+        built["when"] = order_condition(built["when"])
     return _omit_empty(built)
 
 

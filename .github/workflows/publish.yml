@@ -30,8 +30,19 @@ jobs:
           version: "latest"
           virtualenvs-create: false
 
+      # The in-app docs link serves the built docs from the package's static files. They are
+      # gitignored, so build them here before packaging (pyproject's include lists them).
+      - name: "Install docs dependencies"
+        run: "poetry install --no-interaction --only docs"
+
+      - name: "Build the bundled documentation"
+        run: "poetry run mkdocs build --no-directory-urls --strict"
+
       - name: "Build sdist and wheel"
         run: "poetry build"
+
+      - name: "Check the packages contain the bundled docs"
+        run: "python development/check_bundled_docs.py dist/*.whl dist/*.tar.gz"
 
       - name: "Publish package distributions to PyPI"
         uses: "pypa/gh-action-pypi-publish@release/v1"
