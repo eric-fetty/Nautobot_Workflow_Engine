@@ -36,3 +36,11 @@ def calculate_duration(start_time, end_time):
         hours = total_seconds // 3600
         minutes = (total_seconds % 3600) // 60
         return f"{hours}h {minutes}m"
+
+
+@register.filter(name="nwe_can_assign_issue")
+def nwe_can_assign_issue(issue, user):
+    """True when ``user`` may take ``issue`` with "Assign to me" (can change it, isn't the assignee)."""
+    from nautobot_workflow_engine.issues import can_assign_to_me
+
+    return can_assign_to_me(user, issue)

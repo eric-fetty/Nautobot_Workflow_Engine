@@ -35,6 +35,7 @@ from .servicenow import normalize_change_ticket
 from .settings_helpers import (
     DEFAULTS,
     FILE_OVERRIDE_HELP,
+    MAX_ISSUE_LOG_EXCERPT_LINES,
     SETTING_GROUPS,
     SETTING_KEYS,
     SETTING_META,
@@ -1283,6 +1284,9 @@ class WorkflowEngineSettingsForm(BootstrapMixin, forms.Form):
         required=False, choices=TERMINAL_STATUS_CHOICES, widget=StaticSelect2Multiple()
     )
     run_retention_keep_latest = forms.IntegerField(min_value=0, max_value=MAX_KEEP_LATEST)
+    issues_enabled = forms.BooleanField(required=False)
+    issues_allow_feature_requests = forms.BooleanField(required=False)
+    issues_log_excerpt_lines = forms.IntegerField(min_value=0, max_value=MAX_ISSUE_LOG_EXCERPT_LINES)
 
     def __init__(self, *args, **kwargs):
         """Fill labels and choices from the settings, and lock what nautobot_config.py sets."""
@@ -1316,6 +1320,8 @@ class WorkflowEngineSettingsForm(BootstrapMixin, forms.Form):
         values = {key: get_setting(key, DEFAULTS[key]) for key in SETTING_META}
         values["show_disabled"] = bool(values["show_disabled"])
         values["run_retention_enabled"] = bool(values["run_retention_enabled"])
+        values["issues_enabled"] = bool(values["issues_enabled"])
+        values["issues_allow_feature_requests"] = bool(values["issues_allow_feature_requests"])
         values["run_retention_statuses"] = list(normalize_statuses(values["run_retention_statuses"]))
         values["show_add_new_item"] = _canonical_object_types(values["show_add_new_item"])
         values["run_history_object_types"] = normalize_object_type_labels(values["run_history_object_types"])

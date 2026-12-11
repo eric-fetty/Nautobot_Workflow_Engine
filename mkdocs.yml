@@ -112,6 +112,7 @@ nav:
       - Prometheus Metrics: "admin/metrics.md"
       - Change Freezes: "admin/change_freezes.md"
       - Run History Cleanup: "admin/run_retention.md"
+      - Issues & Feedback: "admin/issues.md"
       - Upgrade: "admin/upgrade.md"
       - Uninstall: "admin/uninstall.md"
       - Compatibility Matrix: "admin/compatibility_matrix.md"

@@ -18,6 +18,13 @@ workflow_items = (
         name="Run History",
         permissions=["nautobot_workflow_engine.view_workflowrun"],
     ),
+    # Issues & Feedback. The page is 404 while the feature is off; the permissions that show this
+    # item are created only when an admin turns it on, so most people never see it before then.
+    NavMenuItem(
+        link="plugins:nautobot_workflow_engine:workflowissue_list",
+        name="Issues",
+        permissions=["nautobot_workflow_engine.view_workflowissue"],
+    ),
     NavMenuItem(
         link="plugins:nautobot_workflow_engine:changefreeze_list",
         name="Change Freezes",

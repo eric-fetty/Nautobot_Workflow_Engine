@@ -27,7 +27,7 @@
             {% endif %}
 
             {% for title, fields in groups %}
-            <div class="card mb-3">
+            <div class="card mb-3"{% if fields.0.name == "issues_enabled" %} id="nwe-settings-issues"{% endif %}>
                 <div class="card-header"><strong>{{ title }}</strong></div>
                 <div class="card-body">
                     {% for field in fields %}
@@ -50,6 +50,18 @@
                             Change the time of day under Jobs, Scheduled Jobs.
                         </div>
                         {% endif %}
+                    </div>
+                    {% endif %}
+                    {% if fields.0.name == "issues_enabled" %}
+                    <div class="border-top pt-2 small text-secondary" id="nwe-issues-extra">
+                        <div>
+                            Saving with this on creates four permissions for you to assign: Report issues, View issues,
+                            Triage issues and View debug logs. Nobody gets them automatically.
+                        </div>
+                        <div class="mt-1">
+                            Agents read issues through the REST API at <code>/api/plugins/workflow-engine/issues/</code>.
+                            {% if issues_list_url %}See the <a href="{{ issues_list_url }}">Issues</a> list.{% endif %}
+                        </div>
                     </div>
                     {% endif %}
                 </div>
@@ -78,4 +90,5 @@
 {% block javascript %}
     {{ block.super }}
     <script type="module" src="{% static 'nautobot_workflow_engine/js/settings/retention.js' %}?v1"></script>
+    <script type="module" src="{% static 'nautobot_workflow_engine/js/settings/issues.js' %}?v1"></script>
 {% endblock javascript %}

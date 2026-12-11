@@ -117,6 +117,9 @@ DEFAULTS = {
     "run_retention_unit": "days",
     "run_retention_statuses": ["success", "canceled", "blocked"],
     "run_retention_keep_latest": 0,
+    "issues_enabled": False,
+    "issues_allow_feature_requests": True,
+    "issues_log_excerpt_lines": 200,
 }
 
 # Label, help text and the group each setting is shown in on the Settings page.
@@ -211,6 +214,22 @@ SETTING_META = {
         "Per workflow, this many of the most recent runs are kept however old they are. 0 turns it off.",
         "retention",
     ),
+    "issues_enabled": (
+        "Turn on Issues & Feedback",
+        "Off by default. When on, people with the Issues permissions can report problems, see issues and triage "
+        "them, and agents can read issue bundles through the REST API. Nothing is sent outside Nautobot.",
+        "issues",
+    ),
+    "issues_allow_feature_requests": (
+        "Accept feature requests",
+        "Offer “Feature request” alongside “Problem” and “Question” when someone reports an issue.",
+        "issues",
+    ),
+    "issues_log_excerpt_lines": (
+        "Log lines shown on an issue",
+        "How many lines of the run's Debug Log an issue shows, for people allowed to see it. 0 shows none. Up to 2000.",
+        "issues",
+    ),
 }
 
 SETTING_GROUPS = (
@@ -220,6 +239,7 @@ SETTING_GROUPS = (
     ("awx", "AWX"),
     ("runs", "Run history"),
     ("retention", "Run history cleanup"),
+    ("issues", "Issues & Feedback"),
 )
 
 SETTING_KEYS = tuple(SETTING_META)
@@ -283,3 +303,20 @@ def apply_git_sync_interval(minutes):
         scheduled.save()
         changed = True
     return changed
+
+
+MAX_ISSUE_LOG_EXCERPT_LINES = 2000
+
+
+def issues_enabled():
+    """True when an admin has turned Issues & Feedback on. Read on every request, so no restart is needed."""
+    return bool(get_setting("issues_enabled", False))
+
+
+def issue_log_excerpt_lines():
+    """Lines of log an issue shows, between 0 and ``MAX_ISSUE_LOG_EXCERPT_LINES``."""
+    try:
+        value = int(get_setting("issues_log_excerpt_lines", DEFAULTS["issues_log_excerpt_lines"]))
+    except (TypeError, ValueError):
+        value = DEFAULTS["issues_log_excerpt_lines"]
+    return max(0, min(value, MAX_ISSUE_LOG_EXCERPT_LINES))

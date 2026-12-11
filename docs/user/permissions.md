@@ -75,6 +75,18 @@ Without **Write scripts**, the **New script…** panel shows the generated file 
 
 Seeing a freeze's banner needs no freeze permission: anyone who can see the workflow sees the freezes that cover it. A constraint on **Override change freezes**, such as `{"category": "Networking"}`, limits which workflows someone can override. A scheduled run booked with an override is blocked if the person who booked it no longer has the permission when it fires. See [Change freezes](../admin/change_freezes.md).
 
+## Issues & Feedback
+
+These four permissions are created, unassigned, the first time an administrator turns on
+[Issues & Feedback](../admin/issues.md).
+
+| Permission | What it allows |
+| --- | --- |
+| `nautobot_workflow_engine.add_workflowissue` and `view_workflowissue` with `{"reporter": "$user"}` | Report issues and see your own. This is **Report issues**. |
+| `nautobot_workflow_engine.view_workflowissue` | See every issue. This is **View issues**. |
+| `nautobot_workflow_engine.change_workflowissue`, `add_issuecomment` | Triage and comment. Part of **Triage issues**. |
+| `nautobot_workflow_engine.view_debug_log_workflowrun` | See the log lines on an issue. Additional action `view_debug_log` on *Workflow run*: this is **View debug logs**. |
+
 ## Repositories are not a permission
 
 Publishing to Git also needs a repository that is set up for it: **workflows** ticked under **Provides**, and a secrets group with an HTTP(S) token. That is a property of the repository, not a second approval. See [Getting a repository ready](publishing.md#getting-a-repository-ready).

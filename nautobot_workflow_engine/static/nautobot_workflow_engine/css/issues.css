@@ -1,0 +1,24 @@
+/* Issues & Feedback page. Colours come from Nautobot's theme variables, so both themes keep their contrast. */
+.nwe-issue-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.nwe-issue-pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 0.8125rem;
+  max-height: 28rem;
+  overflow: auto;
+  color: var(--bs-body-color);
+  background-color: var(--bs-tertiary-bg);
+}
+
+.nwe-issue-log {
+  max-height: 36rem;
+}
+
+/* The comment box and the Activity card are separate cards, so the form reads as something to fill in. */
+#nwe-issue-comment-form .card-header label {
+  cursor: text;
+}

@@ -120,6 +120,9 @@ Groups; they are not app settings.
 | Delete runs older than | `run_retention_age`, `run_retention_unit` | `365`, `days` | How long a finished run is kept: a number and days, weeks or months (at least 7 days). |
 | Delete runs that ended as | `run_retention_statuses` | Success, Canceled, Blocked by freeze | Finished statuses the cleanup may delete. Running, pending, pending-approval and scheduled runs are never deleted. |
 | Always keep the newest runs of each workflow | `run_retention_keep_latest` | `0` | Per workflow, keep this many of the newest runs whatever their age. 0 is off. |
+| Turn on Issues & Feedback | `issues_enabled` | Off | Turns on the in-app issue tracker. See [Issues & Feedback](issues.md). |
+| Accept feature requests | `issues_allow_feature_requests` | On | Offer Feature request when someone reports an issue. |
+| Log lines shown on an issue | `issues_log_excerpt_lines` | `200` | Lines of the run's log an issue shows to people with View debug logs. 0 is off. |
 
 The create-new-item choice passes `__create__` to the workflow. Its action code must
 handle that value; choosing it does not create an object automatically.

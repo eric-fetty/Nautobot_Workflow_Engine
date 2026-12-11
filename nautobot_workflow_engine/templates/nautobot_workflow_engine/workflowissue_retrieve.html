@@ -1,0 +1,135 @@
+{% extends "generic/object_retrieve.html" %}
+{% load helpers static %}
+
+{% block extra_styles %}
+    <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/status_badges.css' %}?v2">
+    <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/issues.css' %}?v1">
+{% endblock extra_styles %}
+
+{% block extra_buttons %}
+    <div class="btn-group" role="group" aria-label="Copy this issue">
+        <button type="button" class="btn btn-secondary" id="nwe-issue-copy-md" data-clipboard-text="{{ issue_bundle_md }}"
+                title="Everything on this page as Markdown, redacted, for a ticket or an AI agent">
+            <span aria-hidden="true" class="mdi mdi-language-markdown-outline me-1"></span>Copy as Markdown
+        </button>
+        <button type="button" class="btn btn-secondary" id="nwe-issue-copy-json" data-clipboard-text="{{ issue_bundle_json }}"
+                title="The agent bundle as JSON, redacted">
+            <span aria-hidden="true" class="mdi mdi-code-json me-1"></span>Copy as JSON
+        </button>
+    </div>
+    {% if issue_can_assign_to_me %}
+    <form method="post" action="{% url 'plugins:nautobot_workflow_engine:workflowissue_assign_to_me' pk=object.pk %}" class="d-inline">
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+        <button type="submit" class="btn btn-secondary" title="Make yourself the assignee of {{ object.reference }}">
+            <span aria-hidden="true" class="mdi mdi-account-arrow-left-outline me-1"></span>Assign to me
+        </button>
+    </form>
+    {% endif %}
+{% endblock extra_buttons %}
+
+{% block content_left_page %}
+<div class="card mb-3" id="nwe-issue-summary">
+    <div class="card-header"><strong>{{ object.reference }}</strong> <span class="text-body-secondary">{{ object.get_kind_display }}</span></div>
+    <table class="table table-hover card-body attr-table mb-0">
+        <tr><td>Status</td><td>{{ issue_status_badge }}</td></tr>
+        <tr><td>Severity</td><td>{{ issue_severity_badge }}</td></tr>
+        <tr><td>Workflow</td><td>
+            {% if object.workflow %}<a href="{% url 'plugins:nautobot_workflow_engine:workflow_launch' key=object.workflow.key %}">{{ object.workflow.name }}</a>
+            {% elif object.workflow_name %}{{ object.workflow_name }} <span class="text-body-secondary small">(deleted)</span>
+            {% else %}<span class="text-body-secondary">—</span>{% endif %}
+            {% if object.revision_number %}<span class="text-body-secondary small">revision {{ object.revision_number }}</span>{% endif %}
+        </td></tr>
+        <tr><td>Run</td><td>{% if issue_run %}<a href="{{ issue_run.get_absolute_url }}">{{ issue_run.started|date:"Y-m-d H:i" }}</a> {% include "nautobot_workflow_engine/inc/run_status_badge.html" with run=issue_run %}{% else %}<span class="text-body-secondary">—</span>{% endif %}</td></tr>
+        {% if issue_failing_step %}
+        <tr><td>Failing step</td><td>
+            <code>{{ issue_failing_step.name }}</code>{% if issue_failing_step.phase %} <span class="text-body-secondary small">{{ issue_failing_step.phase }}</span>{% endif %}
+            {% if issue_failing_step.error_type %}<div class="small"><code>{{ issue_failing_step.error_type }}</code>{% if issue_failing_step.error %}: {{ issue_failing_step.error }}{% endif %}</div>{% endif %}
+        </td></tr>
+        {% endif %}
+        {% if object.occurrence_count > 1 %}
+        <tr><td>Occurrences</td><td>{{ object.occurrence_count }} <span class="text-body-secondary small">{{ object.first_seen|date:"Y-m-d H:i" }} – {{ object.last_seen|date:"Y-m-d H:i" }}</span></td></tr>
+        {% endif %}
+        <tr><td>Reporter</td><td>{% if object.reporter %}{{ object.reporter }}{% else %}<span class="text-body-secondary">Engine</span>{% endif %}</td></tr>
+        <tr><td>Assignee</td><td>{% if object.assignee %}{{ object.assignee }}{% else %}<span class="text-body-secondary">Nobody yet</span>{% endif %}</td></tr>
+        {% if object.duplicate_of %}
+        <tr><td>Duplicate of</td><td><a href="{{ object.duplicate_of.get_absolute_url }}">{{ object.duplicate_of }}</a></td></tr>
+        {% endif %}
+        {% if object.resolved_at %}
+        <tr><td>Resolved</td><td>{{ object.resolved_at|date:"Y-m-d H:i" }}{% if object.resolved_by %} by {{ object.resolved_by }}{% endif %}</td></tr>
+        {% endif %}
+    </table>
+</div>
+<div class="card mb-3" id="nwe-issue-report">
+    <div class="card-header"><strong>Report</strong></div>
+    <div class="card-body">
+        {% if object.description %}<p class="nwe-issue-text mb-3">{{ object.description }}</p>{% else %}<p class="text-body-secondary mb-3">No description.</p>{% endif %}
+        {% if object.expected or object.actual %}
+        <dl class="row mb-0 small">
+            <dt class="col-sm-3">Expected</dt><dd class="col-sm-9 nwe-issue-text">{{ object.expected|default:"—" }}</dd>
+            <dt class="col-sm-3">Actual</dt><dd class="col-sm-9 nwe-issue-text mb-0">{{ object.actual|default:"—" }}</dd>
+        </dl>
+        {% endif %}
+    </div>
+</div>
+{% if issue_inputs_json %}
+<div class="card mb-3" id="nwe-issue-inputs">
+    <div class="card-header"><strong>Inputs</strong> <span class="text-body-secondary small">secrets removed</span></div>
+    <pre class="card-body mb-0 nwe-issue-pre">{{ issue_inputs_json }}</pre>
+</div>
+{% endif %}
+{% endblock content_left_page %}
+
+{% block content_right_page %}
+<div class="card mb-3" id="nwe-issue-log">
+    <div class="card-header d-flex align-items-center">
+        <strong>Log excerpt</strong>
+        {% if issue_excerpt.shown %}
+            <span class="text-body-secondary small ms-2">{{ issue_excerpt.source }}, lines {{ issue_excerpt.first_line }}–{{ issue_excerpt.last_line }}{% if issue_excerpt.truncated %}, last lines only{% endif %}</span>
+        {% endif %}
+    </div>
+    {% if issue_excerpt.shown %}
+        <pre class="card-body mb-0 nwe-issue-pre nwe-issue-log">{{ issue_excerpt.text }}</pre>
+    {% else %}
+        <div class="card-body text-body-secondary">{{ issue_excerpt.reason }}</div>
+    {% endif %}
+</div>
+<div class="card mb-3" id="nwe-issue-timeline">
+    <div class="card-header">
+        <h2 class="h6 mb-0 d-inline"><strong>Activity</strong></h2>
+        <span class="text-body-secondary small ms-2">Status changes, assignments and comments, oldest first</span>
+    </div>
+    {% if issue_comments %}
+    <ul class="list-group list-group-flush" aria-label="Activity, oldest first">
+        {% for comment in issue_comments %}
+        <li class="list-group-item" data-comment-kind="{{ comment.kind }}">
+            <div class="small text-body-secondary">
+                {% if comment.author %}<strong class="text-body">{{ comment.author }}</strong>{% else %}<strong class="text-body">System</strong>{% endif %}
+                {% if comment.agent_name %}<span class="badge nwe-badge-neutral ms-1" title="Posted by an AI agent">Agent: {{ comment.agent_name }}</span>{% endif %}
+                {% if comment.kind == "status_change" %}updated the issue{% elif comment.kind == "system" %}noted{% else %}commented{% endif %}
+                · <time datetime="{{ comment.created|date:'c' }}">{{ comment.created|date:"Y-m-d H:i" }}</time>
+            </div>
+            <div class="nwe-issue-text mt-1">{{ comment.body }}</div>
+        </li>
+        {% endfor %}
+    </ul>
+    {% else %}
+    <div class="card-body text-body-secondary" id="nwe-issue-activity-empty">
+        <span aria-hidden="true" class="mdi mdi-timeline-clock-outline me-1"></span>No activity yet. Status changes, assignments and comments will show up here.
+    </div>
+    {% endif %}
+</div>
+{% if issue_can_comment %}
+<div class="card mb-3" id="nwe-issue-comment-form">
+    <div class="card-header"><h2 class="h6 mb-0"><label for="id_body" class="mb-0"><strong>Add a comment</strong></label></h2></div>
+    <div class="card-body">
+        <form method="post" action="{% url 'plugins:nautobot_workflow_engine:workflowissue_comment' pk=object.pk %}">
+            {% csrf_token %}
+            {{ issue_comment_form.body }}
+            <div id="nwe-issue-comment-help" class="form-text">{{ issue_comment_form.body.help_text }}</div>
+            <button type="submit" class="btn btn-secondary btn-sm mt-2"><span aria-hidden="true" class="mdi mdi-comment-plus-outline me-1"></span>Post comment</button>
+        </form>
+    </div>
+</div>
+{% endif %}
+{% endblock content_right_page %}
