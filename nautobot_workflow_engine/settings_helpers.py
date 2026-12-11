@@ -121,6 +121,7 @@ DEFAULTS = {
     "issues_enabled": False,
     "issues_allow_feature_requests": True,
     "issues_log_excerpt_lines": 200,
+    "issues_user_reports_per_hour": 10,
 }
 
 # Label, help text and the group each setting is shown in on the Settings page.
@@ -238,6 +239,12 @@ SETTING_META = {
         "How many lines of the run's Debug Log an issue shows, for people allowed to see it. 0 shows none. Up to 2000.",
         "issues",
     ),
+    "issues_user_reports_per_hour": (
+        "Reports one person can send per hour",
+        "Stops a runaway script or a stuck button from filling the list. Counted per person, for the form and the "
+        "REST API. 0 means no limit.",
+        "issues",
+    ),
 }
 
 SETTING_GROUPS = (
@@ -319,6 +326,18 @@ MAX_ISSUE_LOG_EXCERPT_LINES = 2000
 def issues_enabled():
     """True when an admin has turned Issues & Feedback on. Read on every request, so no restart is needed."""
     return bool(get_setting("issues_enabled", False))
+
+
+MAX_ISSUE_REPORTS_PER_HOUR = 1000
+
+
+def issue_reports_per_hour():
+    """Reports one person may send per hour; 0 means no limit."""
+    try:
+        value = int(get_setting("issues_user_reports_per_hour", DEFAULTS["issues_user_reports_per_hour"]))
+    except (TypeError, ValueError):
+        value = DEFAULTS["issues_user_reports_per_hour"]
+    return max(0, min(value, MAX_ISSUE_REPORTS_PER_HOUR))
 
 
 def issue_log_excerpt_lines():
