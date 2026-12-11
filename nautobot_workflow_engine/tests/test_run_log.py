@@ -407,6 +407,28 @@ class RevisionAndSnapshotTestCase(_RunsMixin, TestCase):
         self.assertEqual(issue.revision_number, 3)
 
 
+class StepsPanelRedactionTestCase(_RunsMixin, TestCase):
+    """The Steps panel shows errors and outputs redacted; the stored results stay as they were."""
+
+    def test_error_and_output_are_redacted_for_display(self):
+        from nautobot_workflow_engine.run_steps import run_step_panel
+
+        results = {
+            "backup": {
+                "status": "failed",
+                "return_value": {"lines": 12, "api_token": "tok_live_1"},
+                "error": "Login refused for https://netops:Winter2026@leaf.example.net",
+            }
+        }
+        run = self._run(phase_results={"main": {"executed": True, "any_failed": True, "results": results}})
+        step = next(step for phase in run_step_panel(run)["phases"] for step in phase["steps"] if step["name"] == "backup")
+        self.assertNotIn("Winter2026", step["error"])
+        self.assertNotIn("tok_live_1", step["output"])
+        self.assertIn('"lines": 12', step["output"])
+        run.refresh_from_db()
+        self.assertEqual(run.phase_results["main"]["results"]["backup"]["return_value"]["api_token"], "tok_live_1")
+
+
 class UpgradeMigrationTestCase(_RunsMixin, TestCase):
     """Migration 0022 keeps the Debug Log visible on installs that already have runs."""
 
