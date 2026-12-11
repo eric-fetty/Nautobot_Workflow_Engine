@@ -40,6 +40,13 @@ do not print secrets from scripts. Review retention and backup access under your
 organization's policies. Runs are kept until an administrator turns on the optional
 [run history cleanup](run_retention.md).
 
+## Issues & Feedback
+
+The optional [Issues & Feedback](issues.md) tracker is off by default and stores issues and
+comments in Nautobot's own database. It opens no network connection and sends nothing to the
+maintainers or anyone else. Issue pages, exports and the REST API redact secrets on the way
+out, and the log lines on an issue need the **View debug logs** permission.
+
 ## External Integrations
 
 Use HTTPS with certificate verification for external services. Grant integration

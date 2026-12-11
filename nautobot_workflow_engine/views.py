@@ -2577,6 +2577,9 @@ class WorkflowEngineSettingsView(AdminRequiredMixin, GenericView):
                 "retention_preview_url": reverse("plugins:nautobot_workflow_engine:retention_preview"),
                 "retention_last": last,
                 "retention_job_url": job.get_absolute_url() if job else "",
+                "issues_list_url": reverse("plugins:nautobot_workflow_engine:workflowissue_list")
+                if get_setting("issues_enabled", False)
+                else "",
             },
         )
 
@@ -2600,6 +2603,11 @@ class WorkflowEngineSettingsView(AdminRequiredMixin, GenericView):
             apply_git_sync_interval(changed["git_sync_interval_minutes"])
         if "run_retention_enabled" in changed:
             ensure_schedule(bool(changed["run_retention_enabled"]))
+        if changed.get("issues_enabled"):
+            # The Issues permissions are created the first time the feature is turned on, unassigned.
+            from .default_permissions import ensure_issue_permissions
+
+            ensure_issue_permissions(force=True)
         if changed:
             messages.success(request, "Settings saved.")
         else:

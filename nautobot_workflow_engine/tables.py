@@ -5,7 +5,7 @@ from django.utils.html import format_html
 from nautobot.apps.tables import BaseTable, TagColumn
 
 from . import freezes as freeze_rules
-from .models import ChangeFreeze, Workflow, WorkflowRun
+from .models import ChangeFreeze, Workflow, WorkflowIssue, WorkflowRun
 
 # Matches the status badges on the Run history page.
 RUN_STATUS_BADGES = {
@@ -160,3 +160,102 @@ class ChangeFreezeTable(BaseTable):
         """How many workflows the freeze covers."""
         count = len(freeze_rules.affected_workflows(record))
         return f"{count} workflow{'s' if count != 1 else ''}"
+
+
+# Issue badges use the contrast-checked classes in status_badges.css (WCAG AA in both themes).
+ISSUE_STATUS_BADGES = {
+    "new": ("nwe-badge-warning", "mdi-alert-decagram-outline"),
+    "acknowledged": ("nwe-badge-scheduled", "mdi-eye-check-outline"),
+    "in_progress": ("nwe-badge-running", "mdi-progress-wrench"),
+    "fix_published": ("nwe-badge-success", "mdi-package-variant-closed-check"),
+    "resolved": ("nwe-badge-success", "mdi-check"),
+    "wont_fix": ("nwe-badge-neutral", "mdi-cancel"),
+    "duplicate": ("nwe-badge-neutral", "mdi-content-copy"),
+}
+ISSUE_SEVERITY_BADGES = {
+    "low": "nwe-badge-disabled",
+    "medium": "nwe-badge-scheduled",
+    "high": "nwe-badge-warning",
+    "critical": "nwe-badge-danger",
+}
+
+
+def issue_status_badge(issue):
+    """The coloured status badge for an issue."""
+    css, icon = ISSUE_STATUS_BADGES.get(issue.status, ("nwe-badge-neutral", "mdi-help"))
+    return format_html(
+        '<span class="badge {}" data-issue-status="{}"><i class="mdi {}"></i> {}</span>',
+        css,
+        issue.status,
+        icon,
+        issue.get_status_display(),
+    )
+
+
+def issue_severity_badge(issue):
+    """The severity badge for an issue."""
+    return format_html(
+        '<span class="badge {}" data-issue-severity="{}">{}</span>',
+        ISSUE_SEVERITY_BADGES.get(issue.severity, "nwe-badge-neutral"),
+        issue.severity,
+        issue.get_severity_display(),
+    )
+
+
+class WorkflowIssueTable(BaseTable):
+    """Issues, newest first."""
+
+    pk = tables.CheckBoxColumn()
+    number = tables.Column(linkify=True, verbose_name="Issue")
+    title = tables.Column(linkify=True)
+    status = tables.Column()
+    severity = tables.Column()
+    kind = tables.Column(verbose_name="Kind")
+    workflow_name = tables.Column(verbose_name="Workflow")
+    occurrence_count = tables.Column(verbose_name="Count")
+    reporter = tables.Column(accessor="reporter__username", verbose_name="Reporter")
+    assignee = tables.Column(accessor="assignee__username", verbose_name="Assignee")
+    last_updated = tables.DateTimeColumn(verbose_name="Updated", format="M d, Y H:i")
+    created = tables.DateTimeColumn(verbose_name="Reported", format="M d, Y H:i")
+
+    class Meta(BaseTable.Meta):
+        """Meta class for WorkflowIssueTable."""
+
+        model = WorkflowIssue
+        fields = (
+            "pk",
+            "number",
+            "title",
+            "status",
+            "severity",
+            "kind",
+            "workflow_name",
+            "occurrence_count",
+            "reporter",
+            "assignee",
+            "last_updated",
+            "created",
+        )
+        default_columns = (
+            "pk",
+            "number",
+            "title",
+            "status",
+            "severity",
+            "kind",
+            "workflow_name",
+            "assignee",
+            "last_updated",
+        )
+
+    def render_number(self, record):
+        """WFI-42."""
+        return record.reference
+
+    def render_status(self, record):
+        """Status badge."""
+        return issue_status_badge(record)
+
+    def render_severity(self, record):
+        """Severity badge."""
+        return issue_severity_badge(record)

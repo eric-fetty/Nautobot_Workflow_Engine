@@ -72,6 +72,48 @@ DEFAULT_PERMISSIONS = (
 )
 
 
+# Issues & Feedback. Created the first time an admin turns the feature on (and on later migrates
+# while it is on), never before, and never assigned. (name, description, [(app_label, model)],
+# [actions], constraints)
+REPORT_ISSUES = "Workflow Engine: Report issues"
+VIEW_ISSUES = "Workflow Engine: View issues"
+TRIAGE_ISSUES = "Workflow Engine: Triage issues"
+VIEW_DEBUG_LOGS = "Workflow Engine: View debug logs"
+ISSUE_PERMISSIONS = (
+    (
+        REPORT_ISSUES,
+        "Report a problem, question or feature request, and see and comment on your own reports. "
+        "Does not show the Debug Log.",
+        [(APP, "workflowissue")],
+        ["view", "add"],
+        {"reporter": "$user"},
+    ),
+    (
+        VIEW_ISSUES,
+        "See every issue and its comments. The log excerpt on an issue also needs “View debug logs”.",
+        [(APP, "workflowissue")],
+        ["view"],
+        None,
+    ),
+    (
+        TRIAGE_ISSUES,
+        "See issues, comment on them, and change their status, severity and assignee, including "
+        'resolving them. Add a constraint, for example {"workflow__category": "Networking"}, to limit which.',
+        [(APP, "workflowissue"), (APP, "issuecomment")],
+        ["view", "add", "change"],
+        None,
+    ),
+    (
+        VIEW_DEBUG_LOGS,
+        "See a run's Debug Log and the log excerpt on an issue. Give it to workflow authors, admins and "
+        'AI agents that fix workflows. Add a constraint, for example {"workflow__category": "Networking"}.',
+        [(APP, "workflowrun")],
+        ["view_debug_log"],
+        None,
+    ),
+)
+
+
 # Entries earlier builds created and this one no longer does, exactly as they were created.
 # "Author templates and scripts" is now part of "Build workflows". "Approve runs" is gone:
 # approvers come from Nautobot's own approval workflow definitions. Migration 0013.
@@ -268,3 +310,41 @@ def fold_view_and_cancel_into_run(apps, schema_editor=None):
     """Migration 0014: update Run workflows, then retire View workflows and Cancel runs."""
     upgrade_run_workflows(apps, schema_editor)
     return retire_old_permissions(apps, schema_editor, retired=RETIRED_WITH_RUN_WORKFLOWS)
+
+
+def ensure_issue_permissions(sender=None, *, apps=None, force=False, **kwargs):  # pylint: disable=unused-argument
+    """Create the Issues & Feedback permissions that are missing, only while the feature is on.
+
+    Matched by name like the other defaults, so admin edits and assignments are never touched.
+    ``force`` skips the setting check (used by the Settings page as it turns the feature on).
+    Returns the names created.
+    """
+    if not force:
+        from .settings_helpers import issues_enabled
+
+        if not issues_enabled():
+            return []
+    if apps is None:
+        from django.apps import apps as global_apps
+
+        apps = global_apps
+    try:
+        object_permission = apps.get_model("users", "ObjectPermission")
+        content_type = apps.get_model("contenttypes", "ContentType")
+    except LookupError:
+        return []
+    created = []
+    for name, description, object_types, actions, constraints in ISSUE_PERMISSIONS:
+        if object_permission.objects.filter(name=name).exists():
+            continue
+        types = [content_type.objects.filter(app_label=a, model=m).first() for a, m in object_types]
+        if any(found is None for found in types):
+            continue
+        permission = object_permission.objects.create(
+            name=name, description=description, enabled=True, actions=list(actions), constraints=constraints
+        )
+        permission.object_types.set(types)
+        created.append(name)
+    if created:
+        logger.info("Created %s Issues & Feedback permission(s) for admins to assign.", len(created))
+    return created

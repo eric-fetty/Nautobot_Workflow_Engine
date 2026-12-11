@@ -1,0 +1,7 @@
+{% extends "generic/object_list.html" %}
+{% load static %}
+
+{% block extra_styles %}
+    {{ block.super }}
+    <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/status_badges.css' %}?v2">
+{% endblock extra_styles %}

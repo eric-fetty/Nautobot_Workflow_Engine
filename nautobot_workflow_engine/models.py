@@ -723,3 +723,205 @@ class ChangeFreeze(ChangeLoggedModel, BaseModel):
             from django.core.exceptions import ValidationError
 
             raise ValidationError(errors)
+
+
+# Issues & Feedback. The feature is off until an admin turns it on (settings key issues_enabled).
+ISSUE_KIND_PROBLEM = "problem"
+ISSUE_KIND_AUTO_FAILURE = "auto_failure"
+ISSUE_KIND_FEATURE_REQUEST = "feature_request"
+ISSUE_KIND_QUESTION = "question"
+ISSUE_KIND_CHOICES = (
+    (ISSUE_KIND_PROBLEM, "Problem"),
+    (ISSUE_KIND_AUTO_FAILURE, "Failed run"),
+    (ISSUE_KIND_FEATURE_REQUEST, "Feature request"),
+    (ISSUE_KIND_QUESTION, "Question"),
+)
+
+ISSUE_STATUS_NEW = "new"
+ISSUE_STATUS_ACKNOWLEDGED = "acknowledged"
+ISSUE_STATUS_IN_PROGRESS = "in_progress"
+ISSUE_STATUS_FIX_PUBLISHED = "fix_published"
+ISSUE_STATUS_RESOLVED = "resolved"
+ISSUE_STATUS_WONT_FIX = "wont_fix"
+ISSUE_STATUS_DUPLICATE = "duplicate"
+ISSUE_STATUS_CHOICES = (
+    (ISSUE_STATUS_NEW, "New"),
+    (ISSUE_STATUS_ACKNOWLEDGED, "Acknowledged"),
+    (ISSUE_STATUS_IN_PROGRESS, "In progress"),
+    (ISSUE_STATUS_FIX_PUBLISHED, "Fix published"),
+    (ISSUE_STATUS_RESOLVED, "Resolved"),
+    (ISSUE_STATUS_WONT_FIX, "Won't fix"),
+    (ISSUE_STATUS_DUPLICATE, "Duplicate"),
+)
+# Statuses that close an issue. Everything else is open.
+ISSUE_CLOSED_STATUSES = (ISSUE_STATUS_RESOLVED, ISSUE_STATUS_WONT_FIX, ISSUE_STATUS_DUPLICATE)
+
+ISSUE_SEVERITY_CHOICES = (
+    ("low", "Low"),
+    ("medium", "Medium"),
+    ("high", "High"),
+    ("critical", "Critical"),
+)
+
+ISSUE_LOG_SOURCE_DEBUG = "debug"
+ISSUE_LOG_SOURCE_USER = "user"
+ISSUE_LOG_SOURCE_CHOICES = (
+    ("", "None"),
+    (ISSUE_LOG_SOURCE_DEBUG, "Debug Log"),
+    (ISSUE_LOG_SOURCE_USER, "User Log"),
+)
+
+
+class WorkflowIssue(ChangeLoggedModel, BaseModel):
+    """A problem, failed run, feature request or question about a workflow, shown as WFI-<number>.
+
+    The issue keeps a pointer into its run's log (``log_source`` with a first and last line)
+    rather than a second copy of the log. ``log_excerpt_snapshot`` is a capped, redacted copy,
+    filled only when the run itself is about to be deleted. ``inputs`` are stored redacted.
+    Evidence is always captured on the server, never taken from the client.
+    Only a person sets ``resolved``; nothing resolves an issue automatically.
+    """
+
+    # Nautobot 3.3's Import Objects job offers every app model by default. Issues are reported from the app's pages and API, which capture their evidence on the server. Keep it out of bulk import.
+    is_importable_model = False
+
+    # Filled on first save; null only until then.
+    number = models.PositiveIntegerField(
+        unique=True, null=True, blank=True, editable=False, help_text="Shown as WFI-<number>."
+    )
+    kind = models.CharField(max_length=20, choices=ISSUE_KIND_CHOICES, default=ISSUE_KIND_PROBLEM)
+    status = models.CharField(max_length=20, choices=ISSUE_STATUS_CHOICES, default=ISSUE_STATUS_NEW)
+    severity = models.CharField(max_length=10, choices=ISSUE_SEVERITY_CHOICES, default="medium")
+    title = models.CharField(max_length=200)
+    description = models.TextField(blank=True)
+    expected = models.TextField(blank=True, help_text="What the reporter expected to happen.")
+    actual = models.TextField(blank=True, help_text="What happened instead.")
+    # The workflow, with name and key kept if it is deleted.
+    workflow = models.ForeignKey(Workflow, null=True, blank=True, on_delete=models.SET_NULL, related_name="issues")
+    workflow_key = models.CharField(max_length=100, blank=True)
+    workflow_name = models.CharField(max_length=200, blank=True)
+    revision_number = models.PositiveIntegerField(null=True, blank=True, help_text="The revision that ran.")
+    first_run = models.ForeignKey(
+        WorkflowRun, null=True, blank=True, on_delete=models.SET_NULL, related_name="issues_first_seen"
+    )
+    last_run = models.ForeignKey(
+        WorkflowRun, null=True, blank=True, on_delete=models.SET_NULL, related_name="issues_last_seen"
+    )
+    step_name = models.CharField(max_length=100, blank=True)
+    phase = models.CharField(max_length=20, blank=True)
+    error_type = models.CharField(max_length=200, blank=True)
+    fingerprint = models.CharField(max_length=64, blank=True, db_index=True)
+    occurrence_count = models.PositiveIntegerField(default=1)
+    first_seen = models.DateTimeField(null=True, blank=True)
+    last_seen = models.DateTimeField(null=True, blank=True)
+    reporter = models.ForeignKey(
+        dj_settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    assignee = models.ForeignKey(
+        dj_settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    duplicate_of = models.ForeignKey(
+        "self", null=True, blank=True, on_delete=models.SET_NULL, related_name="duplicates"
+    )
+    fixed_in_revision = models.PositiveIntegerField(null=True, blank=True)
+    acknowledged_at = models.DateTimeField(null=True, blank=True)
+    resolved_at = models.DateTimeField(null=True, blank=True)
+    resolved_by = models.ForeignKey(
+        dj_settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    inputs = models.JSONField(default=dict, blank=True, help_text="The run's inputs, redacted.")
+    # Pointer into the run's log. Line numbers are 1-based and inclusive.
+    log_source = models.CharField(max_length=10, choices=ISSUE_LOG_SOURCE_CHOICES, blank=True, default="")
+    log_first_line = models.PositiveIntegerField(null=True, blank=True)
+    log_last_line = models.PositiveIntegerField(null=True, blank=True)
+    log_excerpt_snapshot = models.TextField(
+        blank=True, help_text="A capped, redacted copy of the excerpt, kept only once the run is deleted."
+    )
+
+    class Meta:
+        """Newest first."""
+
+        ordering = ["-number"]
+        indexes = [models.Index(fields=["status", "workflow"], name="nwe_issue_status_wf_idx")]
+
+    def __str__(self):
+        """WFI-42: title."""
+        return f"{self.reference}: {self.title}" if self.number else self.title
+
+    @property
+    def reference(self):
+        """The human number, for example WFI-42."""
+        return f"WFI-{self.number}" if self.number else "WFI-?"
+
+    @property
+    def is_open(self):
+        """True until the issue is resolved, won't fix or a duplicate."""
+        return self.status not in ISSUE_CLOSED_STATUSES
+
+    def get_absolute_url(self, api=False):
+        """Return the issue detail page (or its REST URL)."""
+        from django.urls import reverse
+
+        if api:
+            return reverse("plugins-api:nautobot_workflow_engine-api:workflowissue-detail", kwargs={"pk": self.pk})
+        return reverse("plugins:nautobot_workflow_engine:workflowissue", kwargs={"pk": self.pk})
+
+    def save(self, *args, **kwargs):
+        """Give a new issue the next number, and keep the workflow name and key."""
+        if self.workflow_id and not self.workflow_key:
+            self.workflow_key = self.workflow.key
+            self.workflow_name = self.workflow.name
+        if self.number:
+            return super().save(*args, **kwargs)
+        from django.db import IntegrityError, transaction
+
+        # Two reports at the same moment can pick the same number; the unique index catches it and we retry.
+        for attempt in range(5):
+            self.number = (WorkflowIssue.objects.aggregate(top=models.Max("number"))["top"] or 0) + 1
+            try:
+                with transaction.atomic():
+                    return super().save(*args, **kwargs)
+            except IntegrityError:
+                if attempt == 4:
+                    raise
+                self.number = None
+        return None
+
+
+ISSUE_COMMENT_KIND_CHOICES = (
+    ("comment", "Comment"),
+    ("status_change", "Status change"),
+    ("system", "System"),
+)
+
+
+class IssueComment(ChangeLoggedModel, BaseModel):
+    """A comment on an issue, or a record of a status change. Together they are the issue's audit trail.
+
+    ``author`` is empty for system entries. ``agent_name`` labels a comment an AI agent posted
+    through the REST API; the person whose token it used is still the author.
+    """
+
+    # Nautobot 3.3's Import Objects job offers every app model by default. Comments are added on the issue page and API. Keep it out of bulk import.
+    is_importable_model = False
+
+    issue = models.ForeignKey(WorkflowIssue, on_delete=models.CASCADE, related_name="comments")
+    author = models.ForeignKey(
+        dj_settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    kind = models.CharField(max_length=20, choices=ISSUE_COMMENT_KIND_CHOICES, default="comment")
+    agent_name = models.CharField(max_length=100, blank=True, help_text="Set when an AI agent posted it.")
+    body = models.TextField()
+
+    class Meta:
+        """Oldest first, so the timeline reads top to bottom."""
+
+        ordering = ["created"]
+
+    def __str__(self):
+        """Short summary."""
+        return f"{self.issue.reference} {self.get_kind_display().lower()}"
+
+    def get_absolute_url(self, **kwargs):
+        """Return the issue page (comments have no page of their own)."""
+        return self.issue.get_absolute_url()

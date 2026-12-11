@@ -4,6 +4,7 @@ from django.urls import path
 from nautobot.apps.api import OrderedDefaultRouter
 
 from .freezes import ChangeFreezePreviewView, ChangeFreezeStatusView, ChangeFreezeViewSet
+from .issues import IssueBundleView, IssueCommentsView, IssueSchemaView, WorkflowIssueViewSet
 from .views import (
     BuilderContextView,
     BuilderDryRunView,
@@ -24,6 +25,7 @@ from .webhooks import GitWebhookView
 router = OrderedDefaultRouter()
 router.register("workflows", WorkflowViewSet, basename="workflow")
 router.register("change-freezes", ChangeFreezeViewSet)
+router.register("issues", WorkflowIssueViewSet)
 
 workflow_draft = WorkflowViewSet.as_view({"put": "draft", "delete": "draft"})
 workflow_publish = WorkflowViewSet.as_view({"post": "publish_revision"})
@@ -47,6 +49,9 @@ urlpatterns = [
     # Before the router, so "status" and "preview" aren't read as a freeze ID.
     path("change-freezes/status/", ChangeFreezeStatusView.as_view(), name="changefreeze-status"),
     path("change-freezes/preview/", ChangeFreezePreviewView.as_view(), name="changefreeze-preview"),
+    path("issues/schema/", IssueSchemaView.as_view(), name="workflowissue-schema"),
+    path("issues/<uuid:pk>/bundle/", IssueBundleView.as_view(), name="workflowissue-bundle"),
+    path("issues/<uuid:pk>/comments/", IssueCommentsView.as_view(), name="workflowissue-comments"),
     path("git/webhook/<uuid:repository_id>/", GitWebhookView.as_view(), name="git-webhook"),
     path("builder/schema/", BuilderSchemaView.as_view(), name="builder-schema"),
     path("builder/context/", BuilderContextView.as_view(), name="builder-context"),

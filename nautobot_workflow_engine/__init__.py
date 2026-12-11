@@ -46,6 +46,9 @@ _CONSTANCE_FIELD_TYPES = {
     "run_retention_age": int,
     "run_retention_keep_latest": int,
     "run_retention_statuses": "optional_json_field",
+    "issues_enabled": bool,
+    "issues_allow_feature_requests": bool,
+    "issues_log_excerpt_lines": int,
 }
 
 
@@ -82,7 +85,7 @@ class WorkflowEngineConfig(NautobotAppConfig):
         from django.db.models.signals import post_init, post_migrate, post_save
         from nautobot.apps import nautobot_database_ready
 
-        from .default_permissions import ensure_default_permissions
+        from .default_permissions import ensure_default_permissions, ensure_issue_permissions
         from .models import WorkflowRun
         from .run_index import reindex_on_save, remember_inputs
         from .signals import enable_required_jobs
@@ -96,6 +99,8 @@ class WorkflowEngineConfig(NautobotAppConfig):
         # created this app's content types on a fresh database, so the permissions would only
         # appear on a second migrate. Run again once this app's own post_migrate has them.
         post_migrate.connect(ensure_default_permissions, sender=self, dispatch_uid="nwe_default_permissions")
+        # Issues & Feedback permissions exist only once the feature has been turned on.
+        nautobot_database_ready.connect(ensure_issue_permissions, sender=self, dispatch_uid="nwe_issue_permissions")
 
 
 config = WorkflowEngineConfig  # pylint:disable=invalid-name

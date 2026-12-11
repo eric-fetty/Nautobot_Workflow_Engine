@@ -1,0 +1,19 @@
+/* Issues & Feedback page. Colours come from Nautobot's theme variables, so both themes keep their contrast. */
+.nwe-issue-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.nwe-issue-pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 0.8125rem;
+  max-height: 28rem;
+  overflow: auto;
+  color: var(--bs-body-color);
+  background-color: var(--bs-tertiary-bg);
+}
+
+.nwe-issue-log {
+  max-height: 36rem;
+}
