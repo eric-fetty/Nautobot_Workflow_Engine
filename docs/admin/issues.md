@@ -194,7 +194,7 @@ Issues are only ever resolved by a person. What happens when a failure comes bac
 | --- | --- |
 | Open | Adds a repeat. |
 | Resolved, with **Fixed in revision** set | Reopens it as a **regression** if the run used a newer revision, with a note on the timeline. A run on an older revision only adds a repeat. |
-| Resolved, without **Fixed in revision** | Reopens it as a regression. Fill in **Fixed in revision** when you resolve to avoid this. |
+| Resolved, without **Fixed in revision** | Any repeat reopens it as a regression, whatever revision the run used. Fill in **Fixed in revision** when you resolve an issue so that only a failure on a newer revision reopens it. |
 | Won't fix | Adds a repeat; it stays closed. |
 | A duplicate | Adds the repeat to the issue it duplicates. |
 

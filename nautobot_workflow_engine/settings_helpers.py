@@ -119,7 +119,7 @@ DEFAULTS = {
     "run_retention_statuses": ["success", "canceled", "blocked"],
     "run_retention_keep_latest": 0,
     "retention_keep_open_issue_runs": True,
-    "retention_open_issue_hold_days": 365,
+    "retention_open_issue_hold_days": 0,
     "issues_enabled": False,
     "issues_allow_feature_requests": True,
     "issues_log_excerpt_lines": 200,

@@ -239,7 +239,7 @@ class RetentionHoldTestCase(_AutoOn, TestCase):
         self.age(held, 100)
         self.age(loose, 100)
         policy = build_policy(enabled=True, age=30, unit="days", statuses=["success", "failed"])
-        self.assertEqual(open_issue_hold(), (True, 365))
+        self.assertEqual(open_issue_hold(), (True, 0))  # 0 = kept with no limit
         self.assertEqual(set(eligible_runs(policy).values_list("pk", flat=True)), {loose.pk})
         result = preview(policy)
         self.assertEqual(result["held"], 1)
