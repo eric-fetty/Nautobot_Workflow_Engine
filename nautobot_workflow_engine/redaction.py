@@ -60,6 +60,13 @@ _PAIR = re.compile(
 )
 
 
+# "name: type = value", the form older runs used for their inputs dump ("api_token: str = abc").
+_TYPED_PAIR = re.compile(
+    r"(?P<name>" + _SENSITIVE_NAME_RE + r")(?P<sep>\s*:\s*[A-Za-z_][A-Za-z0-9_]*\s*=\s*)(?P<value>[^\s,;}&]+)",
+    re.IGNORECASE,
+)
+
+
 def is_secret_key(name):
     """True when a key name looks like it holds a secret."""
     lowered = str(name).lower()
@@ -82,6 +89,7 @@ def redact_text(text):
         quote = value[0] if value[:1] in ("'", '"') else ""
         return f"{match.group('name')}{match.group('sep')}{quote}{REDACTED}{quote}"
 
+    result = _TYPED_PAIR.sub(lambda m: f"{m.group('name')}{m.group('sep')}{REDACTED}", result)
     return _PAIR.sub(_pair, result)
 
 

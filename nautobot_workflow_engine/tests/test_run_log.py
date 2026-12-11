@@ -103,6 +103,12 @@ class AppendLogTestCase(SimpleTestCase):
         self.assertNotIn("pa55", run.log)
         self.assertIn("https://[REDACTED]@awx.example.com/api", run.log)
 
+    def test_the_typed_inputs_dump_of_older_runs(self):
+        run = SimpleNamespace(log="", user_log="")
+        run_log.append_log(run, "  api_token: str = tok_live_9f8e7d\n  device: str = leaf-09")
+        self.assertNotIn("tok_live_9f8e7d", run.log)
+        self.assertIn("device: str = leaf-09", run.log)
+
     def test_comparisons_are_not_taken_for_secrets(self):
         run = SimpleNamespace(log="", user_log="")
         run_log.append_log(run, "Skipped action 'x' (when='token_valid == true' → False)")
