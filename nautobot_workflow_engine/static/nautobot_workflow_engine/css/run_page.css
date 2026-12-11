@@ -473,3 +473,13 @@
     border-bottom: 1px solid var(--nwe-line);
     text-align: left;
 }
+
+/* Nautobot's light-theme link blue is 3.9:1 on white; links in this card use a darker blue (6.7:1). */
+html[data-bs-theme="light"] #run-code-body a {
+    color: #0a58ca;
+}
+
+/* Nautobot shows .nb-btn-inline-hover only while its parent is hovered; keep the copy button visible. */
+.nwe-code-tools .nb-btn-inline-hover {
+    opacity: 1;
+}
