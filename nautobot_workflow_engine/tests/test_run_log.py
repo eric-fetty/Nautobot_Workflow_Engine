@@ -421,7 +421,9 @@ class StepsPanelRedactionTestCase(_RunsMixin, TestCase):
             }
         }
         run = self._run(phase_results={"main": {"executed": True, "any_failed": True, "results": results}})
-        step = next(step for phase in run_step_panel(run)["phases"] for step in phase["steps"] if step["name"] == "backup")
+        step = next(
+            step for phase in run_step_panel(run)["phases"] for step in phase["steps"] if step["name"] == "backup"
+        )
         self.assertNotIn("Winter2026", step["error"])
         self.assertNotIn("tok_live_1", step["output"])
         self.assertIn('"lines": 12', step["output"])
