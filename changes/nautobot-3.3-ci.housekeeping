@@ -1,1 +1,0 @@
-CI now also runs the unit tests against Nautobot 3.3.0 (Python 3.12) next to the primary job, which keeps using the Nautobot version locked in `poetry.lock`. The plugin still supports Nautobot `>=3.0.0,<4.0.0`.
