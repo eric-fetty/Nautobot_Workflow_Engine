@@ -871,7 +871,9 @@ class WorkflowRunCreateView(ObjectPermissionRequiredMixin, TemplateView):
             elif execution_type == "scheduled":
                 from .tasks import prepare_scheduled_workflow_task
 
-                append_log(run, "Preparing scheduled workflow (running pre-actions before final scheduling)...", tidy=True)
+                append_log(
+                    run, "Preparing scheduled workflow (running pre-actions before final scheduling)...", tidy=True
+                )
                 run.save(update_fields=["status", "log"])
 
                 prepare_scheduled_workflow_task.delay(run.pk)

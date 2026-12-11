@@ -33,9 +33,8 @@ DEFAULT_PERMISSIONS = (
     ),
     (
         VIEW_DEBUG_LOGS,
-        "See a run's Debug Log, its definition snapshot, and the log excerpt on an issue. Give it to workflow "
-        "authors, admins and AI agents that fix workflows; needs “View runs” as well. Add a constraint, for "
-        'example {"workflow__category": "Networking"}, to limit which runs.',
+        "See a run's Debug Log and definition snapshot, and the log lines on an issue. For workflow authors, "
+        'admins and agents that fix workflows. A constraint such as {"workflow__category": "Networking"} limits it.',
         [(APP, "workflowrun")],
         ["view_debug_log"],
     ),
