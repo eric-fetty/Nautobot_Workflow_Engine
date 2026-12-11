@@ -116,6 +116,7 @@ Groups; they are not app settings.
 | AWX connection | `awx_external_integration_name` | `AWX` | Nautobot External Integration used for AWX actions. |
 | Check AWX jobs every (seconds) | `awx_poll_seconds` | `5` | Polling interval for AWX job monitoring. |
 | Show “Workflow runs” on | `run_history_object_types` | Devices, Virtual machines | Object types whose detail pages list the workflow runs that used the object. See below. |
+| Show the Debug Log to everyone who can see a run | `debug_log_visible_to_all` | Off (On after an upgrade that already had runs) | When off, only superusers and people with View debug logs see a run's Debug Log. See [Debug Log and Run Records](debug_log.md). |
 | Delete old runs automatically | `run_retention_enabled` | Off | Turns on the optional daily cleanup of old finished runs. See [Run History Cleanup](run_retention.md). |
 | Delete runs older than | `run_retention_age`, `run_retention_unit` | `365`, `days` | How long a finished run is kept: a number and days, weeks or months (at least 7 days). |
 | Delete runs that ended as | `run_retention_statuses` | Success, Canceled, Blocked by freeze | Finished statuses the cleanup may delete. Running, pending, pending-approval and scheduled runs are never deleted. |
@@ -275,6 +276,7 @@ scheduled job are left untouched.
 | `nautobot_workflow_engine.run_workflow` | Object | Start runs of specific workflows. Additional action `run`. |
 | `nautobot_workflow_engine.cancel_workflow` | Object | Cancel Scheduled or Pending Approval runs of specific workflows, whoever started them. Additional action `cancel`. |
 | `nautobot_workflow_engine.view_workflowrun` | Object | View specific run records and their reports. |
+| `nautobot_workflow_engine.view_debug_log_workflowrun` | Object | See a run's Debug Log and definition snapshot when the Debug Log is hidden. Additional action `view_debug_log` on *Workflow run*. |
 | `nautobot_workflow_engine.add_workflow` | Object | Create workflows in the builder. |
 | `nautobot_workflow_engine.change_workflow` | Object | Edit drafts (templates, conditions, script choices and the YAML view included) and use Preview run. |
 | `nautobot_workflow_engine.publish_workflow` | Object | Publish, switch Enabled, retry a push. Additional action `publish`. |
@@ -291,7 +293,8 @@ still cancels them. What each one allows in the builder is described in
 `nautobot-server post_upgrade` (or `migrate`) creates one object permission per role,
 named **Workflow Engine: Run workflows** (workflow: view, run, cancel), **View runs**
 (workflow run: view), **Build workflows** (workflow: view, add, change), **Publish
-workflows** (workflow: publish) and **Write scripts** (workflow: write_script), each with
+workflows** (workflow: publish), **Write scripts** (workflow: write_script) and **View debug
+logs** (workflow run: view_debug_log), among others, each with
 the right object type, actions and a description. They are assigned to nobody, so
 installing the app gives nobody new access. Open **Admin → Users → Permissions**, pick
 one, and add users or groups.

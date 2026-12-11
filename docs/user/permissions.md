@@ -10,6 +10,7 @@ The app creates these permissions when it is installed or upgraded, under **Admi
 | --- | --- | --- |
 | Workflow Engine: Run workflows | workflow | view, run, cancel |
 | Workflow Engine: View runs | workflow run | view |
+| Workflow Engine: View debug logs | workflow run | view_debug_log |
 | Workflow Engine: Build workflows | workflow | view, add, change |
 | Workflow Engine: Publish workflows | workflow | publish |
 | Workflow Engine: Write scripts | workflow | write_script |
@@ -77,15 +78,16 @@ Seeing a freeze's banner needs no freeze permission: anyone who can see the work
 
 ## Issues & Feedback
 
-These four permissions are created, unassigned, the first time an administrator turns on
-[Issues & Feedback](../admin/issues.md).
+These three permissions are created, unassigned, the first time an administrator turns on
+[Issues & Feedback](../admin/issues.md). The log lines on an issue also need the ready-made
+**View debug logs** permission.
 
 | Permission | What it allows |
 | --- | --- |
 | `nautobot_workflow_engine.add_workflowissue` and `view_workflowissue` with `{"reporter": "$user"}` | Report issues and see your own. This is **Report issues**. |
 | `nautobot_workflow_engine.view_workflowissue` | See every issue. This is **View issues**. |
 | `nautobot_workflow_engine.change_workflowissue`, `add_issuecomment` | Triage and comment. Part of **Triage issues**. |
-| `nautobot_workflow_engine.view_debug_log_workflowrun` | See the log lines on an issue. Additional action `view_debug_log` on *Workflow run*: this is **View debug logs**. |
+| `nautobot_workflow_engine.view_debug_log_workflowrun` | See a run's Debug Log and definition snapshot, and the log lines on an issue. Additional action `view_debug_log` on *Workflow run*: this is **View debug logs**, a ready-made permission. See [Debug Log and Run Records](../admin/debug_log.md). |
 
 ## Repositories are not a permission
 

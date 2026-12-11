@@ -236,13 +236,12 @@ class IssuePermissionsTestCase(_IssuesOn, TestCase):
 
     def test_created_when_turned_on_and_never_assigned(self):
         created = ensure_issue_permissions(apps=django_apps)
-        self.assertEqual(set(created), {REPORT_ISSUES, VIEW_ISSUES, TRIAGE_ISSUES, VIEW_DEBUG_LOGS})
+        # "View debug logs" is an install-time default since PR 2 (the Debug Log can be hidden without issues on).
+        self.assertEqual(set(created), {REPORT_ISSUES, VIEW_ISSUES, TRIAGE_ISSUES})
+        self.assertNotIn(VIEW_DEBUG_LOGS, {row[0] for row in ISSUE_PERMISSIONS})
         report = ObjectPermission.objects.get(name=REPORT_ISSUES)
         self.assertEqual(report.constraints, {"reporter": "$user"})
         self.assertEqual(sorted(report.actions), ["add", "view"])
-        debug = ObjectPermission.objects.get(name=VIEW_DEBUG_LOGS)
-        self.assertEqual(debug.actions, ["view_debug_log"])
-        self.assertEqual([ct.model for ct in debug.object_types.all()], ["workflowrun"])
         triage = ObjectPermission.objects.get(name=TRIAGE_ISSUES)
         self.assertEqual(sorted(ct.model for ct in triage.object_types.all()), ["issuecomment", "workflowissue"])
         for permission in ObjectPermission.objects.filter(name__in=created):
@@ -266,7 +265,7 @@ class IssuePermissionsTestCase(_IssuesOn, TestCase):
         data["issues_enabled"] = "on"
         response = self.client.post(reverse("plugins:nautobot_workflow_engine:config"), data)
         self.assertEqual(response.status_code, 302)
-        self.assertTrue(ObjectPermission.objects.filter(name=VIEW_DEBUG_LOGS).exists())
+        self.assertTrue(ObjectPermission.objects.filter(name=REPORT_ISSUES).exists())
 
 
 class IssueApiTestCase(_IssuesOn, TestCase):

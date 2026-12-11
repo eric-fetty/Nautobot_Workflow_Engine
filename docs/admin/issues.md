@@ -32,15 +32,18 @@ Like every setting, each key can be fixed in `PLUGINS_CONFIG["nautobot_workflow_
 
 ## Permissions
 
-Saving the Settings page with the feature on creates four permissions. Nobody is given them;
+Saving the Settings page with the feature on creates three permissions. Nobody is given them;
 assign them to groups yourself. They are created only once: renaming or editing one is safe.
+The fourth, **View debug logs**, is a ready-made permission that exists whether or not issues
+are on, since it also controls the Debug Log on run pages (see
+[Debug Log and Run Records](debug_log.md)).
 
 | Permission | Actions | What it allows |
 | --- | --- | --- |
 | **Workflow Engine: Report issues** | `view`, `add` on *Workflow issue*, constraint `{"reporter": "$user"}` | Report problems, questions and feature requests, and see and comment on your own reports. It does not show the Debug Log. |
 | **Workflow Engine: View issues** | `view` on *Workflow issue* | See every issue and its timeline. |
 | **Workflow Engine: Triage issues** | `view`, `add`, `change` on *Workflow issue* and *Issue comment* | Comment, and change status, severity, assignee and duplicate, including resolving. |
-| **Workflow Engine: View debug logs** | `view_debug_log` on *Workflow run* | See the log excerpt on an issue. Give it to workflow authors, admins and agents that fix workflows. |
+| **Workflow Engine: View debug logs** (ready-made) | `view_debug_log` on *Workflow run* | See the log excerpt on an issue, and the Debug Log on run pages. Give it to workflow authors, admins and agents that fix workflows. |
 
 A constraint such as `{"workflow__category": "Networking"}` on Triage or View issues limits
 which issues a group sees. A reporter's issue stays visible to them however the others are
@@ -78,7 +81,8 @@ contains *password*, *secret*, *token*, *key*, *credential*, *auth*, *cookie*, *
 *private* are replaced with `[REDACTED]`, as are PEM blocks, bearer and basic authorization
 values, JWTs, cloud access key IDs, the user and password in URLs, and `name=value` pairs whose
 name looks secret. Reports are redacted when saved, and everything is redacted again on the way
-out. Evidence such as inputs and log lines is captured by the server only: the API ignores
+out. Since 1.8 both run logs are also redacted as they are written, so secrets never reach the
+database (see [Debug Log and Run Records](debug_log.md)). Evidence such as inputs and log lines is captured by the server only: the API ignores
 evidence fields in a request, so a report can't be forged.
 
 ## REST API

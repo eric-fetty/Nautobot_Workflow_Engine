@@ -113,9 +113,12 @@ if (root) {
 
         updateSteps(payload.steps_html);
         updateLog("run-user-log", "run-user-log-empty", payload.user_log || "");
-        updateLog("run-debug-log", "run-debug-log-empty", payload.log || "");
-        const count = byId("run-debug-count");
-        if (count) count.textContent = lineCountLabel(payload.log || "");
+        // null when this person may not see the Debug Log; the card isn't on the page then either.
+        if (typeof payload.log === "string") {
+            updateLog("run-debug-log", "run-debug-log-empty", payload.log);
+            const count = byId("run-debug-count");
+            if (count) count.textContent = lineCountLabel(payload.log);
+        }
         updateAwxRows(payload.awx_runs || []);
 
         if (done) stopPolling = true;

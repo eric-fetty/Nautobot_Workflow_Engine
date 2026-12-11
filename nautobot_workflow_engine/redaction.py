@@ -1,8 +1,9 @@
 """Remove secrets from values and log text before they are shown, exported or handed to an agent.
 
-Phase 1 of Issues & Feedback applies these rules to everything an issue puts out: the issue
-page, the JSON and Markdown bundles and the REST API. Later work runs the same rules as each
-log line is written. The rules are deliberately broad, since a false positive only hides a value.
+Issues & Feedback applies these rules to everything an issue puts out (the issue page, the
+JSON and Markdown bundles and the REST API), and ``run_log.append_log`` runs them on every line
+written to a run's Debug Log and User Log, so secrets never reach the database. The rules are
+deliberately broad, since a false positive only hides a value.
 
 - Key names: any key containing password, secret, token, key, credential, auth, cookie,
   session or private has its value replaced, at any depth.
@@ -53,7 +54,7 @@ _PAIR = re.compile(
     (?P<name>["']?"""
     + _SENSITIVE_NAME_RE
     + r"""["']?)
-    (?P<sep>\s*[:=]\s*)
+    (?P<sep>\s*[:=](?!=)\s*)
     (?P<value>"[^"]*"|'[^']*'|[^\s,;}&]+)
     """
 )

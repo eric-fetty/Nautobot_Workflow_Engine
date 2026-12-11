@@ -47,6 +47,13 @@ comments in Nautobot's own database. It opens no network connection and sends no
 maintainers or anyone else. Issue pages, exports and the REST API redact secrets on the way
 out, and the log lines on an issue need the **View debug logs** permission.
 
+## Run logs
+
+Secrets are removed from both run logs as each line is written, and the Debug Log is shown only
+to superusers and people with **View debug logs** unless an administrator turns on **Show the
+Debug Log to everyone who can see a run** (on after an upgrade that already had runs). See
+[Debug Log and Run Records](debug_log.md).
+
 ## External Integrations
 
 Use HTTPS with certificate verification for external services. Grant integration
