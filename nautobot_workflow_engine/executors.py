@@ -1,6 +1,7 @@
 """Workflow execution engine with IP address filtering capabilities."""
 
 import contextlib
+import functools
 import importlib.util
 import io
 import ipaddress
@@ -22,6 +23,7 @@ from jinja2.sandbox import ImmutableSandboxedEnvironment
 from nautobot.extras.choices import SecretsGroupAccessTypeChoices, SecretsGroupSecretTypeChoices
 from nautobot.extras.models import ExternalIntegration, SecretsGroupAssociation
 
+from . import code_used
 from .models import AwxRun, WorkflowRun
 from .run_log import append_log, append_user_output, record_definition
 from .settings_helpers import get_setting
@@ -525,6 +527,29 @@ def _import_repo_module(module_name, file_path):
     return module
 
 
+def _noting_filter(filter_callable, files):
+    """Wrap a repository filter so the run that calls it records its module and helpers (code_used)."""
+
+    @functools.wraps(filter_callable)
+    def wrapper(*args, **kwargs):
+        code_used.note_filter(files)
+        return filter_callable(*args, **kwargs)
+
+    return wrapper
+
+
+def _filter_files(pkg_root, rel_path, modules_before):
+    """The filter module's own text plus the repository helpers it imported, for ``code_used``."""
+    try:
+        own = (pkg_root / rel_path).read_text(encoding="utf-8", errors="replace")
+        return [(rel_path.as_posix(), code_used.KIND_FILTER, own)] + code_used.imports_since(
+            pkg_root, modules_before, skip_path=rel_path.as_posix()
+        )
+    except Exception:  # pylint: disable=broad-except
+        logger.warning("Could not note the files of filter module %s", rel_path, exc_info=True)
+        return []
+
+
 def _load_repo_filter_registry(repo, force_reload=False):
     """Load and cache repo-backed Jinja filters for the given repository."""
     if not repo or not getattr(repo, "id", None):
@@ -544,7 +569,9 @@ def _load_repo_filter_registry(repo, force_reload=False):
     for filter_module in filter_manager.filter(source_repo=repo).order_by("file_path"):
         rel_path = pathlib.Path(filter_module.file_path)
         module_name = rel_path.with_suffix("").as_posix().replace("/", ".")
+        modules_before = code_used.snapshot_modules()
         module = _import_repo_module(module_name, pkg_root / rel_path)
+        used_files = _filter_files(pkg_root, rel_path, modules_before)
         filters = getattr(module, "FILTERS", None)
         if not isinstance(filters, dict):
             raise RuntimeError(f"Filter module '{filter_module.file_path}' must define a FILTERS dictionary")
@@ -562,7 +589,7 @@ def _load_repo_filter_registry(repo, force_reload=False):
                 )
             if filter_name in repo_filters:
                 raise RuntimeError(f"Duplicate repo filter '{filter_name}' found in '{filter_module.file_path}'")
-            repo_filters[filter_name] = filter_callable
+            repo_filters[filter_name] = _noting_filter(filter_callable, used_files)
 
     _repo_filter_cache[key] = repo_filters
     return repo_filters
@@ -984,7 +1011,7 @@ def _record_step_progress(workflow_run, phase, results, any_failed, current=None
             "current": current,
         }
         workflow_run.phase_results = stored
-        workflow_run.save(update_fields=["phase_results"])
+        workflow_run.save(update_fields=["phase_results", "code_used"])
     except Exception:
         logger.warning("Could not save step progress for run %s", getattr(workflow_run, "pk", ""), exc_info=True)
 
@@ -1068,7 +1095,12 @@ def run_pre_actions_for_scheduled_run(workflow_run):
     enhanced_inputs = _build_enhanced_inputs_context(workflow_run.workflow, workflow_run.inputs)
     ctx = _build_execution_context(workflow_run, enhanced_inputs, phase_results)
 
-    summary = _execute_phase_actions(workflow_run, ctx, phase="pre", fail_fast=True)
+    code_used.start(workflow_run)
+    token = code_used.bind(workflow_run)
+    try:
+        summary = _execute_phase_actions(workflow_run, ctx, phase="pre", fail_fast=True)
+    finally:
+        code_used.unbind(token)
     phase_results["pre"] = {
         "executed": True,
         "executed_at": timezone.now().isoformat(),
@@ -1077,7 +1109,7 @@ def run_pre_actions_for_scheduled_run(workflow_run):
     }
 
     workflow_run.phase_results = phase_results
-    workflow_run.save(update_fields=["phase_results", "log", "user_log"])
+    workflow_run.save(update_fields=["phase_results", "log", "user_log", "code_used"])
 
     if summary["any_failed"]:
         raise RuntimeError("Pre-actions failed; scheduled workflow execution was not created.")
@@ -1087,6 +1119,15 @@ def run_pre_actions_for_scheduled_run(workflow_run):
 
 def _run_workflow_synchronous(workflow_run) -> WorkflowRun:
     """Execute a workflow synchronously with the inputs from the WorkflowRun."""
+    token = code_used.bind(workflow_run)
+    try:
+        return _run_workflow_body(workflow_run)
+    finally:
+        code_used.unbind(token)
+
+
+def _run_workflow_body(workflow_run) -> WorkflowRun:
+    """The body of ``_run_workflow_synchronous``, with filter calls recorded on the run."""
     # Safety check: ensure workflow is still enabled before execution (unless show_disabled is True)
     if not _should_show_workflow(workflow_run.workflow):
         workflow_run.status = "failed"
@@ -1100,7 +1141,8 @@ def _run_workflow_synchronous(workflow_run) -> WorkflowRun:
 
     # Record what is about to run: a scheduled run executes whatever is published now (Q19).
     record_definition(workflow_run)
-    workflow_run.save(update_fields=["revision", "revision_number", "definition_snapshot"])
+    code_used.start(workflow_run)
+    workflow_run.save(update_fields=["revision", "revision_number", "definition_snapshot", "code_used"])
 
     # Build enhanced inputs context with object properties. Normal runs no longer dump every
     # input into the Debug Log (Q17); the Inputs panel on the run page shows them.
@@ -1164,7 +1206,23 @@ def _run_workflow_synchronous(workflow_run) -> WorkflowRun:
 
 
 def _run_nautobot_script(action, params, run, repo):
-    """Load and execute an action script from the temp package."""
+    """Load and execute an action script from the temp package, then record the code it used."""
+    seen = {}
+    before = code_used.snapshot_modules()
+    try:
+        return _run_nautobot_script_body(action, params, run, repo, seen)
+    finally:
+        if "content" in seen and "pkg_root" in seen:
+            code_used.record_script_step(
+                run, action, action.script_path.lstrip("/"), seen["content"], seen["pkg_root"], before
+            )
+
+
+def _run_nautobot_script_body(action, params, run, repo, seen):
+    """Load and execute an action script from the temp package.
+
+    ``seen`` is filled with the script's stored text and the package folder, for ``code_used``.
+    """
     if not repo or not getattr(repo, "id", None):
         raise RuntimeError("Workflow has no source_repo; cannot run script action")
 
@@ -1173,7 +1231,9 @@ def _run_nautobot_script(action, params, run, repo):
     try:
         from .models import WorkflowHelper
 
-        _get_internal_manager(WorkflowHelper).get(source_repo=repo, file_path=script_path)
+        seen["content"] = getattr(
+            _get_internal_manager(WorkflowHelper).get(source_repo=repo, file_path=script_path), "content", None
+        )
     except WorkflowHelper.DoesNotExist:
         raise RuntimeError(f"Script not found in repository: {script_path}")
 
@@ -1201,6 +1261,7 @@ def _run_nautobot_script(action, params, run, repo):
 
     # --- materialize helpers + compute module/file paths ---
     pkg_root = pathlib.Path(_materialize_repo_package(repo))  # ensures helpers like scripts/lib/utils.py are copied
+    seen["pkg_root"] = pkg_root
     pkg_root_str = str(pkg_root)
     if pkg_root_str not in sys.path:
         sys.path.insert(0, pkg_root_str)
@@ -1353,7 +1414,8 @@ def _run_awx_action(action, extra_vars, run):
 
     poll_awx_job.delay(awx_run.pk)
 
+    code_used.note_awx(run, action, job_id, action.awx_template_id, job_url)
     append_log(run, f"Launched AWX template {action.awx_template_id} as job {job_id}")
     append_log(run, f"Ansible playbook '{action.name}' has been launched (Job ID: {job_id})", debug=False, user=True)
-    run.save(update_fields=["log", "user_log"])
+    run.save(update_fields=["log", "user_log", "code_used"])
     return awx_run  # Return the AwxRun object for monitoring

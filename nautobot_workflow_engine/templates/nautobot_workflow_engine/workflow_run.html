@@ -10,7 +10,7 @@
     <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/status_badges.css' %}?v2">
     <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/object_pills.css' %}">
     <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/nwe.css' %}?v33">
-    <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/run_page.css' %}?v5">
+    <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/run_page.css' %}?v6">
     {# Inline fallback so theme/static caching cannot leave the badge unreadable #}
     <style>
         html body .badge.nwe-status-pending-approval {
@@ -312,6 +312,22 @@
                 </div>
             </section>
             {% endif %}
+
+            {# Which code ran: the commit, the repository files this run loaded and its AWX jobs. Same people as the Debug Log. #}
+            <section class="nwe-run-card nwe-run-debug" id="nwe-run-code" aria-labelledby="run-code-title">
+                <div class="nwe-run-card-head">
+                    <button type="button" class="nwe-run-toggle collapsed" data-bs-toggle="collapse" data-bs-target="#run-code-collapse" aria-expanded="false" aria-controls="run-code-collapse">
+                        <i class="mdi mdi-chevron-down nwe-run-chev" aria-hidden="true"></i>
+                        <h2 id="run-code-title"><i class="mdi mdi-source-branch" aria-hidden="true"></i> Code used</h2>
+                        <span class="nwe-run-summary" id="run-code-summary">{% if code_used %}{{ code_used.files|length }} file{{ code_used.files|length|pluralize }}{% if code_used.repository.commit %} · {{ code_used.repository.commit|slice:":7" }}{% endif %}{% else %}not recorded{% endif %}</span>
+                    </button>
+                </div>
+                <div id="run-code-collapse" class="collapse">
+                    <div class="nwe-run-card-body" id="run-code-body" data-code-count="{{ code_used_count }}">
+                        {% include "nautobot_workflow_engine/inc/run_code_used.html" with code=code_used %}
+                    </div>
+                </div>
+            </section>
             {% endif %}
         </div>
 
@@ -321,5 +337,5 @@
 
 {% block javascript %}
     {{ block.super }}
-    <script type="module" src="{% static 'nautobot_workflow_engine/js/run/run_page.js' %}?v6"></script>
+    <script type="module" src="{% static 'nautobot_workflow_engine/js/run/run_page.js' %}?v7"></script>
 {% endblock javascript %}

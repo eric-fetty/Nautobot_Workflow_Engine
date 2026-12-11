@@ -491,6 +491,12 @@ class WorkflowRun(BaseModel):
         help_text="A copy of the workflow definition this run used, for exact replay.",
     )
 
+    code_used = models.JSONField(
+        null=True,
+        blank=True,
+        help_text="The Git commit and the repository files and AWX jobs this run used (see code_used.py).",
+    )
+
     def save(self, *args, **kwargs):
         """Record the revision and definition on a new run (see ``run_log.record_definition``)."""
         if self._state.adding and self.workflow_id and self.definition_snapshot is None:

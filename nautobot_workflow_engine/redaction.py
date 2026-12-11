@@ -105,3 +105,35 @@ def redact_value(value):
     if isinstance(value, str):
         return redact_text(value)
     return value
+
+
+# ---------- source code ----------
+# Code can't go through ``redact_text``: its name=value rule would turn ``token = get_token()`` or a
+# comment such as "basic configuration" into [REDACTED] and make the copy useless for replaying.
+# These rules only hide what is almost certainly a secret in code: private keys, JWTs, cloud access
+# key IDs, the password in a URL, long bearer values, and a quoted literal assigned to a secret-named
+# variable or dictionary key.
+_CODE_PATTERNS = (
+    _PATTERNS[0],  # PEM blocks
+    _PATTERNS[2],  # JSON Web Tokens
+    _PATTERNS[3],  # cloud access key IDs
+    re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{20,}"),
+)
+_CODE_LITERAL = re.compile(
+    r"""(?ix)
+    (?P<name>[A-Za-z0-9_.-]*(?:password|passwd|secret|token|api[_-]?key|access[_-]?key|credential|private[_-]?key)[A-Za-z0-9_.-]*
+        ["']?\s*[:=](?!=)\s*)
+    (?P<quote>["'])(?P<value>[^"'\n]+)(?P=quote)
+    """
+)
+
+
+def redact_code(text):
+    """Return source code with literal secrets hidden, leaving the rest exactly as written."""
+    if not text:
+        return text or ""
+    result = str(text)
+    for pattern in _CODE_PATTERNS:
+        result = pattern.sub(REDACTED, result)
+    result = _URL_USERINFO.sub(lambda match: f"{match.group(1)}{REDACTED}@", result)
+    return _CODE_LITERAL.sub(lambda m: f"{m.group('name')}{m.group('quote')}{REDACTED}{m.group('quote')}", result)

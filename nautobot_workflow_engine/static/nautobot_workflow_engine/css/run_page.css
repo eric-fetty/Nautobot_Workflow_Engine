@@ -393,3 +393,83 @@
         transition: none;
     }
 }
+
+/* ---------- code used ---------- */
+.nwe-code-facts {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 0.25rem 1rem;
+    margin: 0 0 0.75rem;
+    font-size: 0.8125rem;
+}
+
+.nwe-code-facts dt {
+    color: var(--nwe-muted);
+    font-weight: 500;
+}
+
+.nwe-code-facts dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.nwe-code-h {
+    margin: 0.75rem 0 0.4rem;
+    font-size: 0.8125rem;
+    font-weight: 600;
+}
+
+.nwe-code-files {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.nwe-code-files > li {
+    margin-bottom: 0.4rem;
+    padding: 0.4rem 0.65rem;
+    border: 1px solid var(--nwe-line);
+    border-radius: var(--nwe-radius);
+}
+
+.nwe-code-files summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.2rem 0.75rem;
+    cursor: pointer;
+    font-size: 0.8125rem;
+}
+
+.nwe-code-path {
+    overflow-wrap: anywhere;
+}
+
+.nwe-code-meta {
+    color: var(--nwe-muted);
+    font-size: 0.75rem;
+}
+
+.nwe-code-tools {
+    display: flex;
+    justify-content: flex-end;
+    margin: 0.3rem 0 0.2rem;
+}
+
+.nwe-code-view {
+    max-height: 24rem;
+    white-space: pre;
+    overflow: auto;
+}
+
+.nwe-code-awx {
+    width: 100%;
+    font-size: 0.8125rem;
+}
+
+.nwe-code-awx th,
+.nwe-code-awx td {
+    padding: 0.25rem 0.5rem;
+    border-bottom: 1px solid var(--nwe-line);
+    text-align: left;
+}

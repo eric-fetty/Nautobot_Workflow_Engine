@@ -87,7 +87,7 @@ These three permissions are created, unassigned, the first time an administrator
 | `nautobot_workflow_engine.add_workflowissue` and `view_workflowissue` with `{"reporter": "$user"}` | Report issues and see your own. This is **Report issues**. |
 | `nautobot_workflow_engine.view_workflowissue` | See every issue. This is **View issues**. |
 | `nautobot_workflow_engine.change_workflowissue`, `add_issuecomment` | Triage and comment. Part of **Triage issues**. |
-| `nautobot_workflow_engine.view_debug_log_workflowrun` | See a run's Debug Log and definition snapshot, and the log lines on an issue. Additional action `view_debug_log` on *Workflow run*: this is **View debug logs**, a ready-made permission. See [Debug Log and Run Records](../admin/debug_log.md). |
+| `nautobot_workflow_engine.view_debug_log_workflowrun` | See a run's Debug Log, definition snapshot and code used, and the log lines on an issue. Additional action `view_debug_log` on *Workflow run*: this is **View debug logs**, a ready-made permission. See [Debug Log and Run Records](../admin/debug_log.md). |
 
 ## Repositories are not a permission
 

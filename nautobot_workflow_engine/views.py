@@ -36,6 +36,7 @@ from nautobot.apps.views import (
 from nautobot.extras.models import ExternalIntegration, GitRepository
 from nautobot.extras.models import Job as JobModel
 
+from . import code_used
 from .approvals import (
     approval_stage_summary,
     nautobot_supports_approval_workflows,
@@ -187,11 +188,40 @@ def _estimate_expected_runtime_seconds(workflow_run):
     return 600
 
 
-def _serialize_workflow_run_progress(workflow_run, user=None):
+def _code_used_view(user, run, with_content):
+    """``code_used.view`` plus a link to the Git repository page, for people allowed to open it."""
+    record = code_used.view(run.code_used, with_content=with_content)
+    repository = (record or {}).get("repository")
+    if repository and user is not None and user.has_perm("extras.view_gitrepository"):
+        try:
+            repository["url"] = reverse("extras:gitrepository", kwargs={"pk": repository["id"]})
+        except Exception:  # pylint: disable=broad-except
+            logger.debug("No page for Git repository %s", repository.get("id"))
+    return record
+
+
+def _code_used_progress(user, workflow_run, show, code_known):
+    """The ``code_used`` and ``code_used_html`` parts of the progress payload."""
+    if not show:
+        return {"code_used": None, "code_used_html": None}
+    summary = _code_used_view(user, workflow_run, with_content=False)
+    count = len(summary["files"]) + len(summary["awx_jobs"]) if summary else 0
+    html = None
+    if str(count) != str(code_known):
+        html = render_to_string(
+            "nautobot_workflow_engine/inc/run_code_used.html",
+            {"code": _code_used_view(user, workflow_run, with_content=True)},
+        )
+    return {"code_used": summary, "code_used_html": html}
+
+
+def _serialize_workflow_run_progress(workflow_run, user=None, code_known=None):
     """Serialize a workflow run into a progress payload for polling clients.
 
     The Debug Log is included only for people who may see it (``run_log.can_see_debug_log``);
-    for everyone else ``log`` is null and ``debug_log_visible`` is false.
+    for everyone else ``log`` is null and ``debug_log_visible`` is false. ``code_used`` (the files a run
+    loaded, without their contents) follows the same rule. ``code_used_html`` is the Code used card body,
+    sent only when the number of files the page already shows (``code_known``) is out of date.
     """
     show_debug_log = can_see_debug_log(user, workflow_run)
     status_badge = STATUS_BADGE_MAP.get(
@@ -286,6 +316,7 @@ def _serialize_workflow_run_progress(workflow_run, user=None):
             and workflow_run.phase_results.get("post", {}).get("any_failed", False)
         ),
         "debug_log_visible": show_debug_log,
+        **_code_used_progress(user, workflow_run, show_debug_log, code_known),
         "log": readable_log(workflow_run.log) if show_debug_log else None,
         "user_log": readable_log(workflow_run.user_log),
         "awx_runs": awx_runs,
@@ -1246,10 +1277,16 @@ def _run_log_context(user, run):
         "run_revision_number": run.revision_number,
         "current_revision_number": current.number if current is not None else None,
         "definition_snapshot_yaml": "",
+        "code_used": None,
+        "code_used_count": 0,
     }
     if show_debug_log and run.definition_snapshot:
         # Pattern-based redaction on the YAML text: key-name rules would hide the workflow's own "key".
         context["definition_snapshot_yaml"] = readable_log(definition_to_yaml(run.definition_snapshot))
+    if show_debug_log:
+        record = _code_used_view(user, run, with_content=True)
+        context["code_used"] = record
+        context["code_used_count"] = len(record["files"]) + len(record["awx_jobs"]) if record else 0
     return context
 
 
@@ -1347,7 +1384,7 @@ class WorkflowRunProgressView(View):
         if not request.user.has_perm("nautobot_workflow_engine.view_workflowrun", workflow_run):
             raise Http404
 
-        return JsonResponse(_serialize_workflow_run_progress(workflow_run, request.user))
+        return JsonResponse(_serialize_workflow_run_progress(workflow_run, request.user, request.GET.get("code_n")))
 
 
 def _referenced_object_label(user, object_id, type_label):

@@ -276,7 +276,7 @@ scheduled job are left untouched.
 | `nautobot_workflow_engine.run_workflow` | Object | Start runs of specific workflows. Additional action `run`. |
 | `nautobot_workflow_engine.cancel_workflow` | Object | Cancel Scheduled or Pending Approval runs of specific workflows, whoever started them. Additional action `cancel`. |
 | `nautobot_workflow_engine.view_workflowrun` | Object | View specific run records and their reports. |
-| `nautobot_workflow_engine.view_debug_log_workflowrun` | Object | See a run's Debug Log and definition snapshot when the Debug Log is hidden. Additional action `view_debug_log` on *Workflow run*. |
+| `nautobot_workflow_engine.view_debug_log_workflowrun` | Object | See a run's Debug Log, definition snapshot and code used when the Debug Log is hidden. Additional action `view_debug_log` on *Workflow run*. |
 | `nautobot_workflow_engine.add_workflow` | Object | Create workflows in the builder. |
 | `nautobot_workflow_engine.change_workflow` | Object | Edit drafts (templates, conditions, script choices and the YAML view included) and use Preview run. |
 | `nautobot_workflow_engine.publish_workflow` | Object | Publish, switch Enabled, retry a push. Additional action `publish`. |

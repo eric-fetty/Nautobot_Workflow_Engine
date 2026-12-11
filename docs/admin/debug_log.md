@@ -75,3 +75,45 @@ Runs from before 1.8 show **Not recorded**. A workflow without a published revis
 example one loaded from files before revisions existed) records the definition but no number.
 The snapshot adds a copy of the definition (usually a few kilobytes) to each run; the optional
 [run history cleanup](run_retention.md) removes it with the run.
+
+## Code used
+
+The definition snapshot says what the workflow said. **Code used** says which code ran. It is a
+second folded card under the definition snapshot, shown to the same people as the Debug Log
+(including when the setting shows the Debug Log to everyone). It is recorded when a run starts
+executing and grows as steps load their scripts.
+
+It holds:
+
+- **Repository and commit.** The Git repository the workflow comes from and the commit it was
+  synced to when the run started (a link to the repository page for people who may open it). A
+  scheduled run records the commit it uses when it starts running; if its "before" steps ran
+  earlier from a different commit, that commit is shown too. When the repository hasn't recorded
+  a commit, the card says **Not known**.
+- **Files.** Every repository file the run actually loaded, and only those: each script step's
+  script, the helper files under `scripts/lib` (or anywhere else in the repository) that Python
+  imported while the script ran, and each filter module whose filter was called while rendering,
+  with the helpers it imports. For each file: the path, a sha256 of the original, its size and a
+  full copy you can open and copy.
+- **AWX jobs.** The template ID and job ID of each AWX step.
+
+How helpers are found: the engine writes the repository to a temporary package folder for the
+run. After a script step, any module newly imported from that folder is recorded. Standard
+library and installed packages are never recorded. Because `scripts.*` modules are cleared before
+each step, a helper used by two steps is recorded for both. A filter module is recorded only
+when one of its filters is called, not just because it is in the repository.
+
+Limits keep the record small: a copy is kept up to **200 KB per file** and **2 MB per run**
+(200 files at most). A file over a limit is cut, or left out, and the card says so; its hash and
+size are still recorded, and the hash is always of the whole file.
+
+Copies are stored exactly as loaded, because a copy that has been edited can't be replayed. The
+repository sync already keeps the same text in Nautobot's database. Secrets are hidden wherever
+the copy is shown (the page, the API): private keys, tokens in URLs, JSON Web Tokens, cloud access
+key IDs, and any quoted value assigned to a name such as `password`, `token`, `secret` or
+`api_key`. Keep real credentials in Nautobot secrets groups rather than in scripts.
+
+The same people can read the full record (with copies) at
+`/api/plugins/workflow-engine/runs/<run id>/code-used/`. The run's live-update JSON lists the
+files without their contents. Runs from before this release show **Not recorded**. The
+[run history cleanup](run_retention.md) removes the record with the run.
