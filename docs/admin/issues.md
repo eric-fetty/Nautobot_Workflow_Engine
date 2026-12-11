@@ -54,8 +54,7 @@ title, description, step and error type.
 
 The issue page shows the summary on the left (status, severity, workflow, run, failing step,
 reporter, assignee) and the report text, and the run's inputs with secrets removed. On the right
-is the log excerpt, with a **Full log** link that opens the run page with its Debug Log unfolded
-(shown only to people who may see the log lines), then **Activity**: comments and every status,
+is the log excerpt (shown only to people with View debug logs), then **Activity**: comments and every status,
 severity, assignee and duplicate change, with who made it and when, oldest first. Below it,
 **Add a comment** posts a comment.
 

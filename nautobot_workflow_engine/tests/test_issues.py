@@ -497,7 +497,6 @@ class IssuePagesTestCase(_IssuesOn, TestCase):
             "data-clipboard-text",
             "Log excerpt",
             "password=[REDACTED]",
-            "Full log",
         ):
             self.assertContains(response, text)
         self.assertNotContains(response, "hunter2")
@@ -612,7 +611,7 @@ class IssueAssignToMeTestCase(_IssuesOn, TestCase):
 
 
 class IssuePageClarityTestCase(_IssuesOn, TestCase):
-    """The comment form, the Activity card and the Full log link."""
+    """The comment form and the Activity card."""
 
     def setUp(self):
         super().setUp()
@@ -644,13 +643,12 @@ class IssuePageClarityTestCase(_IssuesOn, TestCase):
         self.assertLess(html.index("first entry"), html.index("second entry"))
         self.assertNotIn("No activity yet.", html)
 
-    def test_full_log_opens_the_debug_log_only_with_permission(self):
+    def test_no_full_log_link_and_the_run_link_stays(self):
         run = self.issue.last_run
         self.client.force_login(self.admin)
         response = self.client.get(self.issue.get_absolute_url())
-        self.assertContains(response, f'href="{run.get_absolute_url()}#run-debug-log"')
-        run_page = self.client.get(run.get_absolute_url())
-        self.assertContains(run_page, 'id="run-debug-collapse"')
-        self.assertContains(run_page, "run_page.js")
-        self.client.force_login(self.reporter)
-        self.assertNotContains(self.client.get(self.issue.get_absolute_url()), "Full log")
+        # The copied Markdown bundle still names the full log, so check the link itself is gone.
+        self.assertNotContains(response, ">Full log</a>")
+        self.assertNotContains(response, '#run-debug-log"')
+        # The summary still links to the run's result page.
+        self.assertContains(response, f'href="{run.get_absolute_url()}"')

@@ -86,7 +86,6 @@
         <strong>Log excerpt</strong>
         {% if issue_excerpt.shown %}
             <span class="text-body-secondary small ms-2">{{ issue_excerpt.source }}, lines {{ issue_excerpt.first_line }}–{{ issue_excerpt.last_line }}{% if issue_excerpt.truncated %}, last lines only{% endif %}</span>
-            {% if issue_run %}<a class="ms-auto small" href="{{ issue_run.get_absolute_url }}#run-debug-log" title="Open the run's Debug Log, unfolded">Full log</a>{% endif %}
         {% endif %}
     </div>
     {% if issue_excerpt.shown %}
