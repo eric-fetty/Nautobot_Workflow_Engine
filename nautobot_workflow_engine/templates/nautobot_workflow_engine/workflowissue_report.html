@@ -45,7 +45,7 @@
                     </fieldset>
                     {% if run %}
                         <div class="mb-10 d-md-flex justify-content-center">
-                            <span class="col-md-3 col-form-label text-md-end">Workflow</span>
+                            <label class="col-md-3 col-form-label">Workflow</label>
                             <div class="col-md-9 pt-2"><a href="{% url 'plugins:nautobot_workflow_engine:workflow_launch' key=run.workflow.key %}">{{ run.workflow.name }}</a></div>
                         </div>
                     {% else %}
