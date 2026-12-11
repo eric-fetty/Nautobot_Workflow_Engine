@@ -480,6 +480,6 @@ html[data-bs-theme="light"] #run-code-body a {
 }
 
 /* Nautobot shows .nb-btn-inline-hover only while its parent is hovered; keep the copy button visible. */
-.nwe-code-tools .nb-btn-inline-hover {
+.nwe-code-tools .nwe-run-copy .nb-btn-inline-hover {
     opacity: 1;
 }
