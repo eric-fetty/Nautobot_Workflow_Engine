@@ -347,9 +347,7 @@ class OwnersTestCase(_IssuesOn, TestCase):
 
         permission = ObjectPermission.objects.get(name=OWNERS_PERMISSION)
         self.assertFalse(permission.users.exists())
-        self.assertFalse(
-            User.objects.get(pk=self.owner.pk).has_perm(VIEW_DEBUG_LOG, self.owned_run)
-        )
+        self.assertFalse(User.objects.get(pk=self.owner.pk).has_perm(VIEW_DEBUG_LOG, self.owned_run))
 
     def test_user_or_group_not_both(self):
         from django.db import IntegrityError, transaction
