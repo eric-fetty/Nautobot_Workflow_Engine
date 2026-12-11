@@ -22,3 +22,92 @@
 #nwe-issue-comment-form .card-header label {
   cursor: text;
 }
+
+/* ---------- Report a problem ---------- */
+.nwe-report-head {
+  margin-bottom: 1rem;
+}
+
+.nwe-report-head h1 {
+  font-size: 1.5rem;
+  margin-bottom: 0.25rem;
+}
+
+.nwe-report-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(16rem, 1fr);
+  gap: 1.25rem;
+  align-items: start;
+}
+
+@media (max-width: 991.98px) {
+  .nwe-report-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.nwe-report-card {
+  padding: 1rem 1.1rem 1.1rem;
+  background: var(--nwe-surface);
+  border: 1px solid var(--nwe-line);
+  border-radius: var(--nwe-radius-lg);
+  box-shadow: var(--nwe-shadow);
+  min-width: 0;
+}
+
+.nwe-report-card .nwe-kicker {
+  margin-bottom: 0.75rem;
+}
+
+.nwe-report-list {
+  margin: 0;
+  padding-left: 1.1rem;
+  font-size: 0.8125rem;
+}
+
+.nwe-report-list li + li {
+  margin-top: 0.4rem;
+}
+
+.nwe-report-lines {
+  margin-top: 0.75rem;
+  font-size: 0.8125rem;
+}
+
+.nwe-report-lines summary {
+  cursor: pointer;
+  width: fit-content;
+}
+
+.nwe-report-pre {
+  margin: 0.5rem 0 0;
+  padding: 0.6rem 0.75rem;
+  max-height: 20rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 0.78rem;
+  color: var(--bs-body-color);
+  background-color: var(--bs-tertiary-bg);
+}
+
+.nwe-report-foot {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.nwe-report-legend {
+  font-size: 1rem;
+  font-weight: 600;
+  margin-bottom: 0.5rem;
+}
+
+.nwe-report-kinds .form-check {
+  margin-bottom: 0.25rem;
+}
+
+/* Nautobot's stock link blue is 3.9:1 on white; this keeps links on this page at AA in both themes. */
+.nwe-report a:not(.btn) {
+  color: var(--bs-body-color);
+  text-decoration: underline;
+}

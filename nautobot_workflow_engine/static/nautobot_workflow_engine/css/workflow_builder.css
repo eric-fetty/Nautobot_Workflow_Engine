@@ -1559,6 +1559,38 @@ body.nwe-studio-body #header > .container-fluid {
     gap: 0.45rem;
 }
 
+.nwe-owners {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+}
+
+.nwe-owner-add {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    align-items: center;
+}
+
+.nwe-owner-add .nwe-owner-who {
+    flex: 1 1 100%;
+    min-width: 0;
+}
+
+.nwe-owner-add .nwe-owner-role {
+    flex: 1 1 7rem;
+    width: auto;
+    min-width: 0;
+}
+
+.nwe-owner-chip button {
+    border: 0;
+    background: transparent;
+    color: inherit;
+    padding: 0 0 0 0.25rem;
+    line-height: 1;
+}
+
 .nwe-tag-chips {
     display: flex;
     flex-wrap: wrap;

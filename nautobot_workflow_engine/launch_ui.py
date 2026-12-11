@@ -503,7 +503,10 @@ def launch_context(request, workflow, form):
     config = launch_config(request, workflow, form)
     freeze = freeze_launch_state(request, workflow)
     config["freeze"] = freeze["config"]
+    from .issues import report_url
+
     return {
+        "report_problem_url": report_url(request.user, workflow=workflow),
         "freeze_banner": freeze["banner"],
         "freeze": freeze["state"],
         "workflow": workflow,

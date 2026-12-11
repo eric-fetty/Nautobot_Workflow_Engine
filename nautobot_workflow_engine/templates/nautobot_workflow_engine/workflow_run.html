@@ -49,6 +49,11 @@
             <a href="{% url 'plugins:nautobot_workflow_engine:workflow_launch' key=object.workflow.key %}?from_run={{ object.pk }}" class="btn nwe-btn">
                 <i class="mdi mdi-repeat" aria-hidden="true"></i> Run Again
             </a>
+            {% if report_problem_url %}
+            <a href="{{ report_problem_url }}" class="btn nwe-btn" id="nwe-report-run-problem">
+                <i class="mdi mdi-flag-outline" aria-hidden="true"></i> Report a problem
+            </a>
+            {% endif %}
             {% if object.status == "scheduled" or object.status == "pending_approval" %}
                 {% if can_cancel_run %}
                 <form method="post" action="{% url 'plugins:nautobot_workflow_engine:workflow_run_cancel' pk=object.pk %}" class="d-inline">

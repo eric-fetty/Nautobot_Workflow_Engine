@@ -33,9 +33,12 @@ from .run_retention import (
 )
 from .servicenow import normalize_change_ticket
 from .settings_helpers import (
+    AUTO_REPORT_STATUS_CHOICES,
     DEFAULTS,
     FILE_OVERRIDE_HELP,
+    MAX_ISSUE_HOLD_DAYS,
     MAX_ISSUE_LOG_EXCERPT_LINES,
+    MAX_ISSUE_REPORTS_PER_HOUR,
     SETTING_GROUPS,
     SETTING_KEYS,
     SETTING_META,
@@ -1285,9 +1288,16 @@ class WorkflowEngineSettingsForm(BootstrapMixin, forms.Form):
         required=False, choices=TERMINAL_STATUS_CHOICES, widget=StaticSelect2Multiple()
     )
     run_retention_keep_latest = forms.IntegerField(min_value=0, max_value=MAX_KEEP_LATEST)
+    retention_keep_open_issue_runs = forms.BooleanField(required=False)
+    retention_open_issue_hold_days = forms.IntegerField(min_value=0, max_value=MAX_ISSUE_HOLD_DAYS)
     issues_enabled = forms.BooleanField(required=False)
     issues_allow_feature_requests = forms.BooleanField(required=False)
     issues_log_excerpt_lines = forms.IntegerField(min_value=0, max_value=MAX_ISSUE_LOG_EXCERPT_LINES)
+    issues_user_reports_per_hour = forms.IntegerField(min_value=0, max_value=MAX_ISSUE_REPORTS_PER_HOUR)
+    issues_auto_report_enabled = forms.BooleanField(required=False)
+    issues_auto_report_statuses = forms.MultipleChoiceField(
+        required=False, choices=AUTO_REPORT_STATUS_CHOICES, widget=StaticSelect2Multiple()
+    )
 
     def __init__(self, *args, **kwargs):
         """Fill labels and choices from the settings, and lock what nautobot_config.py sets."""
@@ -1324,6 +1334,13 @@ class WorkflowEngineSettingsForm(BootstrapMixin, forms.Form):
         values["debug_log_visible_to_all"] = bool(values["debug_log_visible_to_all"])
         values["issues_enabled"] = bool(values["issues_enabled"])
         values["issues_allow_feature_requests"] = bool(values["issues_allow_feature_requests"])
+        values["issues_auto_report_enabled"] = bool(values["issues_auto_report_enabled"])
+        values["retention_keep_open_issue_runs"] = bool(values["retention_keep_open_issue_runs"])
+        values["issues_auto_report_statuses"] = [
+            value
+            for value, _label in AUTO_REPORT_STATUS_CHOICES
+            if value in (values["issues_auto_report_statuses"] or [])
+        ]
         values["run_retention_statuses"] = list(normalize_statuses(values["run_retention_statuses"]))
         values["show_add_new_item"] = _canonical_object_types(values["show_add_new_item"])
         values["run_history_object_types"] = normalize_object_type_labels(values["run_history_object_types"])
@@ -1395,6 +1412,11 @@ class WorkflowEngineSettingsForm(BootstrapMixin, forms.Form):
     def clean_run_history_object_types(self):
         """Deduplicated, lower-case ``app_label.model`` values."""
         return normalize_object_type_labels(self.cleaned_data.get("run_history_object_types"))
+
+    def clean_issues_auto_report_statuses(self):
+        """Only failed and partial, in a fixed order."""
+        chosen = set(self.cleaned_data.get("issues_auto_report_statuses") or [])
+        return [value for value, _label in AUTO_REPORT_STATUS_CHOICES if value in chosen]
 
     def clean_run_retention_statuses(self):
         """Only finished statuses, in a fixed order. Running, pending and scheduled runs can't be listed."""

@@ -58,6 +58,7 @@ from .freezes import (
     starting_soon_for,
     window_at,
 )
+from .issues import report_url
 from .launch_ui import launch_context, option_meta, related_for_meta
 from .models import GIT_STATUS_CHOICES, Workflow, WorkflowHelper, WorkflowInput, WorkflowRevision, WorkflowRun
 from .run_inputs import run_input_rows
@@ -1304,6 +1305,7 @@ class WorkflowRunDetailView(ObjectView):
         context["can_cancel_run"] = can_cancel(request.user, instance)
         context["input_rows"] = run_input_rows(instance, request.user)
         context["steps_panel"] = run_step_panel(instance)
+        context["report_problem_url"] = report_url(request.user, run=instance)
         context.update(_run_log_context(request.user, instance))
         context["status_badge"] = STATUS_BADGE_MAP.get(
             instance.status,
@@ -2038,6 +2040,23 @@ def _repository_for_payload(payload, definition, user=None):
     return repository, []
 
 
+def _owner_config(user, workflow):
+    """Owners of the open workflow, who can be picked, and where to save them (saved straight away)."""
+    from .owners import owner_choices, owner_rows
+
+    if workflow is None:
+        return {"owners": [], "owner_choices": [], "owners_url": ""}
+    can_change = Workflow.objects.restrict(user, "change").filter(pk=workflow.pk).exists() and user.has_perm(
+        "nautobot_workflow_engine.change_workflow"
+    )
+    return {
+        "owners": owner_rows(workflow),
+        "owner_choices": owner_choices() if can_change else [],
+        "owners_url": reverse("plugins-api:nautobot_workflow_engine-api:workflow-owners", kwargs={"key": workflow.key}),
+        "owners_can_change": can_change,
+    }
+
+
 def _tag_choices(user):
     """Nautobot tags this user can see that are allowed on workflows. Tags stay in the database, not the YAML."""
     from nautobot.extras.models import Tag
@@ -2196,6 +2215,7 @@ def _builder_config(request, payload, workflow=None, is_edit=False):
         "yaml_apply_url": reverse("plugins-api:nautobot_workflow_engine-api:builder-yaml-apply"),
         "tag_choices": _tag_choices(user),
         **_tag_urls(user),
+        **_owner_config(user, workflow),
         "csrf_token": get_token(request),
         "create_api_url": reverse("plugins-api:nautobot_workflow_engine-api:workflow-list"),
         "draft_url": (
