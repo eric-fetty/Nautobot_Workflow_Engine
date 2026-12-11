@@ -17,3 +17,8 @@
 .nwe-issue-log {
   max-height: 36rem;
 }
+
+/* The comment box and the Activity card are separate cards, so the form reads as something to fill in. */
+#nwe-issue-comment-form .card-header label {
+  cursor: text;
+}

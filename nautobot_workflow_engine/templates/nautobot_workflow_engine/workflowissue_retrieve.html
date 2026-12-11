@@ -17,6 +17,15 @@
             <span aria-hidden="true" class="mdi mdi-code-json me-1"></span>Copy as JSON
         </button>
     </div>
+    {% if issue_can_assign_to_me %}
+    <form method="post" action="{% url 'plugins:nautobot_workflow_engine:workflowissue_assign_to_me' pk=object.pk %}" class="d-inline">
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+        <button type="submit" class="btn btn-secondary" title="Make yourself the assignee of {{ object.reference }}">
+            <span aria-hidden="true" class="mdi mdi-account-arrow-left-outline me-1"></span>Assign to me
+        </button>
+    </form>
+    {% endif %}
 {% endblock extra_buttons %}
 
 {% block content_left_page %}
@@ -77,7 +86,7 @@
         <strong>Log excerpt</strong>
         {% if issue_excerpt.shown %}
             <span class="text-body-secondary small ms-2">{{ issue_excerpt.source }}, lines {{ issue_excerpt.first_line }}–{{ issue_excerpt.last_line }}{% if issue_excerpt.truncated %}, last lines only{% endif %}</span>
-            {% if issue_run %}<a class="ms-auto small" href="{{ issue_run.get_absolute_url }}#run-debug-log">Full log</a>{% endif %}
+            {% if issue_run %}<a class="ms-auto small" href="{{ issue_run.get_absolute_url }}#run-debug-log" title="Open the run's Debug Log, unfolded">Full log</a>{% endif %}
         {% endif %}
     </div>
     {% if issue_excerpt.shown %}
@@ -87,33 +96,41 @@
     {% endif %}
 </div>
 <div class="card mb-3" id="nwe-issue-timeline">
-    <div class="card-header"><strong>Timeline</strong></div>
+    <div class="card-header">
+        <h2 class="h6 mb-0 d-inline"><strong>Activity</strong></h2>
+        <span class="text-body-secondary small ms-2">Status changes, assignments and comments, oldest first</span>
+    </div>
     {% if issue_comments %}
-    <ul class="list-group list-group-flush">
+    <ul class="list-group list-group-flush" aria-label="Activity, oldest first">
         {% for comment in issue_comments %}
         <li class="list-group-item" data-comment-kind="{{ comment.kind }}">
             <div class="small text-body-secondary">
                 {% if comment.author %}<strong class="text-body">{{ comment.author }}</strong>{% else %}<strong class="text-body">System</strong>{% endif %}
                 {% if comment.agent_name %}<span class="badge nwe-badge-neutral ms-1" title="Posted by an AI agent">Agent: {{ comment.agent_name }}</span>{% endif %}
-                {% if comment.kind == "status_change" %}changed the issue{% elif comment.kind == "system" %}noted{% else %}commented{% endif %}
-                · {{ comment.created|date:"Y-m-d H:i" }}
+                {% if comment.kind == "status_change" %}updated the issue{% elif comment.kind == "system" %}noted{% else %}commented{% endif %}
+                · <time datetime="{{ comment.created|date:'c' }}">{{ comment.created|date:"Y-m-d H:i" }}</time>
             </div>
             <div class="nwe-issue-text mt-1">{{ comment.body }}</div>
         </li>
         {% endfor %}
     </ul>
     {% else %}
-    <div class="card-body text-body-secondary">No comments yet.</div>
-    {% endif %}
-    {% if issue_can_comment %}
-    <div class="card-body border-top">
-        <form method="post" action="{% url 'plugins:nautobot_workflow_engine:workflowissue_comment' pk=object.pk %}">
-            {% csrf_token %}
-            <label for="id_body" class="visually-hidden">Comment</label>
-            {{ issue_comment_form.body }}
-            <button type="submit" class="btn btn-secondary btn-sm mt-2"><span aria-hidden="true" class="mdi mdi-comment-plus-outline me-1"></span>Comment</button>
-        </form>
+    <div class="card-body text-body-secondary" id="nwe-issue-activity-empty">
+        <span aria-hidden="true" class="mdi mdi-timeline-clock-outline me-1"></span>No activity yet. Status changes, assignments and comments will show up here.
     </div>
     {% endif %}
 </div>
+{% if issue_can_comment %}
+<div class="card mb-3" id="nwe-issue-comment-form">
+    <div class="card-header"><h2 class="h6 mb-0"><label for="id_body" class="mb-0"><strong>Add a comment</strong></label></h2></div>
+    <div class="card-body">
+        <form method="post" action="{% url 'plugins:nautobot_workflow_engine:workflowissue_comment' pk=object.pk %}">
+            {% csrf_token %}
+            {{ issue_comment_form.body }}
+            <div id="nwe-issue-comment-help" class="form-text">{{ issue_comment_form.body.help_text }}</div>
+            <button type="submit" class="btn btn-secondary btn-sm mt-2"><span aria-hidden="true" class="mdi mdi-comment-plus-outline me-1"></span>Post comment</button>
+        </form>
+    </div>
+</div>
+{% endif %}
 {% endblock content_right_page %}

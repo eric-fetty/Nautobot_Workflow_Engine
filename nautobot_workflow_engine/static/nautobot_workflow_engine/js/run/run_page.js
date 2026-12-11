@@ -153,6 +153,17 @@ if (root) {
     // The debug log is folded away until someone opens it. Open at the bottom, where the latest lines are.
     const debugPanel = byId("run-debug-collapse");
     if (debugPanel) {
+        // Links such as "Full log" on an issue page point here with #run-debug-log: unfold the Debug Log.
+        const openFromHash = () => {
+            if (!["#run-debug-log", "#run-debug-collapse"].includes(window.location.hash)) return;
+            const Collapse = window.bootstrap && window.bootstrap.Collapse;
+            if (Collapse) Collapse.getOrCreateInstance(debugPanel, { toggle: false }).show();
+            else debugPanel.classList.add("show");
+            const section = debugPanel.closest("section") || debugPanel;
+            section.scrollIntoView({ block: "start" });
+        };
+        openFromHash();
+        window.addEventListener("hashchange", openFromHash);
         debugPanel.addEventListener("shown.bs.collapse", () => {
             const pre = byId("run-debug-log");
             if (pre) pre.scrollTop = pre.scrollHeight;

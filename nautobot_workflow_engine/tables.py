@@ -217,6 +217,11 @@ class WorkflowIssueTable(BaseTable):
     assignee = tables.Column(accessor="assignee__username", verbose_name="Assignee")
     last_updated = tables.DateTimeColumn(verbose_name="Updated", format="M d, Y H:i")
     created = tables.DateTimeColumn(verbose_name="Reported", format="M d, Y H:i")
+    assign = tables.TemplateColumn(
+        template_name="nautobot_workflow_engine/inc/issue_assign_to_me_cell.html",
+        verbose_name="Assign",
+        orderable=False,
+    )
 
     class Meta(BaseTable.Meta):
         """Meta class for WorkflowIssueTable."""
@@ -246,6 +251,7 @@ class WorkflowIssueTable(BaseTable):
             "workflow_name",
             "assignee",
             "last_updated",
+            "assign",
         )
 
     def render_number(self, record):

@@ -9,8 +9,9 @@ import json
 from django import forms
 from django.contrib import messages
 from django.contrib.auth import get_user_model
-from django.http import Http404
+from django.http import Http404, HttpResponseNotAllowed
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils.http import url_has_allowed_host_and_scheme
 from nautobot.apps.forms import BootstrapMixin, StaticSelect2, StaticSelect2Multiple
 from nautobot.apps.views import (
     ObjectBulkDestroyViewMixin,
@@ -94,7 +95,14 @@ class IssueCommentForm(BootstrapMixin, forms.Form):
     body = forms.CharField(
         label="Comment",
         max_length=issue_rules.MAX_FREE_TEXT,
-        widget=forms.Textarea(attrs={"rows": 3, "placeholder": "Add a comment"}),
+        widget=forms.Textarea(
+            attrs={
+                "rows": 4,
+                "placeholder": "Add details, steps to reproduce, or what you tried.",
+                "aria-describedby": "nwe-issue-comment-help",
+            }
+        ),
+        help_text="Add details, steps to reproduce, or what you tried. Anyone who can see this issue can read it.",
     )
 
 
@@ -161,10 +169,11 @@ class WorkflowIssueUIViewSet(  # pylint: disable=abstract-method
                 else "",
                 "issue_bundle_md": issue_rules.bundle_markdown(bundle),
                 "issue_bundle_json": json.dumps(bundle, indent=2, default=str),
-                "issue_comments": instance.comments.select_related("author"),
+                "issue_comments": instance.comments.select_related("author").order_by("created", "pk"),
                 "issue_comment_form": IssueCommentForm(),
                 "issue_can_comment": issue_rules.can_comment(request.user, instance),
                 "issue_can_triage": issue_rules.can_triage(request.user, instance),
+                "issue_can_assign_to_me": issue_rules.can_assign_to_me(request.user, instance),
             }
         )
         return context
@@ -183,3 +192,33 @@ class WorkflowIssueUIViewSet(  # pylint: disable=abstract-method
         else:
             messages.error(request, "Write a comment first.")
         return redirect(f"{issue.get_absolute_url()}#nwe-issue-timeline")
+
+    @action(
+        detail=True,
+        # GET is listed so a GET reaches this action and gets a 405; with POST only, the viewset
+        # finds no action for GET and falls through to its form view, which fails with a 500.
+        methods=["get", "post"],
+        url_path="assign-to-me",
+        url_name="assign_to_me",
+        custom_view_base_action="view",
+    )
+    def assign_to_me(self, request, pk=None):
+        """Assign the issue to the person who clicked "Assign to me", then go back to the page they were on."""
+        issue = get_object_or_404(WorkflowIssue.objects.restrict(request.user, "view"), pk=pk)
+        if request.method != "POST":
+            # The viewset router also maps GET to detail actions; assigning only happens on POST.
+            return HttpResponseNotAllowed(["POST"])
+        back = request.POST.get("next", "")
+        if not back or not url_has_allowed_host_and_scheme(
+            back, allowed_hosts={request.get_host()}, require_https=request.is_secure()
+        ):
+            back = issue.get_absolute_url()
+        if not issue_rules.can_triage(request.user, issue):
+            messages.error(request, "You need Triage issues to assign an issue.")
+            return redirect(back)
+        if issue.assignee_id == request.user.pk:
+            messages.info(request, f"{issue.reference} is already assigned to you.")
+            return redirect(back)
+        issue_rules.assign_to_me(issue, request.user)
+        messages.success(request, f"{issue.reference} is now assigned to you.")
+        return redirect(back)

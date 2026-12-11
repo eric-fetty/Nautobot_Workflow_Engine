@@ -127,6 +127,16 @@ def apply_triage(issue, changes, user, *, agent_name=""):
     return lines
 
 
+def can_assign_to_me(user, issue):
+    """True when ``user`` may take the issue: they can change it and aren't already its assignee."""
+    return can_triage(user, issue) and issue.assignee_id != user.pk
+
+
+def assign_to_me(issue, user):
+    """Make ``user`` the assignee, recorded on the timeline like any other triage change."""
+    return apply_triage(issue, {"assignee": user}, user)
+
+
 def _run_log_text(run, source):
     if run is None:
         return None

@@ -54,8 +54,14 @@ title, description, step and error type.
 
 The issue page shows the summary on the left (status, severity, workflow, run, failing step,
 reporter, assignee) and the report text, and the run's inputs with secrets removed. On the right
-is the log excerpt, with a **Full log** link to the run page, and the timeline: comments and
-every status, severity, assignee and duplicate change, with who made it and when.
+is the log excerpt, with a **Full log** link that opens the run page with its Debug Log unfolded
+(shown only to people who may see the log lines), then **Activity**: comments and every status,
+severity, assignee and duplicate change, with who made it and when, oldest first. Below it,
+**Add a comment** posts a comment.
+
+**Assign to me** on the issue page, and in the **Assign** column of the issue list, makes you the
+assignee in one click. It shows only to people who can triage the issue and aren't already its
+assignee, and the assignment is recorded in Activity.
 
 **Edit** changes status, severity, assignee and duplicate. Only a person resolves an issue:
 nothing in the engine marks one resolved.

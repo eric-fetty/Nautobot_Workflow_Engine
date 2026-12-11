@@ -4,7 +4,7 @@ from constance import config as constance_config
 from django.apps import apps as django_apps
 from django.contrib.auth import get_user_model
 from django.contrib.contenttypes.models import ContentType
-from django.test import SimpleTestCase, TestCase, override_settings
+from django.test import Client, SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 from nautobot.users.models import ObjectPermission
 from rest_framework.test import APIClient
@@ -540,3 +540,117 @@ class IssuePagesTestCase(_IssuesOn, TestCase):
         self.assertContains(response, "Issues &amp; Feedback")
         self.assertContains(response, 'id="nwe-settings-issues"')
         self.assertContains(response, "settings/issues.js")
+
+
+class IssueAssignToMeTestCase(_IssuesOn, TestCase):
+    """ "Assign to me" on the issue page and in the issue list."""
+
+    def setUp(self):
+        super().setUp()
+        self.wf = workflow("assign-wf")
+        self.admin = User.objects.create_user(username="assign-admin", is_superuser=True, is_staff=True)
+        self.triager = User.objects.create_user(username="assign-triager")
+        grant(self.triager, ["view", "change"], [WorkflowIssue])
+        self.reporter = User.objects.create_user(username="assign-reporter")
+        grant(self.reporter, ["view", "add"], [WorkflowIssue], constraints={"reporter": "$user"})
+        self.issue = failed_issue(self.wf, self.admin, reporter=self.reporter)
+        self.url = reverse("plugins:nautobot_workflow_engine:workflowissue_assign_to_me", kwargs={"pk": self.issue.pk})
+        self.list_url = reverse("plugins:nautobot_workflow_engine:workflowissue_list")
+
+    def test_button_shows_only_for_people_who_can_change_the_issue(self):
+        self.client.force_login(self.triager)
+        self.assertContains(self.client.get(self.issue.get_absolute_url()), "Assign to me")
+        self.assertContains(self.client.get(self.list_url, HTTP_HX_REQUEST="true"), "Assign to me")
+        self.client.force_login(self.reporter)
+        self.assertNotContains(self.client.get(self.issue.get_absolute_url()), "Assign to me")
+        self.assertNotContains(self.client.get(self.list_url, HTTP_HX_REQUEST="true"), "Assign to me")
+
+    def test_button_is_hidden_once_assigned_to_you(self):
+        self.issue.assignee = self.triager
+        self.issue.save()
+        self.client.force_login(self.triager)
+        self.assertNotContains(self.client.get(self.issue.get_absolute_url()), "Assign to me")
+        self.assertNotContains(self.client.get(self.list_url, HTTP_HX_REQUEST="true"), "Assign to me")
+        # Someone else holding it still gets the button.
+        self.client.force_login(self.admin)
+        self.assertContains(self.client.get(self.issue.get_absolute_url()), "Assign to me")
+
+    def test_assigns_records_it_and_goes_back_to_the_list(self):
+        self.client.force_login(self.triager)
+        back = self.list_url + "?is_open=true"
+        response = self.client.post(self.url, {"next": back})
+        self.assertRedirects(response, back, fetch_redirect_response=False)
+        self.issue.refresh_from_db()
+        self.assertEqual(self.issue.assignee, self.triager)
+        entry = self.issue.comments.get(kind="status_change")
+        self.assertEqual(entry.author, self.triager)
+        self.assertIn("Assignee: nobody", entry.body)
+        self.assertIn("assign-triager", entry.body)
+
+    def test_without_change_permission_it_is_refused(self):
+        self.client.force_login(self.reporter)
+        response = self.client.post(self.url, {"next": self.issue.get_absolute_url()})
+        self.assertEqual(response.status_code, 302)
+        self.issue.refresh_from_db()
+        self.assertIsNone(self.issue.assignee)
+        self.assertFalse(self.issue.comments.exists())
+
+    def test_get_is_not_allowed_and_post_needs_csrf(self):
+        self.client.force_login(self.triager)
+        self.assertEqual(self.client.get(self.url).status_code, 405)
+        strict = Client(enforce_csrf_checks=True)
+        strict.force_login(self.triager)
+        # Nautobot answers a failed CSRF check on its pages with 404, not 403; either way nothing changes.
+        self.assertIn(strict.post(self.url, {}).status_code, (403, 404))
+        self.issue.refresh_from_db()
+        self.assertIsNone(self.issue.assignee)
+
+    def test_an_outside_next_is_ignored(self):
+        self.client.force_login(self.triager)
+        response = self.client.post(self.url, {"next": "https://evil.example/phish"})
+        self.assertRedirects(response, self.issue.get_absolute_url(), fetch_redirect_response=False)
+
+
+class IssuePageClarityTestCase(_IssuesOn, TestCase):
+    """The comment form, the Activity card and the Full log link."""
+
+    def setUp(self):
+        super().setUp()
+        self.wf = workflow("clarity-wf")
+        self.admin = User.objects.create_user(username="clarity-admin", is_superuser=True, is_staff=True)
+        self.reporter = User.objects.create_user(username="clarity-reporter")
+        grant(self.reporter, ["view", "add"], [WorkflowIssue], constraints={"reporter": "$user"})
+        self.issue = failed_issue(self.wf, self.admin, reporter=self.reporter)
+
+    def test_comment_form_and_activity_are_labelled(self):
+        self.client.force_login(self.admin)
+        response = self.client.get(self.issue.get_absolute_url())
+        for text in (
+            "Add a comment",
+            "steps to reproduce",
+            "Post comment",
+            "Activity",
+            "Status changes, assignments and comments, oldest first",
+            "No activity yet.",
+        ):
+            self.assertContains(response, text)
+        self.assertContains(response, 'for="id_body"')
+
+    def test_activity_lists_oldest_first(self):
+        IssueComment.objects.create(issue=self.issue, author=self.reporter, body="first entry")
+        IssueComment.objects.create(issue=self.issue, author=self.admin, body="second entry")
+        self.client.force_login(self.admin)
+        html = self.client.get(self.issue.get_absolute_url()).content.decode()
+        self.assertLess(html.index("first entry"), html.index("second entry"))
+        self.assertNotIn("No activity yet.", html)
+
+    def test_full_log_opens_the_debug_log_only_with_permission(self):
+        run = self.issue.last_run
+        self.client.force_login(self.admin)
+        response = self.client.get(self.issue.get_absolute_url())
+        self.assertContains(response, f'href="{run.get_absolute_url()}#run-debug-log"')
+        run_page = self.client.get(run.get_absolute_url())
+        self.assertContains(run_page, 'id="run-debug-collapse"')
+        self.assertContains(run_page, "run_page.js")
+        self.client.force_login(self.reporter)
+        self.assertNotContains(self.client.get(self.issue.get_absolute_url()), "Full log")
