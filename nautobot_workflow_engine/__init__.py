@@ -50,6 +50,7 @@ _CONSTANCE_FIELD_TYPES = {
     "issues_enabled": bool,
     "issues_allow_feature_requests": bool,
     "issues_log_excerpt_lines": int,
+    "issues_user_reports_per_hour": int,
 }
 
 

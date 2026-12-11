@@ -36,6 +36,7 @@ from .settings_helpers import (
     DEFAULTS,
     FILE_OVERRIDE_HELP,
     MAX_ISSUE_LOG_EXCERPT_LINES,
+    MAX_ISSUE_REPORTS_PER_HOUR,
     SETTING_GROUPS,
     SETTING_KEYS,
     SETTING_META,
@@ -1288,6 +1289,7 @@ class WorkflowEngineSettingsForm(BootstrapMixin, forms.Form):
     issues_enabled = forms.BooleanField(required=False)
     issues_allow_feature_requests = forms.BooleanField(required=False)
     issues_log_excerpt_lines = forms.IntegerField(min_value=0, max_value=MAX_ISSUE_LOG_EXCERPT_LINES)
+    issues_user_reports_per_hour = forms.IntegerField(min_value=0, max_value=MAX_ISSUE_REPORTS_PER_HOUR)
 
     def __init__(self, *args, **kwargs):
         """Fill labels and choices from the settings, and lock what nautobot_config.py sets."""

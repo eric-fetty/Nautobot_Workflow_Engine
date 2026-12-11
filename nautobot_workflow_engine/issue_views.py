@@ -9,9 +9,12 @@ import json
 from django import forms
 from django.contrib import messages
 from django.contrib.auth import get_user_model
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.http import Http404, HttpResponseNotAllowed
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
+from django.views import View
 from nautobot.apps.forms import BootstrapMixin, StaticSelect2, StaticSelect2Multiple
 from nautobot.apps.views import (
     ObjectBulkDestroyViewMixin,
@@ -23,16 +26,22 @@ from nautobot.apps.views import (
 )
 from rest_framework.decorators import action
 
+from . import issue_evidence, redaction
 from . import issues as issue_rules
 from .filters import WorkflowIssueFilterSet
 from .models import (
     ISSUE_KIND_CHOICES,
+    ISSUE_KIND_FEATURE_REQUEST,
+    ISSUE_KIND_PROBLEM,
+    ISSUE_KIND_QUESTION,
     ISSUE_SEVERITY_CHOICES,
     ISSUE_STATUS_CHOICES,
     ISSUE_STATUS_DUPLICATE,
+    Workflow,
     WorkflowIssue,
+    WorkflowRun,
 )
-from .settings_helpers import issues_enabled
+from .settings_helpers import issue_reports_per_hour, issues_enabled
 from .tables import WorkflowIssueTable, issue_severity_badge, issue_status_badge
 
 User = get_user_model()
@@ -104,6 +113,185 @@ class IssueCommentForm(BootstrapMixin, forms.Form):
         ),
         help_text="Add details, steps to reproduce, or what you tried. Anyone who can see this issue can read it.",
     )
+
+
+REPORT_KIND_LABELS = {
+    ISSUE_KIND_PROBLEM: "Problem: something isn't working",
+    ISSUE_KIND_QUESTION: "Question: I'm not sure how this works",
+    ISSUE_KIND_FEATURE_REQUEST: "Feature request: I'd like a change",
+}
+
+
+class ReportProblemForm(BootstrapMixin, forms.Form):
+    """The Report a problem form. Evidence is never on it: the server takes that from the run."""
+
+    kind = forms.ChoiceField(label="What kind of report is this?", widget=forms.RadioSelect, initial=ISSUE_KIND_PROBLEM)
+    workflow = forms.ModelChoiceField(
+        queryset=Workflow.objects.none(),
+        required=False,
+        label="Workflow",
+        widget=StaticSelect2(),
+        help_text="Leave empty if this isn't about one workflow.",
+    )
+    title = forms.CharField(
+        label="Summary",
+        max_length=200,
+        help_text="One short line, for example “VLAN step fails for site DAL1”.",
+    )
+    actual = forms.CharField(
+        label="What happened?",
+        required=False,
+        max_length=issue_rules.MAX_FREE_TEXT,
+        widget=forms.Textarea(attrs={"rows": 4}),
+    )
+    expected = forms.CharField(
+        label="What did you expect to happen?",
+        required=False,
+        max_length=issue_rules.MAX_FREE_TEXT,
+        widget=forms.Textarea(attrs={"rows": 3}),
+    )
+    description = forms.CharField(
+        label="Anything else we should know?",
+        required=False,
+        max_length=issue_rules.MAX_FREE_TEXT,
+        widget=forms.Textarea(attrs={"rows": 4}),
+        help_text="For a feature request, say here what you would like. Please don't paste passwords or tokens.",
+    )
+    run = forms.UUIDField(required=False, widget=forms.HiddenInput)
+
+    def __init__(self, *args, user=None, **kwargs):
+        """Offer only the kinds and workflows this person may use."""
+        super().__init__(*args, **kwargs)
+        self.user = user
+        self.fields["kind"].widget.attrs["class"] = "form-check-input"
+        self.fields["kind"].choices = [
+            (kind, REPORT_KIND_LABELS.get(kind, kind)) for kind in issue_rules.reportable_kinds()
+        ]
+        self.fields["workflow"].queryset = Workflow.objects.restrict(user, "view").order_by("name")
+
+    def clean(self):
+        """A report about a run belongs to that run's workflow; the run must be one the person can view."""
+        cleaned = super().clean()
+        run_id = cleaned.get("run")
+        self.run = None
+        if run_id:
+            self.run = (
+                WorkflowRun.objects.restrict(self.user, "view").select_related("workflow").filter(pk=run_id).first()
+            )
+            if self.run is None:
+                raise forms.ValidationError("That run isn't available to you, so it can't be attached to a report.")
+            cleaned["workflow"] = self.run.workflow
+        return cleaned
+
+
+class ReportProblemView(View):
+    """Workflows → Report a problem. Opened from a workflow's launch page or a run page."""
+
+    template_name = "nautobot_workflow_engine/workflowissue_report.html"
+
+    def _gate(self, request):
+        if not issues_enabled():
+            raise Http404("Issues & Feedback is turned off.")
+        if not issue_rules.can_report(request.user):
+            raise PermissionDenied("You need the “Report issues” permission to report a problem.")
+
+    def _context(self, request, form, run):
+        return {
+            "form": form,
+            "run": run,
+            "limit": issue_reports_per_hour(),
+            "can_see_log": bool(run is not None and issue_rules.can_view_debug_log(request.user, run)),
+            "preview": self._preview(request, run),
+        }
+
+    @staticmethod
+    def _preview(request, run):
+        """What will be attached to a report about ``run``, for people who may see the Debug Log."""
+        if run is None:
+            return None
+        fields = issue_evidence.capture(run, request.user)
+        preview = {
+            "step": fields.get("step_name", ""),
+            "has_log": bool(fields.get("log_first_line")),
+            "lines": None,
+            "count": 0,
+            "text": "",
+        }
+        if fields.get("log_first_line") and issue_rules.can_view_debug_log(request.user, run):
+            first, last = fields["log_first_line"], fields["log_last_line"]
+            lines = (run.log or "").splitlines()[first - 1 : last]
+            preview.update(
+                {"lines": f"{first}-{last}", "count": len(lines), "text": redaction.redact_text("\n".join(lines))}
+            )
+        return preview
+
+    def get(self, request):
+        """Show the form, prefilled from ?run= or ?workflow=."""
+        self._gate(request)
+        run = self._run_from_query(request)
+        initial = {}
+        if run is not None:
+            initial.update(run=run.pk, workflow=run.workflow)
+        elif request.GET.get("workflow"):
+            workflow = Workflow.objects.restrict(request.user, "view").filter(key=request.GET["workflow"]).first()
+            if workflow is None:
+                raise Http404("No such workflow, or you can't see it.")
+            initial["workflow"] = workflow
+        form = ReportProblemForm(initial=initial, user=request.user)
+        return render(request, self.template_name, self._context(request, form, run))
+
+    def post(self, request):
+        """Create the report. The log pointer, inputs and failing step come from the run, not from this form."""
+        self._gate(request)
+        form = ReportProblemForm(request.POST, user=request.user)
+        if form.is_valid():
+            data = form.cleaned_data
+            if data["kind"] not in issue_rules.reportable_kinds():
+                form.add_error("kind", "Pick one of the kinds offered.")
+            else:
+                try:
+                    issue = issue_rules.create_report(
+                        request.user,
+                        kind=data["kind"],
+                        title=data["title"],
+                        description=data["description"],
+                        expected=data["expected"],
+                        actual=data["actual"],
+                        workflow=data.get("workflow"),
+                        run=form.run,
+                    )
+                except issue_evidence.ReportLimitReached as exc:
+                    form.add_error(None, str(exc))
+                else:
+                    messages.success(request, f"Thank you. Your report is {issue.reference}.")
+                    if request.user.has_perm(issue_rules.VIEW_ISSUE, issue):
+                        return redirect(issue.get_absolute_url())
+                    return redirect(self._back(request, form.run, issue))
+        run = getattr(form, "run", None)
+        return render(
+            request, self.template_name, self._context(request, form, run), status=400 if form.errors else 200
+        )
+
+    @staticmethod
+    def _back(request, run, issue):  # pylint: disable=unused-argument
+        """Where someone who can't open issues goes after reporting: back to the run, or the workflow list."""
+        if run is not None:
+            return reverse("plugins:nautobot_workflow_engine:workflow_run", kwargs={"pk": run.pk})
+        return reverse("plugins:nautobot_workflow_engine:workflows_list")
+
+    @staticmethod
+    def _run_from_query(request):
+        """The run named in the query string, if this person may view it; 404 otherwise."""
+        value = request.GET.get("run")
+        if not value:
+            return None
+        try:
+            run = WorkflowRun.objects.restrict(request.user, "view").select_related("workflow").filter(pk=value).first()
+        except (ValueError, ValidationError):
+            run = None
+        if run is None:
+            raise Http404("No such run, or you can't see it.")
+        return run
 
 
 class WorkflowIssueUIViewSet(  # pylint: disable=abstract-method

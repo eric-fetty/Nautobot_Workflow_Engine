@@ -189,6 +189,9 @@
 }
 
 .nwe-side-card .nwe-link {
+    /* The accent orange is 3.1:1 on white; body text colour with an underline passes AA in both themes. */
+    color: var(--bs-body-color);
+    text-decoration: underline;
     display: inline-flex;
     align-items: center;
     gap: 0.3rem;
