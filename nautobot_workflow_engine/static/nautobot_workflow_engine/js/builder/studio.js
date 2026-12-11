@@ -868,7 +868,7 @@ function ownerPicker() {
             ]);
             const role = h("select", { class: "form-select form-select-sm nwe-owner-role", "aria-label": "Role" },
                 OWNER_ROLES.map(([value, label]) => h("option", { value, text: label })));
-            const add = on(h("button", { type: "button", class: "btn btn-sm btn-outline-primary", text: "Add owner" }), () => {
+            const add = on(h("button", { type: "button", class: "btn btn-sm btn-outline-secondary", text: "Add owner" }), () => {
                 const picked = (config.owner_choices || []).find((item) => `${item.type}:${item.id}` === who.value);
                 if (!picked) {
                     status.textContent = "Pick a person or group first.";

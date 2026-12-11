@@ -1573,13 +1573,14 @@ body.nwe-studio-body #header > .container-fluid {
 }
 
 .nwe-owner-add .nwe-owner-who {
-    flex: 1 1 12rem;
-    width: auto;
+    flex: 1 1 100%;
+    min-width: 0;
 }
 
 .nwe-owner-add .nwe-owner-role {
-    flex: 0 0 8.5rem;
+    flex: 1 1 7rem;
     width: auto;
+    min-width: 0;
 }
 
 .nwe-owner-chip button {
