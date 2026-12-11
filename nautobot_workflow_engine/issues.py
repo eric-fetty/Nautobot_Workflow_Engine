@@ -203,6 +203,9 @@ def log_excerpt(issue, user):
         "from_snapshot": False,
     }
     run = issue.last_run or issue.first_run
+    if issue.log_excerpt_snapshot and issue.last_run_id is None:
+        # The run the lines came from was deleted; another surviving run would have different lines.
+        run = None
     if not issue.log_source or (issue.log_first_line is None and not issue.log_excerpt_snapshot):
         result["reason"] = "This issue has no log lines."
         return result

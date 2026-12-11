@@ -10,9 +10,9 @@ Nautobot: there is no telemetry, no phone-home and no outbound connection.
 
 !!! note "What is in this release"
     The issue records, the Issues list and issue page, triage, comments, the permissions, the
-    REST API, the agent bundle and its schema, and the **Report a problem** form on the launch
-    and run pages. Automatic issues for failed runs, workflow owners and email notifications
-    follow in the next changes of the same release.
+    REST API, the agent bundle and its schema, the **Report a problem** form on the launch
+    and run pages, automatic issues for failed runs, and workflow owners. Email notifications
+    follow in the next change of the same release.
 
 ## Turning it on
 
@@ -25,6 +25,8 @@ you tick it.
 | Turn on Issues & Feedback | `issues_enabled` | Off | Shows **Workflows → Issues** to people with the Issues permissions and turns on the REST endpoints. While it is off the pages and endpoints answer 404. |
 | Accept feature requests | `issues_allow_feature_requests` | On | Offers **Feature request** alongside **Problem** and **Question**. |
 | Log lines shown on an issue | `issues_log_excerpt_lines` | 200 | How many lines of the run's log an issue shows, to people allowed to see it. The last lines are kept, since the failure and traceback are at the end. 0 shows none; at most 2000. |
+| Report failed runs automatically | `issues_auto_report_enabled` | Off | Opens an issue when a run fails, or adds the run to the open issue for the same failure. Has its own switch so you can use the form without automatic issues. See [Automatic issues](#automatic-issues-for-failed-runs). |
+| Runs that count as failed | `issues_auto_report_statuses` | Failed, Partial | Which results open or add to an automatic issue. |
 | Reports one person can send per hour | `issues_user_reports_per_hour` | 10 | Stops one person, or a script using their token, from flooding the list. The next report is refused with a plain message (HTTP 429 on the API) until an hour has passed since the oldest of those reports. 0 means no limit; at most 1000. |
 
 Like every setting, each key can be fixed in `PLUGINS_CONFIG["nautobot_workflow_engine"]` in
@@ -174,8 +176,61 @@ permissions, but publishing a workflow stays with people who hold **Publish work
 }
 ```
 
+## Automatic issues for failed runs
+
+With **Report failed runs automatically** on, a run that ends in one of the chosen results opens
+an issue of kind **Failed run**, with no reporter. Nothing is added to the run, and if reporting
+fails for any reason the run is not affected; the error goes to the Nautobot log.
+
+Failures are grouped by a **fingerprint**: the workflow, phase, step, exception class and the
+error message with the parts that change between runs (times, IDs, IP addresses, numbers and
+quoted values) taken out. So 60 runs that fail the same way make one issue with 60 repeats, not
+60 issues. Each repeat bumps the count and **Last seen**, points the issue at the newest run, and
+is listed as an occurrence; the latest 50 occurrences are kept.
+
+Issues are only ever resolved by a person. What happens when a failure comes back:
+
+| The issue is | A new run with the same failure |
+| --- | --- |
+| Open | Adds a repeat. |
+| Resolved, with **Fixed in revision** set | Reopens it as a **regression** if the run used a newer revision, with a note on the timeline. A run on an older revision only adds a repeat. |
+| Resolved, without **Fixed in revision** | Reopens it as a regression. Fill in **Fixed in revision** when you resolve to avoid this. |
+| Won't fix | Adds a repeat; it stays closed. |
+| A duplicate | Adds the repeat to the issue it duplicates. |
+
+The exception class (for example `ValueError`) on an automatic issue comes from the step's
+result. Who can read the log lines still depends on **View debug logs** or ownership.
+
+## Workflow owners
+
+Each workflow can have **owners**: people or Nautobot groups, each with a role of **Owner**,
+**Backup** or **Escalation**. Set them in the builder under **Details → Owners** (saved straight
+away, after the workflow has been saved once) or with the REST API:
+
+```
+GET /api/plugins/workflow-engine/workflows/<key>/owners/
+PUT /api/plugins/workflow-engine/workflows/<key>/owners/
+{"owners": [{"type": "user", "name": "jsmith", "role": "owner"},
+            {"type": "group", "name": "netops", "role": "backup"}]}
+```
+
+Reading needs view permission on the workflow; replacing needs change permission on it. PUT
+replaces the whole list. Owners are Nautobot data, like tags: they are not written to the
+workflow YAML and Git sync leaves them alone.
+
+Owners can see their own workflows' runs, Debug Logs and issues. That comes from one managed
+permission, **Workflow Engine: Workflow owners** (`view` and `view_debug_log` on *Workflow run*
+and *Workflow issue*, limited to workflows the person owns directly or through a group). Its
+members are rewritten whenever owners change, so don't add people to it by hand; make them
+owners instead.
+
 ## Data and retention
 
 Issues and comments are ordinary Nautobot records in your database, with change logging. They
 are not part of Nautobot 3.3's bulk Import Objects job. Deleting a run keeps its issues; the
-issue keeps the workflow's name and key if the workflow is deleted.
+issue keeps the workflow's name and key if the workflow is deleted. When the run an issue points
+to is deleted, by hand or by run history cleanup, the issue keeps a redacted copy of its log
+lines (capped like the excerpt), shown to the same people as before.
+
+While issues are on, run history cleanup keeps the first and latest runs of open issues and the
+runs of their recent repeats (see [Run history cleanup](run_retention.md)).

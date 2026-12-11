@@ -962,3 +962,83 @@ class IssueComment(ChangeLoggedModel, BaseModel):
     def get_absolute_url(self, **kwargs):
         """Return the issue page (comments have no page of their own)."""
         return self.issue.get_absolute_url()
+
+
+class IssueOccurrence(BaseModel):
+    """One repeat of an automatic issue's failure: which run, when, and on which revision.
+
+    Light and not change-logged, because a failing schedule can add many. Only the latest
+    ``MAX_OCCURRENCES_KEPT`` are kept per issue; ``WorkflowIssue.occurrence_count`` keeps the total.
+    The run links are what the run history cleanup checks before deleting a run.
+    """
+
+    MAX_OCCURRENCES_KEPT = 50
+
+    # Nautobot 3.3's Import Objects job offers every app model by default. Occurrences are written by the engine. Keep it out of bulk import.
+    is_importable_model = False
+
+    issue = models.ForeignKey(WorkflowIssue, on_delete=models.CASCADE, related_name="occurrences")
+    run = models.ForeignKey(
+        WorkflowRun, null=True, blank=True, on_delete=models.SET_NULL, related_name="issue_occurrences"
+    )
+    occurred_at = models.DateTimeField(db_index=True)
+    revision_number = models.PositiveIntegerField(null=True, blank=True)
+
+    class Meta:
+        """Newest first."""
+
+        ordering = ["-occurred_at"]
+
+    def __str__(self):
+        """WFI-42 at <time>."""
+        return f"{self.issue.reference} at {self.occurred_at:%Y-%m-%d %H:%M}"
+
+
+OWNER_ROLE_OWNER = "owner"
+OWNER_ROLE_CHOICES = (
+    (OWNER_ROLE_OWNER, "Owner"),
+    ("backup", "Backup"),
+    ("escalation", "Escalation"),
+)
+
+
+class WorkflowOwnership(ChangeLoggedModel, BaseModel):
+    """A person or a group who looks after a workflow. Nautobot metadata, like tags: never in the YAML.
+
+    Owners can read the Debug Log of their workflow's runs and see their workflow's issues, through
+    the managed "Workflow Engine: Workflow owners" permission that is kept in step with these rows.
+    """
+
+    # Nautobot 3.3's Import Objects job offers every app model by default. Owners are set in the builder and the REST API. Keep it out of bulk import.
+    is_importable_model = False
+
+    workflow = models.ForeignKey(Workflow, on_delete=models.CASCADE, related_name="ownerships")
+    user = models.ForeignKey(
+        dj_settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.CASCADE, related_name="+"
+    )
+    group = models.ForeignKey("auth.Group", null=True, blank=True, on_delete=models.CASCADE, related_name="+")
+    role = models.CharField(max_length=20, choices=OWNER_ROLE_CHOICES, default=OWNER_ROLE_OWNER)
+
+    class Meta:
+        """One row per person or group per workflow."""
+
+        ordering = ["workflow", "role", "pk"]
+        constraints = [
+            models.CheckConstraint(
+                check=(
+                    models.Q(user__isnull=False, group__isnull=True) | models.Q(user__isnull=True, group__isnull=False)
+                ),
+                name="nwe_owner_user_xor_group",
+            ),
+            models.UniqueConstraint(
+                fields=["workflow", "user"], condition=models.Q(user__isnull=False), name="nwe_owner_unique_user"
+            ),
+            models.UniqueConstraint(
+                fields=["workflow", "group"], condition=models.Q(group__isnull=False), name="nwe_owner_unique_group"
+            ),
+        ]
+
+    def __str__(self):
+        """Who, and their role."""
+        who = self.user.get_username() if self.user_id else f"group {self.group.name}"
+        return f"{who} ({self.get_role_display()}) of {self.workflow}"

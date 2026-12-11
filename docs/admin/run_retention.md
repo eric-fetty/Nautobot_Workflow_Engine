@@ -15,6 +15,8 @@ Open the [Settings page](install.md#settings-page) (the gear next to **Workflow 
 | Delete runs older than | `run_retention_age` and `run_retention_unit` | 365 days | How long a finished run is kept. Pick a number and **days**, **weeks** or **months**. At least 7 days; the form refuses less, and the job enforces it too. Months are calendar months. |
 | Delete runs that ended as | `run_retention_statuses` | Success, Canceled, Blocked by freeze | Only runs with these results are deleted. Leave **Failed** and **Partial** unticked to keep problem runs longer. |
 | Always keep the newest runs of each workflow | `run_retention_keep_latest` | 0 (off) | Per workflow, this many of the most recent runs stay however old they are, whatever their status. Up to 1000. |
+| Keep runs that open issues point to | `retention_keep_open_issue_runs` | On | While [Issues & Feedback](issues.md) is on, the first and latest run of each open issue, and the runs of its recent repeats, are not deleted. The preview and the job log say how many were kept. |
+| Longest time to keep them (days) | `retention_open_issue_hold_days` | 365 | After this many days such a run is deleted like any other, so a forgotten issue can't keep runs for ever. 0 means no limit. |
 
 A line under the settings says how many runs would be deleted right now, with the values on
 the form, before you save. It updates as you change them and deletes nothing.

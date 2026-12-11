@@ -809,6 +809,83 @@ function gridField(label, control, help, wide) {
     ]);
 }
 
+const OWNER_ROLES = [["owner", "Owner"], ["backup", "Backup"], ["escalation", "Escalation"]];
+
+/**
+ * Owners of this workflow: people or groups with a role. Saved straight away through
+ * PUT …/workflows/<key>/owners/, never part of the draft or the YAML.
+ */
+function ownerPicker() {
+    const wrap = h("div", { class: "nwe-owners", id: "nwe-owners" });
+    const status = h("div", { class: "form-text", role: "status", "aria-live": "polite" });
+    let owners = (config.owners || []).slice();
+    const canChange = !!config.owners_can_change && !!config.owners_url;
+    const roleLabel = (role) => (OWNER_ROLES.find((item) => item[0] === role) || [role, role])[1];
+
+    function save(next) {
+        status.textContent = "Saving owners…";
+        fetch(config.owners_url, {
+            method: "PUT",
+            credentials: "same-origin",
+            headers: { "Content-Type": "application/json", "X-CSRFToken": config.csrf_token, Accept: "application/json" },
+            body: JSON.stringify({ owners: next.map((item) => ({ type: item.type, id: item.id, role: item.role })) }),
+        })
+            .then((response) => response.json().then((body) => ({ ok: response.ok, body })))
+            .then(({ ok, body }) => {
+                if (!ok) throw new Error(body.detail || "The owners could not be saved.");
+                owners = body.owners || [];
+                status.textContent = "Owners saved.";
+                paint();
+            })
+            .catch((error) => {
+                status.textContent = error.message || "The owners could not be saved.";
+            });
+    }
+
+    function on(node, handler) {
+        node.addEventListener("click", handler);
+        return node;
+    }
+
+    function paint() {
+        const chips = owners.length
+            ? owners.map((item, index) => h("span", { class: "nwe-chip nwe-owner-chip", "data-owner": `${item.type}:${item.name}` }, [
+                h("span", { text: `${item.label}${item.type === "group" ? " (group)" : ""} · ${roleLabel(item.role)}` }),
+                canChange ? on(h("button", { type: "button", title: `Remove ${item.label}`, "aria-label": `Remove owner ${item.label}` }, [icon("close")]), () => save(owners.filter((_, i) => i !== index))) : null,
+            ]))
+            : [h("span", { class: "nwe-muted small", text: "No owners yet" })];
+        const kids = [h("div", { class: "nwe-tag-chips" }, chips)];
+        if (!config.owners_url) {
+            kids.push(h("div", { class: "nwe-muted small", text: "Save the workflow first, then add owners." }));
+        } else if (canChange) {
+            const taken = new Set(owners.map((item) => `${item.type}:${item.id}`));
+            const who = h("select", { class: "form-select form-select-sm nwe-owner-who", "aria-label": "Person or group to add" }, [
+                h("option", { value: "", text: "Add a person or group…" }),
+                ...(config.owner_choices || []).filter((item) => !taken.has(`${item.type}:${item.id}`)).map((item) => h("option", {
+                    value: `${item.type}:${item.id}`,
+                    text: item.type === "group" ? `${item.label} (group)` : (item.label === item.name ? item.name : `${item.label} (${item.name})`),
+                })),
+            ]);
+            const role = h("select", { class: "form-select form-select-sm nwe-owner-role", "aria-label": "Role" },
+                OWNER_ROLES.map(([value, label]) => h("option", { value, text: label })));
+            const add = on(h("button", { type: "button", class: "btn btn-sm btn-outline-primary", text: "Add owner" }), () => {
+                const picked = (config.owner_choices || []).find((item) => `${item.type}:${item.id}` === who.value);
+                if (!picked) {
+                    status.textContent = "Pick a person or group first.";
+                    return;
+                }
+                save(owners.concat([{ ...picked, role: role.value }]));
+            });
+            kids.push(h("div", { class: "nwe-owner-add" }, [who, role, add]));
+        }
+        kids.push(status);
+        wrap.replaceChildren(...kids);
+    }
+
+    paint();
+    return wrap;
+}
+
 /**
  * Nautobot tags on this workflow: coloured chips plus a searchable list of the tags
  * that allow workflows. Saved with the draft, stored in Nautobot, never in the YAML.
@@ -977,6 +1054,7 @@ function detailsView() {
                 gridField("Description", h("textarea", { class: "form-control", rows: "3", "data-bind": "description", value: payload.description || "" }), "Shown at the top of the launch form.", true),
                 gridField("Category · optional", h("input", { class: "form-control", "data-bind": "category", value: payload.category || "" }), "Groups related workflows on the list."),
                 gridField("Tags · optional", tagPicker(), "Kept in Nautobot, not in the YAML. Filter and bulk edit them on the Workflows list."),
+                gridField("Owners · optional", ownerPicker(), "People or groups who look after this workflow. They can read its Debug Logs and issues. Saved straight away, kept in Nautobot, not in the YAML."),
                 gridField(
                     "Manual effort per run (minutes) · optional",
                     h("div", { class: "input-group" }, [

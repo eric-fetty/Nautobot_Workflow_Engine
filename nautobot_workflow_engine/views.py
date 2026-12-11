@@ -2040,6 +2040,23 @@ def _repository_for_payload(payload, definition, user=None):
     return repository, []
 
 
+def _owner_config(user, workflow):
+    """Owners of the open workflow, who can be picked, and where to save them (saved straight away)."""
+    from .owners import owner_choices, owner_rows
+
+    if workflow is None:
+        return {"owners": [], "owner_choices": [], "owners_url": ""}
+    can_change = Workflow.objects.restrict(user, "change").filter(pk=workflow.pk).exists() and user.has_perm(
+        "nautobot_workflow_engine.change_workflow"
+    )
+    return {
+        "owners": owner_rows(workflow),
+        "owner_choices": owner_choices() if can_change else [],
+        "owners_url": reverse("plugins-api:nautobot_workflow_engine-api:workflow-owners", kwargs={"key": workflow.key}),
+        "owners_can_change": can_change,
+    }
+
+
 def _tag_choices(user):
     """Nautobot tags this user can see that are allowed on workflows. Tags stay in the database, not the YAML."""
     from nautobot.extras.models import Tag
@@ -2198,6 +2215,7 @@ def _builder_config(request, payload, workflow=None, is_edit=False):
         "yaml_apply_url": reverse("plugins-api:nautobot_workflow_engine-api:builder-yaml-apply"),
         "tag_choices": _tag_choices(user),
         **_tag_urls(user),
+        **_owner_config(user, workflow),
         "csrf_token": get_token(request),
         "create_api_url": reverse("plugins-api:nautobot_workflow_engine-api:workflow-list"),
         "draft_url": (

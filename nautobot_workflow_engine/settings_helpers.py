@@ -118,10 +118,14 @@ DEFAULTS = {
     "run_retention_unit": "days",
     "run_retention_statuses": ["success", "canceled", "blocked"],
     "run_retention_keep_latest": 0,
+    "retention_keep_open_issue_runs": True,
+    "retention_open_issue_hold_days": 365,
     "issues_enabled": False,
     "issues_allow_feature_requests": True,
     "issues_log_excerpt_lines": 200,
     "issues_user_reports_per_hour": 10,
+    "issues_auto_report_enabled": False,
+    "issues_auto_report_statuses": ["failed", "partial"],
 }
 
 # Label, help text and the group each setting is shown in on the Settings page.
@@ -223,6 +227,18 @@ SETTING_META = {
         "Per workflow, this many of the most recent runs are kept however old they are. 0 turns it off.",
         "retention",
     ),
+    "retention_keep_open_issue_runs": (
+        "Keep runs that open issues point to",
+        "While Issues & Feedback is on, the cleanup skips runs linked to an issue that is still open (its first or "
+        "last run, or one of its repeats). Once the issue is closed, the run follows the normal rules.",
+        "retention",
+    ),
+    "retention_open_issue_hold_days": (
+        "Longest time to keep them (days)",
+        "A run linked to an open issue is still deleted once it is this many days old, so an issue left open for "
+        "ever can't keep runs for ever. 0 means no limit.",
+        "retention",
+    ),
     "issues_enabled": (
         "Turn on Issues & Feedback",
         "Off by default. When on, people with the Issues permissions can report problems, see issues and triage "
@@ -243,6 +259,17 @@ SETTING_META = {
         "Reports one person can send per hour",
         "Stops a runaway script or a stuck button from filling the list. Counted per person, for the form and the "
         "REST API. 0 means no limit.",
+        "issues",
+    ),
+    "issues_auto_report_enabled": (
+        "Report failed runs automatically",
+        "Off by default. When on, a run that ends with one of the results below opens an issue, or adds a repeat to "
+        "the open issue with the same failure, so ten identical failures are one issue with a count.",
+        "issues",
+    ),
+    "issues_auto_report_statuses": (
+        "Runs that count as failed",
+        "Which run results open or update an issue.",
         "issues",
     ),
 }
@@ -347,3 +374,31 @@ def issue_log_excerpt_lines():
     except (TypeError, ValueError):
         value = DEFAULTS["issues_log_excerpt_lines"]
     return max(0, min(value, MAX_ISSUE_LOG_EXCERPT_LINES))
+
+
+AUTO_REPORT_STATUS_CHOICES = (("failed", "Failed"), ("partial", "Partial"))
+MAX_ISSUE_HOLD_DAYS = 3660
+
+
+def auto_report_statuses():
+    """Run results that open or update an automatic issue (only failed and partial are allowed)."""
+    configured = get_setting("issues_auto_report_statuses", DEFAULTS["issues_auto_report_statuses"])
+    if isinstance(configured, str):
+        configured = configured.replace("\n", ",").split(",")
+    wanted = {str(item).strip().lower() for item in (configured or ())}
+    return tuple(value for value, _label in AUTO_REPORT_STATUS_CHOICES if value in wanted)
+
+
+def auto_report_enabled():
+    """True when Issues & Feedback and its automatic reports are both on."""
+    return issues_enabled() and bool(get_setting("issues_auto_report_enabled", False))
+
+
+def open_issue_hold():
+    """``(on, days)`` for the retention hold on runs of open issues. Off while Issues & Feedback is off."""
+    on = issues_enabled() and bool(get_setting("retention_keep_open_issue_runs", True))
+    try:
+        days = int(get_setting("retention_open_issue_hold_days", DEFAULTS["retention_open_issue_hold_days"]))
+    except (TypeError, ValueError):
+        days = DEFAULTS["retention_open_issue_hold_days"]
+    return on, max(0, min(days, MAX_ISSUE_HOLD_DAYS))
