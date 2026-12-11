@@ -13,6 +13,7 @@ logger = logging.getLogger(__name__)
 APP = "nautobot_workflow_engine"
 
 RUN_WORKFLOWS = "Workflow Engine: Run workflows"
+VIEW_DEBUG_LOGS = "Workflow Engine: View debug logs"
 
 # (name, description, [(app_label, model)], [actions])
 DEFAULT_PERMISSIONS = (
@@ -29,6 +30,13 @@ DEFAULT_PERMISSIONS = (
         "See runs in Run History, their details, and the dashboard figures built from them.",
         [(APP, "workflowrun")],
         ["view"],
+    ),
+    (
+        VIEW_DEBUG_LOGS,
+        "See a run's Debug Log and definition snapshot, and the log lines on an issue. For workflow authors, "
+        'admins and agents that fix workflows. A constraint such as {"workflow__category": "Networking"} limits it.',
+        [(APP, "workflowrun")],
+        ["view_debug_log"],
     ),
     (
         "Workflow Engine: Build workflows",
@@ -73,12 +81,12 @@ DEFAULT_PERMISSIONS = (
 
 
 # Issues & Feedback. Created the first time an admin turns the feature on (and on later migrates
-# while it is on), never before, and never assigned. (name, description, [(app_label, model)],
-# [actions], constraints)
+# while it is on), never before, and never assigned. "View debug logs" is a default permission
+# above instead, since the Debug Log is hidden on new installs whether or not issues are on.
+# (name, description, [(app_label, model)], [actions], constraints)
 REPORT_ISSUES = "Workflow Engine: Report issues"
 VIEW_ISSUES = "Workflow Engine: View issues"
 TRIAGE_ISSUES = "Workflow Engine: Triage issues"
-VIEW_DEBUG_LOGS = "Workflow Engine: View debug logs"
 ISSUE_PERMISSIONS = (
     (
         REPORT_ISSUES,
@@ -101,14 +109,6 @@ ISSUE_PERMISSIONS = (
         'resolving them. Add a constraint, for example {"workflow__category": "Networking"}, to limit which.',
         [(APP, "workflowissue"), (APP, "issuecomment")],
         ["view", "add", "change"],
-        None,
-    ),
-    (
-        VIEW_DEBUG_LOGS,
-        "See a run's Debug Log and the log excerpt on an issue. Give it to workflow authors, admins and "
-        'AI agents that fix workflows. Add a constraint, for example {"workflow__category": "Networking"}.',
-        [(APP, "workflowrun")],
-        ["view_debug_log"],
         None,
     ),
 )

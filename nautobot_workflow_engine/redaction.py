@@ -1,8 +1,9 @@
 """Remove secrets from values and log text before they are shown, exported or handed to an agent.
 
-Phase 1 of Issues & Feedback applies these rules to everything an issue puts out: the issue
-page, the JSON and Markdown bundles and the REST API. Later work runs the same rules as each
-log line is written. The rules are deliberately broad, since a false positive only hides a value.
+Issues & Feedback applies these rules to everything an issue puts out (the issue page, the
+JSON and Markdown bundles and the REST API), and ``run_log.append_log`` runs them on every line
+written to a run's Debug Log and User Log, so secrets never reach the database. The rules are
+deliberately broad, since a false positive only hides a value.
 
 - Key names: any key containing password, secret, token, key, credential, auth, cookie,
   session or private has its value replaced, at any depth.
@@ -53,9 +54,16 @@ _PAIR = re.compile(
     (?P<name>["']?"""
     + _SENSITIVE_NAME_RE
     + r"""["']?)
-    (?P<sep>\s*[:=]\s*)
+    (?P<sep>\s*[:=](?!=)\s*)
     (?P<value>"[^"]*"|'[^']*'|[^\s,;}&]+)
     """
+)
+
+
+# "name: type = value", the form older runs used for their inputs dump ("api_token: str = abc").
+_TYPED_PAIR = re.compile(
+    r"(?P<name>" + _SENSITIVE_NAME_RE + r")(?P<sep>\s*:\s*[A-Za-z_][A-Za-z0-9_]*\s*=\s*)(?P<value>[^\s,;}&]+)",
+    re.IGNORECASE,
 )
 
 
@@ -81,6 +89,7 @@ def redact_text(text):
         quote = value[0] if value[:1] in ("'", '"') else ""
         return f"{match.group('name')}{match.group('sep')}{quote}{REDACTED}{quote}"
 
+    result = _TYPED_PAIR.sub(lambda m: f"{m.group('name')}{m.group('sep')}{REDACTED}", result)
     return _PAIR.sub(_pair, result)
 
 
@@ -96,3 +105,35 @@ def redact_value(value):
     if isinstance(value, str):
         return redact_text(value)
     return value
+
+
+# ---------- source code ----------
+# Code can't go through ``redact_text``: its name=value rule would turn ``token = get_token()`` or a
+# comment such as "basic configuration" into [REDACTED] and make the copy useless for replaying.
+# These rules only hide what is almost certainly a secret in code: private keys, JWTs, cloud access
+# key IDs, the password in a URL, long bearer values, and a quoted literal assigned to a secret-named
+# variable or dictionary key.
+_CODE_PATTERNS = (
+    _PATTERNS[0],  # PEM blocks
+    _PATTERNS[2],  # JSON Web Tokens
+    _PATTERNS[3],  # cloud access key IDs
+    re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{20,}"),
+)
+_CODE_LITERAL = re.compile(
+    r"""(?ix)
+    (?P<name>[A-Za-z0-9_.-]*(?:password|passwd|secret|token|api[_-]?key|access[_-]?key|credential|private[_-]?key)[A-Za-z0-9_.-]*
+        ["']?\s*[:=](?!=)\s*)
+    (?P<quote>["'])(?P<value>[^"'\n]+)(?P=quote)
+    """
+)
+
+
+def redact_code(text):
+    """Return source code with literal secrets hidden, leaving the rest exactly as written."""
+    if not text:
+        return text or ""
+    result = str(text)
+    for pattern in _CODE_PATTERNS:
+        result = pattern.sub(REDACTED, result)
+    result = _URL_USERINFO.sub(lambda match: f"{match.group(1)}{REDACTED}@", result)
+    return _CODE_LITERAL.sub(lambda m: f"{m.group('name')}{m.group('quote')}{REDACTED}{m.group('quote')}", result)

@@ -7,6 +7,7 @@ from django.utils import timezone
 from nautobot.extras.choices import JobExecutionType
 from nautobot.extras.models import Job, ScheduledJob
 
+from .run_log import append_log
 from .servicenow import (
     VALIDATION_PHASE_SYNC,
     ServiceNowValidationError,
@@ -15,11 +16,6 @@ from .servicenow import (
 )
 
 logger = logging.getLogger(__name__)
-
-
-def _append_log(existing, message):
-    """Append a line to an existing log body."""
-    return f"{existing}\n{message}".strip() if existing else message
 
 
 def _change_ticket_for_run(workflow_run):
@@ -193,8 +189,7 @@ def cancel_scheduled_run(workflow_run, reason):
     workflow_run.scheduled_for = None
     workflow_run.scheduled_job = None
     workflow_run.schedule_sync_error = reason
-    workflow_run.log = _append_log(workflow_run.log, reason)
-    workflow_run.user_log = _append_log(workflow_run.user_log, reason)
+    append_log(workflow_run, reason, user=True, tidy=True)
     workflow_run.save(
         update_fields=[
             "status",

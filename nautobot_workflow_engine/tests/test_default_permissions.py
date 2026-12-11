@@ -33,6 +33,7 @@ class DefaultPermissionsTestCase(TestCase):
         expected = {
             "Workflow Engine: Run workflows": ("workflow", ["view", "run", "cancel"]),
             "Workflow Engine: View runs": ("workflowrun", ["view"]),
+            "Workflow Engine: View debug logs": ("workflowrun", ["view_debug_log"]),
             "Workflow Engine: Build workflows": ("workflow", ["view", "add", "change"]),
             "Workflow Engine: Publish workflows": ("workflow", ["publish"]),
             "Workflow Engine: Write scripts": ("workflow", ["write_script"]),

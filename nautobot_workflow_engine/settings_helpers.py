@@ -112,6 +112,7 @@ DEFAULTS = {
     "awx_external_integration_name": "AWX",
     "awx_poll_seconds": 5,
     "run_history_object_types": list(DEFAULT_RUN_HISTORY_OBJECT_TYPES),
+    "debug_log_visible_to_all": False,
     "run_retention_enabled": False,
     "run_retention_age": 365,
     "run_retention_unit": "days",
@@ -190,6 +191,13 @@ SETTING_META = {
     "run_history_object_types": (
         "Show “Workflow runs” on",
         "Object types whose pages list the workflow runs that used the object. Changes apply straight away.",
+        "runs",
+    ),
+    "debug_log_visible_to_all": (
+        "Show the Debug Log to everyone who can see a run",
+        "Off on new installs: only superusers and people with the “View debug logs” permission see a run's "
+        "Debug Log. Everyone still sees the User Log. Upgrades from 1.7 or earlier start with this on, so nothing "
+        "changes until you decide.",
         "runs",
     ),
     "run_retention_enabled": (

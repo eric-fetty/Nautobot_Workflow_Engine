@@ -1,0 +1,79 @@
+{% load buttons %}
+{% comment %}
+  The body of the "Code used" card on a run's page. The page renders it once; the progress
+  endpoint renders it again as `code_used_html` when the number of files has changed.
+  Expects `code` from views._code_used_view(): None for a run from before runs kept this record.
+{% endcomment %}
+{% if not code %}
+  <p class="nwe-muted small mb-0">Not recorded. This run happened before runs kept a note of the code they used.</p>
+{% else %}
+  <dl class="nwe-code-facts">
+    {% if code.repository %}
+      <dt>Repository</dt>
+      <dd>{% if code.repository.url %}<a href="{{ code.repository.url }}">{{ code.repository.name }}</a>{% else %}{{ code.repository.name }}{% endif %}{% if code.repository.branch %} <span class="nwe-muted">({{ code.repository.branch }})</span>{% endif %}</dd>
+      <dt>Commit</dt>
+      <dd>
+        {% if code.repository.commit %}
+          <code title="{{ code.repository.commit }}">{{ code.repository.commit|slice:":12" }}</code>
+          {% if code.repository.earlier_commit %}
+            <span class="nwe-muted">The "before" steps ran earlier, from commit <code title="{{ code.repository.earlier_commit }}">{{ code.repository.earlier_commit|slice:":12" }}</code>.</span>
+          {% endif %}
+        {% else %}
+          <span class="nwe-muted">Not known. The repository hadn't recorded which commit it was synced to.</span>
+        {% endif %}
+      </dd>
+    {% else %}
+      <dt>Repository</dt>
+      <dd class="nwe-muted">None. This workflow isn't linked to a Git repository.</dd>
+    {% endif %}
+  </dl>
+
+  {% if code.files %}
+    <h3 class="nwe-code-h">Files this run used</h3>
+    <ul class="nwe-code-files">
+      {% for file in code.files %}
+        <li>
+          <details data-step-key="code-file-{{ forloop.counter }}">
+            <summary>
+              <code class="nwe-code-path">{{ file.path }}</code>
+              <span class="nwe-code-meta">{{ file.kind }} · <span title="sha256 {{ file.sha256 }}">{{ file.short_sha256 }}</span> · {{ file.size }} bytes</span>
+            </summary>
+            {% if file.has_content %}
+              <div class="nwe-code-tools">
+                <span class="nwe-run-copy">{% copy_button target=file.target label="Copy file" %}</span>
+              </div>
+              <pre id="code-file-{{ forloop.counter }}" class="nwe-run-log nwe-code-view" tabindex="0">{{ file.content }}</pre>
+              {% if file.truncated %}<p class="nwe-muted small mb-1">Shortened to the first part of the file. The hash above is of the whole file.</p>{% endif %}
+              {% if file.redacted %}<p class="nwe-muted small mb-1">Values that look like secrets are hidden here. The hash is of the original file.</p>{% endif %}
+            {% else %}
+              <p class="nwe-muted small mb-1">The copy was left out to keep this record small. The hash above still identifies the file.</p>
+            {% endif %}
+            {% if file.used_by %}<p class="nwe-muted small mb-1">Used by: {{ file.used_by|join:", " }}</p>{% endif %}
+          </details>
+        </li>
+      {% endfor %}
+    </ul>
+  {% elif code.repository %}
+    <p class="nwe-muted small mb-2">No repository files used yet.</p>
+  {% endif %}
+
+  {% if code.awx_jobs %}
+    <h3 class="nwe-code-h">AWX jobs</h3>
+    <table class="nwe-code-awx">
+      <thead><tr><th scope="col">Step</th><th scope="col">Template</th><th scope="col">Job</th></tr></thead>
+      <tbody>
+        {% for job in code.awx_jobs %}
+          <tr>
+            <td>{{ job.step }}</td>
+            <td>{{ job.template_id }}</td>
+            <td>{% if job.url %}<a href="{{ job.url }}" target="_blank" rel="noopener">{{ job.job_id }}</a>{% else %}{{ job.job_id }}{% endif %}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% endif %}
+
+  {% if code.truncated %}
+    <p class="nwe-muted small mb-0">To keep this record small, a copy is kept up to {{ code.limits.file_bytes|filesizeformat }} per file and {{ code.limits.run_bytes|filesizeformat }} per run. Anything cut is marked above.</p>
+  {% endif %}
+{% endif %}

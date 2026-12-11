@@ -5,6 +5,7 @@ from nautobot.apps.api import OrderedDefaultRouter
 
 from .freezes import ChangeFreezePreviewView, ChangeFreezeStatusView, ChangeFreezeViewSet
 from .issues import IssueBundleView, IssueCommentsView, IssueSchemaView, WorkflowIssueViewSet
+from .run_code import RunCodeUsedView
 from .views import (
     BuilderContextView,
     BuilderDryRunView,
@@ -52,6 +53,7 @@ urlpatterns = [
     path("issues/schema/", IssueSchemaView.as_view(), name="workflowissue-schema"),
     path("issues/<uuid:pk>/bundle/", IssueBundleView.as_view(), name="workflowissue-bundle"),
     path("issues/<uuid:pk>/comments/", IssueCommentsView.as_view(), name="workflowissue-comments"),
+    path("runs/<uuid:pk>/code-used/", RunCodeUsedView.as_view(), name="workflowrun-code-used"),
     path("git/webhook/<uuid:repository_id>/", GitWebhookView.as_view(), name="git-webhook"),
     path("builder/schema/", BuilderSchemaView.as_view(), name="builder-schema"),
     path("builder/context/", BuilderContextView.as_view(), name="builder-context"),

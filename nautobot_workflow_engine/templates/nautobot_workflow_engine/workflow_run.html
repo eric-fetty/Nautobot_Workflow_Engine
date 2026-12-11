@@ -10,7 +10,7 @@
     <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/status_badges.css' %}?v2">
     <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/object_pills.css' %}">
     <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/nwe.css' %}?v33">
-    <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/run_page.css' %}?v5">
+    <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/run_page.css' %}?v8">
     {# Inline fallback so theme/static caching cannot leave the badge unreadable #}
     <style>
         html body .badge.nwe-status-pending-approval {
@@ -122,6 +122,19 @@
                         {% endif %}
                     </span>
                     <span class="nwe-muted"> · form {% if object.form_duration_seconds is not None %}{{ object.form_duration_seconds }}s{% else %}60s{% endif %}</span>
+                </dd>
+            </div>
+            <div>
+                <dt>Revision</dt>
+                <dd id="run-revision">
+                    {% if run_revision_number %}
+                        {{ run_revision_number }}
+                        {% if current_revision_number and current_revision_number != run_revision_number %}
+                            <span class="badge nwe-badge-neutral" title="The workflow has been published again since this run">now {{ current_revision_number }}</span>
+                        {% endif %}
+                    {% else %}
+                        <span class="nwe-muted">Not recorded</span>
+                    {% endif %}
                 </dd>
             </div>
             <div><dt>Run ID</dt><dd><span class="font-monospace small">{{ object.pk }}</span></dd></div>
@@ -249,8 +262,8 @@
                     <span class="nwe-run-copy">{% copy_button target="#run-user-log" label="Copy user log" %}</span>
                 </div>
                 <div class="nwe-run-card-body">
-                    {% if object.user_log %}
-                        <pre id="run-user-log" class="nwe-run-log">{{ object.user_log }}</pre>
+                    {% if user_log_text %}
+                        <pre id="run-user-log" class="nwe-run-log">{{ user_log_text }}</pre>
                     {% else %}
                         <p id="run-user-log-empty" class="nwe-muted small mb-0">No user-facing output available</p>
                         <pre id="run-user-log" class="nwe-run-log" style="display: none;"></pre>
@@ -258,19 +271,21 @@
                 </div>
             </section>
 
+            {# The Debug Log and definition snapshot: superusers, "View debug logs", or everyone when the setting says so. #}
+            {% if show_debug_log %}
             <section class="nwe-run-card nwe-run-debug" aria-labelledby="run-debug-log-title">
                 <div class="nwe-run-card-head">
                     <button type="button" class="nwe-run-toggle collapsed" data-bs-toggle="collapse" data-bs-target="#run-debug-collapse" aria-expanded="false" aria-controls="run-debug-collapse">
                         <i class="mdi mdi-chevron-down nwe-run-chev" aria-hidden="true"></i>
                         <h2 id="run-debug-log-title"><i class="mdi mdi-text-box-outline" aria-hidden="true"></i> Debug Log</h2>
-                        <span class="nwe-run-summary" id="run-debug-count">{{ object.log.splitlines|length }} line{{ object.log.splitlines|length|pluralize }}</span>
+                        <span class="nwe-run-summary" id="run-debug-count">{{ debug_log_text.splitlines|length }} line{{ debug_log_text.splitlines|length|pluralize }}</span>
                     </button>
                     <span class="nwe-run-copy">{% copy_button target="#run-debug-log" label="Copy debug log" %}</span>
                 </div>
                 <div id="run-debug-collapse" class="collapse">
                     <div class="nwe-run-card-body">
-                        {% if object.log %}
-                            <pre id="run-debug-log" class="nwe-run-log">{{ object.log }}</pre>
+                        {% if debug_log_text %}
+                            <pre id="run-debug-log" class="nwe-run-log">{{ debug_log_text }}</pre>
                         {% else %}
                             <p id="run-debug-log-empty" class="nwe-muted small mb-0">No log output available</p>
                             <pre id="run-debug-log" class="nwe-run-log" style="display: none;"></pre>
@@ -278,6 +293,42 @@
                     </div>
                 </div>
             </section>
+
+            {% if definition_snapshot_yaml %}
+            <section class="nwe-run-card nwe-run-debug" id="nwe-run-definition" aria-labelledby="run-definition-title">
+                <div class="nwe-run-card-head">
+                    <button type="button" class="nwe-run-toggle collapsed" data-bs-toggle="collapse" data-bs-target="#run-definition-collapse" aria-expanded="false" aria-controls="run-definition-collapse">
+                        <i class="mdi mdi-chevron-down nwe-run-chev" aria-hidden="true"></i>
+                        <h2 id="run-definition-title"><i class="mdi mdi-file-code-outline" aria-hidden="true"></i> Definition snapshot</h2>
+                        <span class="nwe-run-summary">{% if run_revision_number %}revision {{ run_revision_number }}{% else %}as it ran{% endif %}</span>
+                    </button>
+                    <span class="nwe-run-copy">{% copy_button target="#run-definition-yaml" label="Copy definition" %}</span>
+                </div>
+                <div id="run-definition-collapse" class="collapse">
+                    <div class="nwe-run-card-body">
+                        <p class="nwe-muted small mb-2">The workflow exactly as this run used it, for replaying or comparing with later revisions.</p>
+                        <pre id="run-definition-yaml" class="nwe-run-log">{{ definition_snapshot_yaml }}</pre>
+                    </div>
+                </div>
+            </section>
+            {% endif %}
+
+            {# Which code ran: the commit, the repository files this run loaded and its AWX jobs. Same people as the Debug Log. #}
+            <section class="nwe-run-card nwe-run-debug" id="nwe-run-code" aria-labelledby="run-code-title">
+                <div class="nwe-run-card-head">
+                    <button type="button" class="nwe-run-toggle collapsed" data-bs-toggle="collapse" data-bs-target="#run-code-collapse" aria-expanded="false" aria-controls="run-code-collapse">
+                        <i class="mdi mdi-chevron-down nwe-run-chev" aria-hidden="true"></i>
+                        <h2 id="run-code-title"><i class="mdi mdi-source-branch" aria-hidden="true"></i> Code used</h2>
+                        <span class="nwe-run-summary" id="run-code-summary">{% if code_used %}{{ code_used.files|length }} file{{ code_used.files|length|pluralize }}{% if code_used.repository.commit %} · {{ code_used.repository.commit|slice:":7" }}{% endif %}{% else %}not recorded{% endif %}</span>
+                    </button>
+                </div>
+                <div id="run-code-collapse" class="collapse">
+                    <div class="nwe-run-card-body" id="run-code-body" data-code-count="{{ code_used_count }}">
+                        {% include "nautobot_workflow_engine/inc/run_code_used.html" with code=code_used %}
+                    </div>
+                </div>
+            </section>
+            {% endif %}
         </div>
 
     </div>
@@ -286,5 +337,5 @@
 
 {% block javascript %}
     {{ block.super }}
-    <script type="module" src="{% static 'nautobot_workflow_engine/js/run/run_page.js' %}?v5"></script>
+    <script type="module" src="{% static 'nautobot_workflow_engine/js/run/run_page.js' %}?v7"></script>
 {% endblock javascript %}

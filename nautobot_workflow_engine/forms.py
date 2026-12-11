@@ -1277,6 +1277,7 @@ class WorkflowEngineSettingsForm(BootstrapMixin, forms.Form):
     awx_external_integration_name = forms.ChoiceField(choices=[])
     awx_poll_seconds = forms.IntegerField(min_value=1, max_value=3600)
     run_history_object_types = forms.MultipleChoiceField(required=False, choices=[], widget=StaticSelect2Multiple())
+    debug_log_visible_to_all = forms.BooleanField(required=False)
     run_retention_enabled = forms.BooleanField(required=False)
     run_retention_age = forms.IntegerField(min_value=1, max_value=MAX_RETENTION_DAYS)
     run_retention_unit = forms.ChoiceField(choices=UNIT_CHOICES)
@@ -1320,6 +1321,7 @@ class WorkflowEngineSettingsForm(BootstrapMixin, forms.Form):
         values = {key: get_setting(key, DEFAULTS[key]) for key in SETTING_META}
         values["show_disabled"] = bool(values["show_disabled"])
         values["run_retention_enabled"] = bool(values["run_retention_enabled"])
+        values["debug_log_visible_to_all"] = bool(values["debug_log_visible_to_all"])
         values["issues_enabled"] = bool(values["issues_enabled"])
         values["issues_allow_feature_requests"] = bool(values["issues_allow_feature_requests"])
         values["run_retention_statuses"] = list(normalize_statuses(values["run_retention_statuses"]))

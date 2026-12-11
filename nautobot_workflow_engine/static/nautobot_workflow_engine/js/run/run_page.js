@@ -94,6 +94,24 @@ if (root) {
         reopenSteps(host.querySelectorAll("details[data-step-key]"), open);
     }
 
+    /** Keep the Code used card current while a run loads scripts: the summary, and the body when it changed. */
+    function updateCodeUsed(payload) {
+        const body = byId("run-code-body");
+        if (!body || !payload.debug_log_visible) return;
+        const record = payload.code_used;
+        const summary = byId("run-code-summary");
+        if (summary) {
+            const files = record ? record.files.length : 0;
+            const commit = record && record.repository && record.repository.commit ? ` · ${record.repository.commit.slice(0, 7)}` : "";
+            summary.textContent = record ? `${files} file${files === 1 ? "" : "s"}${commit}` : "not recorded";
+        }
+        if (typeof payload.code_used_html !== "string") return;
+        const open = openStepKeys(body.querySelectorAll("details[data-step-key]"));
+        body.innerHTML = payload.code_used_html;
+        reopenSteps(body.querySelectorAll("details[data-step-key]"), open);
+        body.setAttribute("data-code-count", record ? String(record.files.length + record.awx_jobs.length) : "0");
+    }
+
     function applyProgress(payload) {
         const badge = byId("run-status-badge-container");
         if (badge) badge.innerHTML = renderStatusBadge(payload.status_badge, payload.status);
@@ -112,10 +130,14 @@ if (root) {
         }
 
         updateSteps(payload.steps_html);
+        updateCodeUsed(payload);
         updateLog("run-user-log", "run-user-log-empty", payload.user_log || "");
-        updateLog("run-debug-log", "run-debug-log-empty", payload.log || "");
-        const count = byId("run-debug-count");
-        if (count) count.textContent = lineCountLabel(payload.log || "");
+        // null when this person may not see the Debug Log; the card isn't on the page then either.
+        if (typeof payload.log === "string") {
+            updateLog("run-debug-log", "run-debug-log-empty", payload.log);
+            const count = byId("run-debug-count");
+            if (count) count.textContent = lineCountLabel(payload.log);
+        }
         updateAwxRows(payload.awx_runs || []);
 
         if (done) stopPolling = true;
@@ -128,7 +150,10 @@ if (root) {
 
     function pollProgress() {
         if (stopPolling) return;
-        fetch(progressUrl, { method: "GET", headers: { "X-Requested-With": "XMLHttpRequest" }, credentials: "same-origin" })
+        const codeBody = byId("run-code-body");
+        const known = codeBody ? codeBody.getAttribute("data-code-count") : null;
+        const url = known === null ? progressUrl : `${progressUrl}${progressUrl.includes("?") ? "&" : "?"}code_n=${encodeURIComponent(known)}`;
+        fetch(url, { method: "GET", headers: { "X-Requested-With": "XMLHttpRequest" }, credentials: "same-origin" })
             .then((response) => {
                 if (response.status === 404 || response.status === 403) {
                     stopPolling = true;

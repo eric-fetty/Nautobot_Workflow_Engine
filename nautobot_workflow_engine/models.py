@@ -472,6 +472,38 @@ class WorkflowRun(BaseModel):
         help_text="Who overrode a change freeze to start or schedule this run.",
     )
     freeze_override_reason = models.TextField(blank=True, help_text="The reason typed when overriding a freeze.")
+    # What ran (Issues & Feedback, Q19). Set when the run is created and again when it starts
+    # executing; see run_log.record_definition. Empty on runs from before 1.8.
+    revision = models.ForeignKey(
+        "nautobot_workflow_engine.WorkflowRevision",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="runs",
+        help_text="The published revision this run used.",
+    )
+    revision_number = models.PositiveIntegerField(
+        null=True, blank=True, help_text="The revision's number, kept if the revision is deleted."
+    )
+    definition_snapshot = models.JSONField(
+        null=True,
+        blank=True,
+        help_text="A copy of the workflow definition this run used, for exact replay.",
+    )
+
+    code_used = models.JSONField(
+        null=True,
+        blank=True,
+        help_text="The Git commit and the repository files and AWX jobs this run used (see code_used.py).",
+    )
+
+    def save(self, *args, **kwargs):
+        """Record the revision and definition on a new run (see ``run_log.record_definition``)."""
+        if self._state.adding and self.workflow_id and self.definition_snapshot is None:
+            from .run_log import record_definition
+
+            record_definition(self)
+        super().save(*args, **kwargs)
 
     def get_absolute_url(self, **kwargs):
         """Return URL to this workflow run detail."""
@@ -867,10 +899,15 @@ class WorkflowIssue(ChangeLoggedModel, BaseModel):
         return reverse("plugins:nautobot_workflow_engine:workflowissue", kwargs={"pk": self.pk})
 
     def save(self, *args, **kwargs):
-        """Give a new issue the next number, and keep the workflow name and key."""
+        """Give a new issue the next number, and keep the workflow name, key and revision."""
         if self.workflow_id and not self.workflow_key:
             self.workflow_key = self.workflow.key
             self.workflow_name = self.workflow.name
+        if self.revision_number is None:
+            # The revision the run used (recorded on runs since 1.8), so the bundle names what failed.
+            run = self.last_run or self.first_run
+            if run is not None and run.revision_number:
+                self.revision_number = run.revision_number
         if self.number:
             return super().save(*args, **kwargs)
         from django.db import IntegrityError, transaction

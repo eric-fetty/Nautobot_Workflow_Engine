@@ -11,6 +11,7 @@ from nautobot.extras.models import ExternalIntegration
 
 from .executors import parse_awx_auth, run_pre_actions_for_scheduled_run
 from .models import AwxRun, WorkflowRun
+from .run_log import append_log
 from .scheduling import create_scheduled_job_for_run
 from .settings_helpers import get_setting
 
@@ -39,13 +40,13 @@ def poll_awx_job(awx_run_pk: int):
         if status in {"successful", "failed", "error", "canceled"}:
             rr = ar.workflow_run
             # Append to existing logs instead of overwriting
-            rr.log += f"\nAWX polling task: job {ar.job_id} -> {status}"
+            append_log(rr, f"AWX polling task: job {ar.job_id} -> {status}")
 
             # Log artifacts info if present for debugging
             if status == "successful" and payload.get("artifacts"):
-                rr.log += f"\nAWX job artifacts captured: {list(payload['artifacts'].keys())}"
+                append_log(rr, f"AWX job artifacts captured: {list(payload['artifacts'].keys())}")
             elif status == "successful":
-                rr.log += "\nAWX job completed without artifacts"
+                append_log(rr, "AWX job completed without artifacts")
 
             rr.save(update_fields=["log"])
             break
@@ -71,7 +72,7 @@ def execute_workflow_task(self, workflow_run_id):
         try:
             workflow_run = WorkflowRun.objects.get(pk=workflow_run_id)
             workflow_run.status = "failed"
-            workflow_run.log += f"\nTask execution failed: {exc}\n{traceback.format_exc()}"
+            append_log(workflow_run, f"Task execution failed: {exc}\n{traceback.format_exc()}")
             workflow_run.finished = timezone.now()
             workflow_run.save()
         except Exception:  # noqa: S110
@@ -101,11 +102,7 @@ def prepare_scheduled_workflow_task(self, workflow_run_id):
         if _blocked_by_freeze(workflow_run, times=[timezone.now(), workflow_run.scheduled_for]):
             return
 
-        workflow_run.log = (
-            f"{workflow_run.log}\nPreparing scheduled workflow: executing pre-actions...".strip()
-            if workflow_run.log
-            else "Preparing scheduled workflow: executing pre-actions..."
-        )
+        append_log(workflow_run, "Preparing scheduled workflow: executing pre-actions...", tidy=True)
         workflow_run.save(update_fields=["log"])
 
         run_pre_actions_for_scheduled_run(workflow_run)
@@ -117,9 +114,9 @@ def prepare_scheduled_workflow_task(self, workflow_run_id):
             return
         create_scheduled_job_for_run(workflow_run)
         workflow_run.refresh_from_db(fields=["scheduled_job", "status"])
-        workflow_run.log = (
-            f"{workflow_run.log}\nScheduled job created; execution planned for "
-            f"{workflow_run.scheduled_for.strftime('%Y-%m-%d %H:%M:%S')} UTC"
+        append_log(
+            workflow_run,
+            f"Scheduled job created; execution planned for {workflow_run.scheduled_for.strftime('%Y-%m-%d %H:%M:%S')} UTC",
         )
         workflow_run.save(update_fields=["log"])
 
@@ -130,11 +127,7 @@ def prepare_scheduled_workflow_task(self, workflow_run_id):
             if workflow_run.status != "canceled":
                 workflow_run.status = "failed"
                 workflow_run.finished = timezone.now()
-                workflow_run.log = (
-                    f"{workflow_run.log}\nScheduling aborted: {exc}\n{traceback.format_exc()}".strip()
-                    if workflow_run.log
-                    else f"Scheduling aborted: {exc}\n{traceback.format_exc()}"
-                )
+                append_log(workflow_run, f"Scheduling aborted: {exc}\n{traceback.format_exc()}", tidy=True)
                 workflow_run.save(update_fields=["status", "finished", "log", "phase_results", "user_log"])
         except Exception:  # noqa: S110
             pass

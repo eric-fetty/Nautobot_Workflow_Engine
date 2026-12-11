@@ -8,10 +8,15 @@ A phase that is still going also carries ``"current"``, the name of the step tha
 running now, and the results of the steps that already finished. This module lines those
 results up with the workflow's steps and says, for each one, whether it is pending,
 running, skipped, succeeded, failed or never ran. Nothing here runs a script.
+
+Errors and outputs are shown with secret-looking values redacted, like the run's logs. The
+stored results are left as they are, because later steps' conditions read them.
 """
 
 import json
 import posixpath
+
+from .redaction import redact_text
 
 TERMINAL_RUN_STATUSES = frozenset({"success", "failed", "partial", "canceled", "blocked"})
 
@@ -55,6 +60,7 @@ def _output_text(value):
             text = json.dumps(value, indent=2, ensure_ascii=False, default=str)
         except (TypeError, ValueError):
             text = str(value)
+    text = redact_text(text)
     if len(text) > OUTPUT_LIMIT:
         return text[:OUTPUT_LIMIT], True
     return text, False
@@ -98,7 +104,7 @@ def _step(workflow_run, phase, phase_data, action_name, label, what, when, phase
     reason = ""
     if isinstance(result, dict):
         state = _STATE_BY_STATUS.get(result.get("status"), STATE_FAILED if result.get("error") else STATE_SUCCEEDED)
-        error = str(result.get("error") or "")
+        error = redact_text(str(result.get("error") or ""))
         output, cut = _output_text(result.get("return_value"))
         if state == STATE_SKIPPED:
             reason = "Its condition wasn’t met"

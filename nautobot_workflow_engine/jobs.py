@@ -10,6 +10,7 @@ from nautobot.extras.models import ScheduledJob
 from .executors import run_workflow
 from .freezes import FreezeBlocked, block_run, check_run
 from .models import WorkflowRun
+from .run_log import append_log
 from .run_retention import current_policy, run_cleanup
 from .scheduling import cancel_scheduled_run, create_scheduled_job_for_run, sync_servicenow_workflow_run
 from .servicenow import VALIDATION_PHASE_EXECUTION, VALIDATION_PHASE_SYNC, ServiceNowValidationError
@@ -96,10 +97,12 @@ class ScheduledWorkflowExecutorJob(Job):
 
                 if change_window.window_start > timezone.now() + timedelta(seconds=30):
                     create_scheduled_job_for_run(workflow_run)
-                    workflow_run.log = (
-                        f"{workflow_run.log}\nExecution deferred because the ServiceNow window moved to "
-                        f"{change_window.window_start.strftime('%Y-%m-%d %H:%M:%S')} UTC"
-                    ).strip()
+                    append_log(
+                        workflow_run,
+                        "Execution deferred because the ServiceNow window moved to "
+                        f"{change_window.window_start.strftime('%Y-%m-%d %H:%M:%S')} UTC",
+                        tidy=True,
+                    )
                     workflow_run.save(update_fields=["log"])
                     self.logger.info(
                         f"Deferred WorkflowRun {workflow_run_id} because the ServiceNow window moved.",
@@ -161,7 +164,7 @@ class ScheduledWorkflowExecutorJob(Job):
                 workflow_run = WorkflowRun.objects.get(pk=workflow_run_id)
                 if workflow_run.status != "canceled":
                     workflow_run.status = "failed"
-                    workflow_run.log += f"\nScheduled execution failed: {e}"
+                    append_log(workflow_run, f"Scheduled execution failed: {e}")
                     workflow_run.save()
                     self.logger.info(
                         f"Updated WorkflowRun {workflow_run_id} status to failed",
