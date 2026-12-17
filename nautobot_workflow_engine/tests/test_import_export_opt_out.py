@@ -21,6 +21,8 @@ ALL_MODELS = [
     models.IssueComment,
     models.IssueOccurrence,
     models.WorkflowOwnership,
+    models.IssueEmailChannel,
+    models.IssueDelivery,
 ]
 SCRIPT_SOURCE_MODELS = [models.WorkflowHelper, models.WorkflowFilterModule]
 

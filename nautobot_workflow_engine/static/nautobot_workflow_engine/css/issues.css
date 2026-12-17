@@ -111,3 +111,15 @@
   color: var(--bs-body-color);
   text-decoration: underline;
 }
+
+/* Links on the grey card headers and in the Settings page's Issues card. Nautobot's link blue is
+   3.5:1 to 3.9:1 there; body colour with an underline keeps them at AA in both themes. */
+a.nwe-email-link {
+  color: var(--bs-body-color);
+  text-decoration: underline;
+}
+
+/* Nautobot mutes plain table headers to 2:1 (light) and 4.3:1 (dark); keep this small table's headers readable. */
+.table.nwe-email-recent > thead > tr > th {
+  color: var(--bs-body-color);
+}

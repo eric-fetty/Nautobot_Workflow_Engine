@@ -1,0 +1,68 @@
+{% extends "generic/object_retrieve.html" %}
+{% load helpers static %}
+
+{% block extra_styles %}
+    <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/status_badges.css' %}?v2">
+    <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/issues.css' %}?v7">
+{% endblock extra_styles %}
+
+{% block extra_buttons %}
+    {% if channel_can_test %}
+    <form method="post" action="{% url 'plugins:nautobot_workflow_engine:issueemailchannel_test' pk=object.pk %}" class="d-inline">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-secondary" title="Send a test email through {{ object.name }} to {{ request.user.email|default:'your address' }}">
+            <span aria-hidden="true" class="mdi mdi-email-fast-outline me-1"></span>Send test
+        </button>
+    </form>
+    {% endif %}
+{% endblock extra_buttons %}
+
+{% block content_left_page %}
+<div class="card mb-3" id="nwe-email-channel">
+    <div class="card-header"><strong>Email channel</strong>
+        {% if channel_in_use %}<span class="badge nwe-badge-success ms-1">In use</span>{% endif %}
+        {% if not object.enabled %}<span class="badge nwe-badge-neutral ms-1">Turned off</span>{% endif %}
+    </div>
+    <table class="table table-hover card-body attr-table mb-0">
+        <tr><td>Name</td><td>{{ object.name }}</td></tr>
+        <tr><td>Description</td><td>{{ object.description|default:"—" }}</td></tr>
+        <tr><td>SMTP server</td><td><code>{{ object.host }}:{{ object.port }}</code></td></tr>
+        <tr><td>Encryption</td><td>{{ object.get_security_display }}{% if object.security != "none" and not object.verify_tls %} <span class="text-body-secondary small">(certificate not checked)</span>{% endif %}</td></tr>
+        <tr><td>From address</td><td>{{ object.from_address }}</td></tr>
+        <tr><td>Sign-in</td><td>{% if object.secrets_group %}<a class="nwe-email-link" href="{{ object.secrets_group.get_absolute_url }}">{{ object.secrets_group }}</a>{% else %}<span class="text-body-secondary">None</span>{% endif %}</td></tr>
+        <tr><td>Timeout</td><td>{{ object.timeout_seconds }} seconds</td></tr>
+        <tr><td>Events</td><td>{% if channel_events %}{{ channel_events|join:", " }}{% else %}All{% endif %}</td></tr>
+        <tr><td>Lowest severity</td><td>{% if object.min_severity %}{{ object.get_min_severity_display }}{% else %}Any{% endif %}</td></tr>
+    </table>
+    <div class="card-body small text-body-secondary border-top">
+        {% if channel_in_use %}Issues & Feedback sends email through this channel.{% else %}Not in use. Pick it under <a class="nwe-email-link" href="{{ settings_url }}">Settings</a>, Issues & Feedback, Send email through.{% endif %}
+    </div>
+</div>
+{% endblock content_left_page %}
+
+{% block content_right_page %}
+{% if channel_recent is not None %}
+<div class="card mb-3" id="nwe-email-channel-recent">
+    <div class="card-header d-flex align-items-center"><strong>Recent emails</strong>
+        <a class="ms-auto small nwe-email-link" href="{% url 'plugins:nautobot_workflow_engine:issuedelivery_list' %}?q={{ object.name|urlencode }}">Email log</a>
+    </div>
+    {% if channel_recent %}
+    <table class="table table-sm mb-0 nwe-email-recent">
+        <thead><tr><th>When</th><th>Issue</th><th>To</th><th>Result</th></tr></thead>
+        <tbody>
+        {% for delivery in channel_recent %}
+            <tr>
+                <td>{{ delivery.created|date:"Y-m-d H:i" }}</td>
+                <td>{% if delivery.issue %}<a class="nwe-email-link" href="{{ delivery.issue.get_absolute_url }}">{{ delivery.issue.reference }}</a>{% else %}Test{% endif %}</td>
+                <td>{{ delivery.recipient|default:"—" }}</td>
+                <td>{{ delivery.get_result_display }}</td>
+            </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    {% else %}
+    <div class="card-body text-body-secondary">Nothing sent through this channel yet.</div>
+    {% endif %}
+</div>
+{% endif %}
+{% endblock content_right_page %}

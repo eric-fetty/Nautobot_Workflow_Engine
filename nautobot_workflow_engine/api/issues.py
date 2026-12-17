@@ -19,10 +19,11 @@ from rest_framework.renderers import JSONRenderer
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from nautobot_workflow_engine import issue_evidence, redaction
+from nautobot_workflow_engine import issue_email, issue_evidence, redaction
 from nautobot_workflow_engine import issues as issue_rules
 from nautobot_workflow_engine.filters import WorkflowIssueFilterSet
 from nautobot_workflow_engine.models import (
+    EMAIL_EVENT_NEW_REPORT,
     ISSUE_KIND_PROBLEM,
     ISSUE_SEVERITY_CHOICES,
     ISSUE_STATUS_CHOICES,
@@ -246,7 +247,9 @@ class WorkflowIssueSerializer(ValidatedModelSerializer):
                 validated_data[name] = redaction.redact_text(validated_data[name])
         if request is not None and request.user.is_authenticated:
             validated_data["reporter"] = request.user
-        return super().create(validated_data)
+        issue = super().create(validated_data)
+        issue_email.notify(issue, EMAIL_EVENT_NEW_REPORT, actor=getattr(request, "user", None))
+        return issue
 
 
 class IssueTriageSerializer(serializers.Serializer):  # pylint: disable=abstract-method

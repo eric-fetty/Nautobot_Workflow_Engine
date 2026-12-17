@@ -120,12 +120,20 @@ DEFAULTS = {
     "run_retention_keep_latest": 0,
     "retention_keep_open_issue_runs": True,
     "retention_open_issue_hold_days": 0,
+    "retention_issue_delivery_days": 90,
+    "retention_closed_issue_days": 0,
     "issues_enabled": False,
     "issues_allow_feature_requests": True,
     "issues_log_excerpt_lines": 200,
     "issues_user_reports_per_hour": 10,
     "issues_auto_report_enabled": False,
     "issues_auto_report_statuses": ["failed", "partial"],
+    "issues_email_enabled": False,
+    "issues_email_channel": "default",
+    "issues_email_detail": "summary",
+    "issues_email_link_base": "",
+    "issues_notify_cooldown_minutes": 60,
+    "issues_max_emails_per_hour": 30,
 }
 
 # Label, help text and the group each setting is shown in on the Settings page.
@@ -239,6 +247,18 @@ SETTING_META = {
         "ever can't keep runs for ever. 0 means no limit.",
         "retention",
     ),
+    "retention_issue_delivery_days": (
+        "Keep the issue email log (days)",
+        "While the cleanup is on, entries in the Issues & Feedback email log older than this are deleted. "
+        "0 keeps them.",
+        "retention",
+    ),
+    "retention_closed_issue_days": (
+        "Delete closed issues after (days)",
+        "While the cleanup is on, issues that were resolved, marked won't fix or duplicate this many days ago are "
+        "deleted with their comments. 0, the default, keeps them.",
+        "retention",
+    ),
     "issues_enabled": (
         "Turn on Issues & Feedback",
         "Off by default. When on, people with the Issues permissions can report problems, see issues and triage "
@@ -270,6 +290,42 @@ SETTING_META = {
     "issues_auto_report_statuses": (
         "Runs that count as failed",
         "Which run results open or update an issue.",
+        "issues",
+    ),
+    "issues_email_enabled": (
+        "Send email notifications",
+        "Off by default. Emails workflow owners about new reports and failures, assignees when they are given an "
+        "issue, and reporters when their issue's status changes. Emails carry a link, never log lines.",
+        "issues",
+    ),
+    "issues_email_channel": (
+        "Send email through",
+        "Nautobot's mail settings (EMAIL_HOST and the related settings in nautobot_config.py), or an email "
+        "channel with its own SMTP server.",
+        "issues",
+    ),
+    "issues_email_detail": (
+        "Email detail",
+        "Summary sends the title, workflow, counts and a link. Full adds the description, the failing step and "
+        "the error type. Log lines and inputs are never emailed.",
+        "issues",
+    ),
+    "issues_email_link_base": (
+        "Address of this Nautobot",
+        "Used to make full links in emails, for example https://nautobot.example.com. Left empty, emails give "
+        "the path to the issue only.",
+        "issues",
+    ),
+    "issues_notify_cooldown_minutes": (
+        "Quiet time per issue (minutes)",
+        "After an email about an issue, the same kind of email about it isn't sent to the same person again "
+        "for this long. 0 turns it off.",
+        "issues",
+    ),
+    "issues_max_emails_per_hour": (
+        "Most emails per hour",
+        "A limit for the whole feature, so a storm of failures can't flood anyone's inbox. Emails over it are "
+        "held back and listed in the email log. 0 means no limit.",
         "issues",
     ),
 }
@@ -392,6 +448,59 @@ def auto_report_statuses():
 def auto_report_enabled():
     """True when Issues & Feedback and its automatic reports are both on."""
     return issues_enabled() and bool(get_setting("issues_auto_report_enabled", False))
+
+
+EMAIL_DETAIL_CHOICES = (("summary", "Summary"), ("full", "Full"))
+EMAIL_CHANNEL_DEFAULT = "default"
+MAX_NOTIFY_COOLDOWN_MINUTES = 10080
+MAX_EMAILS_PER_HOUR = 10000
+MAX_RETENTION_ISSUE_DAYS = 3660
+
+
+def _bounded_int(key, low, high):
+    try:
+        value = int(get_setting(key, DEFAULTS[key]))
+    except (TypeError, ValueError):
+        value = DEFAULTS[key]
+    return max(low, min(value, high))
+
+
+def issue_email_enabled():
+    """True when Issues & Feedback and its email notifications are both on."""
+    return issues_enabled() and bool(get_setting("issues_email_enabled", False))
+
+
+def issue_email_channel_name():
+    """``"default"`` for Nautobot's EMAIL_* settings, or the name of an email channel."""
+    return str(get_setting("issues_email_channel", EMAIL_CHANNEL_DEFAULT) or EMAIL_CHANNEL_DEFAULT).strip()
+
+
+def issue_email_full_detail():
+    """True when emails should carry the description, failing step and error type too."""
+    return str(get_setting("issues_email_detail", "summary")).strip().lower() == "full"
+
+
+def issue_email_link_base():
+    """The configured site address without a trailing slash, or ''."""
+    return str(get_setting("issues_email_link_base", "") or "").strip().rstrip("/")
+
+
+def issue_notify_cooldown_minutes():
+    """Per issue, event and person; 0 turns it off."""
+    return _bounded_int("issues_notify_cooldown_minutes", 0, MAX_NOTIFY_COOLDOWN_MINUTES)
+
+
+def issue_max_emails_per_hour():
+    """Emails the whole feature may send per hour; 0 means no limit."""
+    return _bounded_int("issues_max_emails_per_hour", 0, MAX_EMAILS_PER_HOUR)
+
+
+def issue_cleanup_days():
+    """``(delivery_days, closed_issue_days)`` for the run history cleanup; 0 keeps them."""
+    return (
+        _bounded_int("retention_issue_delivery_days", 0, MAX_RETENTION_ISSUE_DAYS),
+        _bounded_int("retention_closed_issue_days", 0, MAX_RETENTION_ISSUE_DAYS),
+    )
 
 
 def open_issue_hold():

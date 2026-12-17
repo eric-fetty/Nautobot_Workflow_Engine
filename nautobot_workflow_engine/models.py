@@ -1042,3 +1042,146 @@ class WorkflowOwnership(ChangeLoggedModel, BaseModel):
         """Who, and their role."""
         who = self.user.get_username() if self.user_id else f"group {self.group.name}"
         return f"{who} ({self.get_role_display()}) of {self.workflow}"
+
+
+EMAIL_SECURITY_STARTTLS = "starttls"
+EMAIL_SECURITY_CHOICES = (
+    (EMAIL_SECURITY_STARTTLS, "STARTTLS"),
+    ("ssl", "SSL/TLS from the start"),
+    ("none", "None (plain text)"),
+)
+
+EMAIL_EVENT_NEW_REPORT = "new_report"
+EMAIL_EVENT_NEW_FAILURE = "new_failure"
+EMAIL_EVENT_REPEAT = "repeat"
+EMAIL_EVENT_REGRESSION = "regression"
+EMAIL_EVENT_ASSIGNED = "assigned"
+EMAIL_EVENT_STATUS_CHANGED = "status_changed"
+EMAIL_EVENT_TEST = "test"
+# Events an issue can send. "test" is only for the Send test buttons.
+EMAIL_EVENT_CHOICES = (
+    (EMAIL_EVENT_NEW_REPORT, "New report"),
+    (EMAIL_EVENT_NEW_FAILURE, "New failed-run issue"),
+    (EMAIL_EVENT_REPEAT, "Failure seen 10 or 100 times"),
+    (EMAIL_EVENT_REGRESSION, "Reopened as a regression"),
+    (EMAIL_EVENT_ASSIGNED, "Assigned"),
+    (EMAIL_EVENT_STATUS_CHANGED, "Status changed"),
+)
+EMAIL_DELIVERY_EVENT_CHOICES = (*EMAIL_EVENT_CHOICES, (EMAIL_EVENT_TEST, "Test email"))
+
+EMAIL_RESULT_SENT = "sent"
+EMAIL_RESULT_FAILED = "failed"
+EMAIL_RESULT_COOLDOWN = "cooldown"
+EMAIL_RESULT_CAPPED = "capped"
+EMAIL_RESULT_NO_ADDRESS = "no_address"
+EMAIL_RESULT_CHOICES = (
+    (EMAIL_RESULT_SENT, "Sent"),
+    (EMAIL_RESULT_FAILED, "Failed"),
+    (EMAIL_RESULT_COOLDOWN, "Held back: cooldown"),
+    (EMAIL_RESULT_CAPPED, "Held back: hourly limit"),
+    (EMAIL_RESULT_NO_ADDRESS, "Not sent: no email address"),
+)
+
+
+class IssueEmailChannel(ChangeLoggedModel, BaseModel):
+    """A named SMTP server for Issues & Feedback email, used instead of Nautobot's own EMAIL_* settings.
+
+    Only non-secret settings are stored here. The user name and password come from a Nautobot
+    Secrets Group (Generic access, Username and Password secrets), the same way AWX credentials do.
+    The Settings page picks which channel sends; ``events`` and ``min_severity`` narrow what it sends.
+    """
+
+    # Nautobot 3.3's Import Objects job offers every app model by default. Channels hold mail server settings that are tested from their own page. Keep it out of bulk import.
+    is_importable_model = False
+
+    name = models.CharField(max_length=100, unique=True)
+    description = models.CharField(max_length=200, blank=True)
+    enabled = models.BooleanField(default=True)
+    host = models.CharField(max_length=255, help_text="The SMTP server, for example smtp.example.com.")
+    port = models.PositiveIntegerField(default=587)
+    security = models.CharField(max_length=10, choices=EMAIL_SECURITY_CHOICES, default=EMAIL_SECURITY_STARTTLS)
+    verify_tls = models.BooleanField(
+        default=True,
+        help_text="Check the server's certificate. Turn off only for a test server with its own certificate.",
+    )
+    from_address = models.EmailField(max_length=254, help_text="The sender address, for example nautobot@example.com.")
+    secrets_group = models.ForeignKey(
+        "extras.SecretsGroup",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+        help_text="Optional. A Secrets Group with Generic Username and Password secrets for SMTP sign-in.",
+    )
+    timeout_seconds = models.PositiveSmallIntegerField(default=10)
+    events = models.JSONField(default=list, blank=True, help_text="Events this channel sends. Empty sends all of them.")
+    min_severity = models.CharField(
+        max_length=10,
+        choices=(("", "Any"), *ISSUE_SEVERITY_CHOICES),
+        blank=True,
+        default="",
+        help_text="Send only for issues at this severity or higher.",
+    )
+
+    class Meta:
+        """By name."""
+
+        ordering = ["name"]
+
+    def __str__(self):
+        """The channel's name."""
+        return self.name
+
+    def get_absolute_url(self, api=False):
+        """Return the channel page (or its REST URL)."""
+        from django.urls import reverse
+
+        if api:
+            return reverse("plugins-api:nautobot_workflow_engine-api:issueemailchannel-detail", kwargs={"pk": self.pk})
+        return reverse("plugins:nautobot_workflow_engine:issueemailchannel", kwargs={"pk": self.pk})
+
+
+class IssueDelivery(BaseModel):
+    """One email the Issues feature sent, held back or failed to send: who, why and what happened.
+
+    Not change-logged, like IssueOccurrence. Read by the hourly limit and the cooldown, and kept
+    for ``retention_issue_delivery_days`` by the run history cleanup. ``error`` is redacted and short.
+    """
+
+    # Nautobot 3.3's Import Objects job offers every app model by default. Deliveries are written by the engine. Keep it out of bulk import.
+    is_importable_model = False
+
+    issue = models.ForeignKey(
+        WorkflowIssue, null=True, blank=True, on_delete=models.CASCADE, related_name="email_deliveries"
+    )
+    created = models.DateTimeField(auto_now_add=True, db_index=True)
+    event = models.CharField(max_length=20, choices=EMAIL_DELIVERY_EVENT_CHOICES)
+    user = models.ForeignKey(
+        dj_settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    recipient = models.CharField(max_length=254, blank=True)
+    channel_name = models.CharField(max_length=100, blank=True, help_text="The channel used, or 'default'.")
+    result = models.CharField(max_length=20, choices=EMAIL_RESULT_CHOICES)
+    subject = models.CharField(max_length=200, blank=True)
+    error = models.CharField(max_length=500, blank=True)
+
+    class Meta:
+        """Newest first."""
+
+        ordering = ["-created"]
+        verbose_name_plural = "issue deliveries"
+        indexes = [models.Index(fields=["result", "created"], name="nwe_delivery_result_idx")]
+
+    def __str__(self):
+        """Event, recipient and result."""
+        who = self.recipient or (self.user.get_username() if self.user_id else "nobody")
+        return f"{self.get_event_display()} to {who}: {self.get_result_display()}"
+
+    def get_absolute_url(self, api=False):
+        """The email log, filtered to this issue (deliveries have no page of their own), or the REST URL."""
+        from django.urls import reverse
+
+        if api:
+            return reverse("plugins-api:nautobot_workflow_engine-api:issuedelivery-detail", kwargs={"pk": self.pk})
+        url = reverse("plugins:nautobot_workflow_engine:issuedelivery_list")
+        return f"{url}?issue={self.issue_id}" if self.issue_id else url

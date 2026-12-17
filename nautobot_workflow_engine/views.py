@@ -2654,6 +2654,12 @@ class WorkflowEngineSettingsView(AdminRequiredMixin, GenericView):
                 "issues_list_url": reverse("plugins:nautobot_workflow_engine:workflowissue_list")
                 if get_setting("issues_enabled", False)
                 else "",
+                "email_channels_url": reverse("plugins:nautobot_workflow_engine:issueemailchannel_list")
+                if get_setting("issues_enabled", False)
+                else "",
+                "email_log_url": reverse("plugins:nautobot_workflow_engine:issuedelivery_list")
+                if get_setting("issues_enabled", False)
+                else "",
             },
         )
 

@@ -13,8 +13,11 @@ import json
 
 from django.utils import timezone
 
-from . import issue_evidence, redaction
+from . import issue_email, issue_evidence, redaction
 from .models import (
+    EMAIL_EVENT_ASSIGNED,
+    EMAIL_EVENT_NEW_REPORT,
+    EMAIL_EVENT_STATUS_CHANGED,
     ISSUE_KIND_AUTO_FAILURE,
     ISSUE_KIND_CHOICES,
     ISSUE_KIND_FEATURE_REQUEST,
@@ -90,7 +93,9 @@ def create_report(user, *, kind, title, description="", expected="", actual="", 
     }
     if run is not None:
         fields.update(issue_evidence.capture(run, user))
-    return WorkflowIssue.objects.create(**fields)
+    issue = WorkflowIssue.objects.create(**fields)
+    issue_email.notify(issue, EMAIL_EVENT_NEW_REPORT, actor=user)
+    return issue
 
 
 def can_view_debug_log(user, run):
@@ -138,6 +143,7 @@ def apply_triage(issue, changes, user, *, agent_name=""):
     status_labels = dict(ISSUE_STATUS_CHOICES)
     severity_labels = dict(ISSUE_SEVERITY_CHOICES)
     now = timezone.now()
+    old_status, old_assignee_id = issue.status, issue.assignee_id
     new_status = changes.get("status", issue.status)
     if "status" in changes and new_status != issue.status:
         lines.append(f"Status: {status_labels.get(issue.status)} → {status_labels.get(new_status)}")
@@ -166,6 +172,11 @@ def apply_triage(issue, changes, user, *, agent_name=""):
         return []
     issue.save()
     add_comment(issue, user, "\n".join(lines), kind="status_change", agent_name=agent_name)
+    # Emails go out after the change is saved, and only while email is on. They never fail the change.
+    if issue.assignee_id and issue.assignee_id != old_assignee_id:
+        issue_email.notify(issue, EMAIL_EVENT_ASSIGNED, actor=user)
+    if issue.status != old_status:
+        issue_email.notify(issue, EMAIL_EVENT_STATUS_CHANGED, actor=user, detail={"old_status": old_status})
     return lines
 
 

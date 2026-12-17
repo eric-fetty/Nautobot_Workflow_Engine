@@ -3,6 +3,7 @@
 from django.urls import path
 from nautobot.apps.api import OrderedDefaultRouter
 
+from .email import IssueDeliveryViewSet, IssueEmailChannelTestView, IssueEmailChannelViewSet
 from .freezes import ChangeFreezePreviewView, ChangeFreezeStatusView, ChangeFreezeViewSet
 from .issues import IssueBundleView, IssueCommentsView, IssueSchemaView, WorkflowIssueViewSet
 from .run_code import RunCodeUsedView
@@ -27,6 +28,8 @@ router = OrderedDefaultRouter()
 router.register("workflows", WorkflowViewSet, basename="workflow")
 router.register("change-freezes", ChangeFreezeViewSet)
 router.register("issues", WorkflowIssueViewSet)
+router.register("email-channels", IssueEmailChannelViewSet)
+router.register("email-deliveries", IssueDeliveryViewSet)
 
 workflow_draft = WorkflowViewSet.as_view({"put": "draft", "delete": "draft"})
 workflow_publish = WorkflowViewSet.as_view({"post": "publish_revision"})
@@ -54,6 +57,7 @@ urlpatterns = [
     path("issues/schema/", IssueSchemaView.as_view(), name="workflowissue-schema"),
     path("issues/<uuid:pk>/bundle/", IssueBundleView.as_view(), name="workflowissue-bundle"),
     path("issues/<uuid:pk>/comments/", IssueCommentsView.as_view(), name="workflowissue-comments"),
+    path("email-channels/<uuid:pk>/test/", IssueEmailChannelTestView.as_view(), name="issueemailchannel-test"),
     path("runs/<uuid:pk>/code-used/", RunCodeUsedView.as_view(), name="workflowrun-code-used"),
     path("git/webhook/<uuid:repository_id>/", GitWebhookView.as_view(), name="git-webhook"),
     path("builder/schema/", BuilderSchemaView.as_view(), name="builder-schema"),

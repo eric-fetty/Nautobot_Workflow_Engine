@@ -1,0 +1,22 @@
+{% autoescape off %}{{ reference }}: {{ title }}
+{{ headline }}
+
+Workflow:  {{ workflow|default:"—" }}
+Kind:      {{ kind }}
+Severity:  {{ severity }}
+Status:    {{ status }}{% if count > 1 %}
+Seen:      {{ count }} times{% if last_seen %}, last at {{ last_seen|date:"Y-m-d H:i e" }}{% endif %}{% endif %}{% if full %}{% if revision %}
+Revision:  {{ revision }}{% endif %}{% if step %}
+Step:      {{ step }}{% if phase %} ({{ phase }}){% endif %}{% endif %}{% if error_type %}
+Error:     {{ error_type }}{% endif %}{% if description %}
+
+{{ description }}{% endif %}{% endif %}
+
+Open the issue: {{ link }}{% if not full_link %}
+(The path is on your Nautobot. An admin can set "Address of this Nautobot" on the Workflow Engine Settings page for full links.){% endif %}
+
+Log lines and inputs are never sent by email. Open the issue to see what you have access to.
+{% if reason %}{{ reason }}
+{% endif %}-- 
+Nautobot Workflow Engine, Issues & Feedback
+{% endautoescape %}

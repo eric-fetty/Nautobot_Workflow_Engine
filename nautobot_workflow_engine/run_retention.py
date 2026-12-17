@@ -163,6 +163,32 @@ def held_for_issues(now=None):
     return held
 
 
+def issue_records(now=None):
+    """Querysets of what the cleanup removes besides runs: ``(email log entries, closed issues)``.
+
+    Email log entries older than "Keep the issue email log" and issues closed (resolved, won't fix or
+    duplicate) longer ago than "Delete closed issues after". A setting of 0 keeps them.
+    """
+    from .models import ISSUE_CLOSED_STATUSES, IssueDelivery, WorkflowIssue
+    from .settings_helpers import issue_cleanup_days
+
+    now = now or timezone.now()
+    delivery_days, closed_days = issue_cleanup_days()
+    deliveries = (
+        IssueDelivery.objects.filter(created__lt=now - dt.timedelta(days=delivery_days))
+        if delivery_days
+        else IssueDelivery.objects.none()
+    )
+    closed = (
+        WorkflowIssue.objects.filter(status__in=ISSUE_CLOSED_STATUSES)
+        .annotate(closed_at=Coalesce("resolved_at", "last_updated"))
+        .filter(closed_at__lt=now - dt.timedelta(days=closed_days))
+        if closed_days
+        else WorkflowIssue.objects.none()
+    )
+    return deliveries, closed
+
+
 def eligible_runs(policy, now=None, *, held_only=False):
     """Runs the policy would remove now, whether or not it is enabled.
 
@@ -214,7 +240,13 @@ def preview(policy=None, now=None):
         "newest": span["newest"],
         "cutoff": policy.cutoff(now),
         "held": held_count(policy, now),
+        **_issue_record_counts(now),
     }
+
+
+def _issue_record_counts(now):
+    deliveries, closed = issue_records(now)
+    return {"deliveries": deliveries.count(), "closed_issues": closed.count()}
 
 
 def preview_text(result):
@@ -224,8 +256,18 @@ def preview_text(result):
     kept = ""
     if held:
         kept = f" {held} older {'run is' if held == 1 else 'runs are'} kept because open issues point to {'it' if held == 1 else 'them'}."
+    extra = []
+    if result.get("closed_issues"):
+        count = result["closed_issues"]
+        extra.append(f"{count} closed {'issue' if count == 1 else 'issues'}")
+    if result.get("deliveries"):
+        count = result["deliveries"]
+        extra.append(f"{count} email log {'entry' if count == 1 else 'entries'}")
+    if extra:
+        kept += f" Also deleted: {' and '.join(extra)}."
     if not result["total"]:
-        return f"No finished runs are older than {when}, so nothing would be deleted.{kept}"
+        nothing = "no runs" if extra else "nothing"
+        return f"No finished runs are older than {when}, so {nothing} would be deleted.{kept}"
     labels = dict(TERMINAL_STATUS_CHOICES)
     parts = ", ".join(
         f"{count} {labels.get(status, status).lower()}" for status, count in sorted(result["by_status"].items())
@@ -254,6 +296,8 @@ def run_cleanup(policy=None, *, dry_run=False, trigger="scheduled", log=None, no
     if not policy.enabled and not dry_run:
         log("Run history cleanup is turned off on the Settings page, so nothing was removed.")
         return result
+
+    result.update(_clean_issue_records(now, dry_run, log))
 
     if not policy.statuses:
         log("No statuses are selected for cleanup, so nothing was removed.")
@@ -318,6 +362,30 @@ def run_cleanup(policy=None, *, dry_run=False, trigger="scheduled", log=None, no
             policy=policy.as_dict(),
         )
     return result
+
+
+def _clean_issue_records(now, dry_run, log):
+    """Delete (or count, on a dry run) old email log entries and long-closed issues."""
+    deliveries, closed = issue_records(now)
+    if dry_run:
+        counts = {"deliveries_removed": deliveries.count(), "closed_issues_removed": closed.count()}
+    else:
+        from .models import IssueDelivery, WorkflowIssue
+
+        # Deleting by primary key, since the closed-issue queryset is annotated.
+        closed_removed = WorkflowIssue.objects.filter(pk__in=list(closed.values_list("pk", flat=True)))
+        counts = {
+            "closed_issues_removed": closed_removed.delete()[1].get(WorkflowIssue._meta.label, 0),
+            "deliveries_removed": IssueDelivery.objects.filter(pk__in=deliveries.values("pk"))
+            .delete()[1]
+            .get(IssueDelivery._meta.label, 0),
+        }
+    verb = "Would remove" if dry_run else "Removed"
+    if counts["closed_issues_removed"]:
+        log(f"{verb} {counts['closed_issues_removed']} closed issues with their comments.")
+    if counts["deliveries_removed"]:
+        log(f"{verb} {counts['deliveries_removed']} old entries from the issue email log.")
+    return counts
 
 
 def last_cleanup():

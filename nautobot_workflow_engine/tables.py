@@ -5,7 +5,15 @@ from django.utils.html import format_html
 from nautobot.apps.tables import BaseTable, TagColumn
 
 from . import freezes as freeze_rules
-from .models import ChangeFreeze, Workflow, WorkflowIssue, WorkflowRun
+from .models import (
+    EMAIL_EVENT_CHOICES,
+    ChangeFreeze,
+    IssueDelivery,
+    IssueEmailChannel,
+    Workflow,
+    WorkflowIssue,
+    WorkflowRun,
+)
 
 # Matches the status badges on the Run history page.
 RUN_STATUS_BADGES = {
@@ -265,3 +273,87 @@ class WorkflowIssueTable(BaseTable):
     def render_severity(self, record):
         """Severity badge."""
         return issue_severity_badge(record)
+
+
+# Delivery results use the same contrast-checked badge classes.
+DELIVERY_RESULT_BADGES = {
+    "sent": ("nwe-badge-success", "mdi-email-check-outline"),
+    "failed": ("nwe-badge-danger", "mdi-email-alert-outline"),
+    "cooldown": ("nwe-badge-neutral", "mdi-timer-sand"),
+    "capped": ("nwe-badge-warning", "mdi-email-lock-outline"),
+    "no_address": ("nwe-badge-neutral", "mdi-email-off-outline"),
+}
+
+
+def delivery_result_badge(delivery):
+    """The coloured result badge for one issue email."""
+    css, icon = DELIVERY_RESULT_BADGES.get(delivery.result, ("nwe-badge-neutral", "mdi-help"))
+    return format_html(
+        '<span class="badge {}" data-delivery-result="{}"><i class="mdi {}"></i> {}</span>',
+        css,
+        delivery.result,
+        icon,
+        delivery.get_result_display(),
+    )
+
+
+class IssueEmailChannelTable(BaseTable):
+    """Email channels."""
+
+    pk = tables.CheckBoxColumn()
+    name = tables.Column(linkify=True)
+    enabled = tables.BooleanColumn()
+    host = tables.Column(verbose_name="SMTP server")
+    port = tables.Column()
+    security = tables.Column(verbose_name="Encryption")
+    from_address = tables.Column(verbose_name="From")
+    secrets_group = tables.Column(verbose_name="Sign-in")
+    events = tables.Column(verbose_name="Events")
+
+    class Meta(BaseTable.Meta):
+        """Meta class for IssueEmailChannelTable."""
+
+        model = IssueEmailChannel
+        fields = ("pk", "name", "enabled", "host", "port", "security", "from_address", "secrets_group", "events")
+        default_columns = fields
+
+    def render_events(self, record):
+        """All, or the chosen events."""
+        if not record.events:
+            return "All"
+        labels = dict(EMAIL_EVENT_CHOICES)
+        return ", ".join(labels.get(event, event) for event in record.events)
+
+
+class IssueDeliveryTable(BaseTable):
+    """The issue email log, newest first."""
+
+    created = tables.DateTimeColumn(verbose_name="When", format="M d, Y H:i:s")
+    issue = tables.Column(linkify=True, verbose_name="Issue")
+    event = tables.Column()
+    recipient = tables.Column(verbose_name="To", empty_values=())
+    result = tables.Column()
+    channel_name = tables.Column(verbose_name="Channel")
+    subject = tables.Column()
+    error = tables.Column(verbose_name="Error")
+
+    class Meta(BaseTable.Meta):
+        """Meta class for IssueDeliveryTable."""
+
+        model = IssueDelivery
+        fields = ("created", "issue", "event", "recipient", "result", "channel_name", "subject", "error")
+        default_columns = ("created", "issue", "event", "recipient", "result", "channel_name", "error")
+
+    def render_issue(self, record):
+        """WFI-42."""
+        return record.issue.reference
+
+    def render_result(self, record):
+        """Result badge."""
+        return delivery_result_badge(record)
+
+    def render_recipient(self, record):
+        """The address, or the user who has none."""
+        if record.recipient:
+            return record.recipient
+        return format_html('<span class="text-body-secondary">{} (no address)</span>', record.user or "—")

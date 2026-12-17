@@ -43,9 +43,13 @@ organization's policies. Runs are kept until an administrator turns on the optio
 ## Issues & Feedback
 
 The optional [Issues & Feedback](issues.md) tracker is off by default and stores issues and
-comments in Nautobot's own database. It opens no network connection and sends nothing to the
-maintainers or anyone else. Issue pages, exports and the REST API redact secrets on the way
-out, and the log lines on an issue need the **View debug logs** permission.
+comments in Nautobot's own database. It sends nothing to the maintainers or anyone else. Its
+only network connection is email, after an administrator turns on **Send email notifications**:
+to the SMTP server in Nautobot's `EMAIL_*` settings, or to an email channel's server with its
+sign-in read from a Nautobot Secrets Group. Emails carry the issue's reference, title, workflow,
+counts and a link, never log lines or inputs, and go only to the workflow's owners, the
+assignee and the reporter. Issue pages, exports, emails and the REST API redact secrets on the
+way out, and the log lines on an issue need the **View debug logs** permission.
 
 ## Run logs
 

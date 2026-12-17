@@ -3,6 +3,11 @@
 
 {% block title %}Workflow Engine settings{% endblock %}
 
+{% block extra_styles %}
+    {{ block.super }}
+    <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/issues.css' %}?v7">
+{% endblock extra_styles %}
+
 {% block content %}
 <form action="." method="post" class="h-100 vstack nwe-settings">
     {% csrf_token %}
@@ -60,7 +65,21 @@
                         </div>
                         <div class="mt-1">
                             Agents read issues through the REST API at <code>/api/plugins/workflow-engine/issues/</code>.
-                            {% if issues_list_url %}See the <a href="{{ issues_list_url }}">Issues</a> list.{% endif %}
+                            {% if issues_list_url %}See the <a class="nwe-email-link" href="{{ issues_list_url }}">Issues</a> list.{% endif %}
+                        </div>
+                        <div class="mt-2" id="nwe-issues-email-extra">
+                            Email goes only to workflow owners, assignees and reporters, carries a link instead of log
+                            lines, and is held back past the hourly limit.
+                            {% if email_channels_url %}<a class="nwe-email-link" href="{{ email_channels_url }}">Email channels</a> ·
+                            <a class="nwe-email-link" href="{{ email_log_url }}">Email log</a>{% endif %}
+                            <div class="mt-1">
+                                {# Belongs to the small form after this one, so Enter in a field still saves the settings. #}
+                                <button type="submit" class="btn btn-sm btn-outline-secondary nwe-settings-test-email"
+                                        form="nwe-email-test-form"
+                                        title="Uses the saved settings. Save first if you changed Send email through.">
+                                    <span aria-hidden="true" class="mdi mdi-email-fast-outline me-1"></span>Send a test email to {{ request.user.email|default:"me" }}
+                                </button>
+                            </div>
                         </div>
                     </div>
                     {% endif %}
@@ -85,10 +104,13 @@
         </a>
     </div>
 </form>
+<form method="post" action="{% url 'plugins:nautobot_workflow_engine:issue_email_test' %}" id="nwe-email-test-form" class="d-none">
+    {% csrf_token %}
+</form>
 {% endblock %}
 
 {% block javascript %}
     {{ block.super }}
-    <script type="module" src="{% static 'nautobot_workflow_engine/js/settings/retention.js' %}?v2"></script>
-    <script type="module" src="{% static 'nautobot_workflow_engine/js/settings/issues.js' %}?v3"></script>
+    <script type="module" src="{% static 'nautobot_workflow_engine/js/settings/retention.js' %}?v3"></script>
+    <script type="module" src="{% static 'nautobot_workflow_engine/js/settings/issues.js' %}?v4"></script>
 {% endblock javascript %}

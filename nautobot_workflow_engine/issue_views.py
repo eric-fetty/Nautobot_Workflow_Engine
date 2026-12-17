@@ -294,6 +294,28 @@ class ReportProblemView(View):
         return run
 
 
+def _email_summary(user, issue):
+    """``{"sent": n, "other": n, "url": ...}`` for people who may read the email log, or None."""
+    from django.db.models import Count, Q
+
+    from .models import EMAIL_RESULT_SENT, IssueDelivery
+
+    if not user.has_perm("nautobot_workflow_engine.view_issuedelivery"):
+        return None
+    counts = (
+        IssueDelivery.objects.restrict(user, "view")
+        .filter(issue=issue)
+        .aggregate(sent=Count("pk", filter=Q(result=EMAIL_RESULT_SENT)), total=Count("pk"))
+    )
+    if not counts["total"]:
+        return None
+    return {
+        "sent": counts["sent"],
+        "other": counts["total"] - counts["sent"],
+        "url": f"{reverse('plugins:nautobot_workflow_engine:issuedelivery_list')}?issue={issue.pk}",
+    }
+
+
 class WorkflowIssueUIViewSet(  # pylint: disable=abstract-method
     ObjectListViewMixin,
     ObjectDetailViewMixin,
@@ -362,6 +384,7 @@ class WorkflowIssueUIViewSet(  # pylint: disable=abstract-method
                 "issue_can_comment": issue_rules.can_comment(request.user, instance),
                 "issue_can_triage": issue_rules.can_triage(request.user, instance),
                 "issue_can_assign_to_me": issue_rules.can_assign_to_me(request.user, instance),
+                "issue_emails": _email_summary(request.user, instance),
             }
         )
         return context
