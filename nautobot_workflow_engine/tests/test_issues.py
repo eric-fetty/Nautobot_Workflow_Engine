@@ -451,7 +451,7 @@ class IssueApiTestCase(_IssuesOn, TestCase):
 
     def test_schema(self):
         schemas = self.api(self.reporter).get(f"{API}/issues/schema/").json()
-        self.assertEqual(set(schemas), {"bundle", "report", "triage", "comment"})
+        self.assertEqual(set(schemas), {"bundle", "report", "triage", "comment", "link_fix"})
         self.assertNotIn("auto_failure", schemas["report"]["properties"]["kind"]["enum"])
         one = self.api(self.reporter).get(f"{API}/issues/schema/?document=bundle").json()
         self.assertEqual(one["title"], "Workflow Engine issue bundle")
