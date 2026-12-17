@@ -19,6 +19,8 @@ ALL_MODELS = [
     models.ChangeFreeze,
     models.WorkflowIssue,
     models.IssueComment,
+    models.IssueOccurrence,
+    models.WorkflowOwnership,
 ]
 SCRIPT_SOURCE_MODELS = [models.WorkflowHelper, models.WorkflowFilterModule]
 
@@ -76,5 +78,7 @@ class ImportExportOptOutTestCase(TestCase):
                 "changefreeze",
                 "workflowissue",
                 "issuecomment",
+                "issueoccurrence",
+                "workflowownership",
             },
         )

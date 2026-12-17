@@ -51,6 +51,10 @@ _CONSTANCE_FIELD_TYPES = {
     "issues_allow_feature_requests": bool,
     "issues_log_excerpt_lines": int,
     "issues_user_reports_per_hour": int,
+    "issues_auto_report_enabled": bool,
+    "issues_auto_report_statuses": "optional_json_field",
+    "retention_keep_open_issue_runs": bool,
+    "retention_open_issue_hold_days": int,
 }
 
 
@@ -84,16 +88,23 @@ class WorkflowEngineConfig(NautobotAppConfig):
     def ready(self):
         """Connect database-ready handlers after the app is fully loaded."""
         super().ready()
-        from django.db.models.signals import post_init, post_migrate, post_save
+        from django.db.models.signals import post_delete, post_init, post_migrate, post_save, pre_delete
         from nautobot.apps import nautobot_database_ready
 
+        from .auto_report import remember_status, report_on_save, snapshot_before_delete
         from .default_permissions import ensure_default_permissions, ensure_issue_permissions
-        from .models import WorkflowRun
+        from .models import WorkflowOwnership, WorkflowRun
+        from .owners import owners_changed
         from .run_index import reindex_on_save, remember_inputs
         from .signals import enable_required_jobs
 
         post_init.connect(remember_inputs, sender=WorkflowRun, dispatch_uid="nwe_run_index_remember")
         post_save.connect(reindex_on_save, sender=WorkflowRun, dispatch_uid="nwe_run_index_save")
+        # Issues & Feedback: automatic issues (own switch, off by default) and kept excerpts.
+        post_init.connect(remember_status, sender=WorkflowRun, dispatch_uid="nwe_auto_report_remember")
+        post_save.connect(report_on_save, sender=WorkflowRun, dispatch_uid="nwe_auto_report_save")
+        pre_delete.connect(snapshot_before_delete, sender=WorkflowRun, dispatch_uid="nwe_issue_snapshot")
+        post_delete.connect(owners_changed, sender=WorkflowOwnership, dispatch_uid="nwe_owners_changed")
 
         nautobot_database_ready.connect(enable_required_jobs, sender=self)
         nautobot_database_ready.connect(ensure_default_permissions, sender=self)

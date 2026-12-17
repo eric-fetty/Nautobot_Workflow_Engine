@@ -139,10 +139,35 @@ def current_policy():
     )
 
 
-def eligible_runs(policy, now=None):
+def held_for_issues(now=None):
+    """Q for runs kept because an open issue points to them, or None when nothing is held.
+
+    Held: the first or latest run of an open issue, and the runs of its recent repeats. Only while
+    Issues & Feedback and "Keep runs that open issues point to" are on. Runs older than the
+    hold limit (days, 0 = no limit) are no longer held.
+    """
+    from .models import ISSUE_CLOSED_STATUSES, IssueOccurrence, WorkflowIssue
+    from .settings_helpers import open_issue_hold
+
+    on, days = open_issue_hold()
+    if not on:
+        return None
+    open_issues = WorkflowIssue.objects.exclude(status__in=ISSUE_CLOSED_STATUSES)
+    held = (
+        Q(pk__in=open_issues.filter(first_run__isnull=False).values("first_run"))
+        | Q(pk__in=open_issues.filter(last_run__isnull=False).values("last_run"))
+        | Q(pk__in=IssueOccurrence.objects.filter(issue__in=open_issues, run__isnull=False).values("run"))
+    )
+    if days:
+        held &= Q(ended_at__gte=(now or timezone.now()) - dt.timedelta(days=days))
+    return held
+
+
+def eligible_runs(policy, now=None, *, held_only=False):
     """Runs the policy would remove now, whether or not it is enabled.
 
-    Callers decide whether to act on it; see :func:`run_cleanup`.
+    Callers decide whether to act on it; see :func:`run_cleanup`. Runs held for open issues are
+    left out; ``held_only`` returns just those instead (for the "kept for open issues" count).
     """
     statuses = [status for status in policy.statuses if status in TERMINAL_STATUSES]
     cutoff = policy.cutoff(now)
@@ -162,7 +187,15 @@ def eligible_runs(policy, now=None):
                 queryset = queryset.exclude(workflow_id=workflow_id)
             else:
                 queryset = queryset.exclude(Q(workflow_id=workflow_id) & Q(started__gte=newest[-1]))
-    return queryset
+    held = held_for_issues(now)
+    if held_only:
+        return queryset.filter(held) if held is not None else queryset.none()
+    return queryset.exclude(held) if held is not None else queryset
+
+
+def held_count(policy, now=None):
+    """How many runs the policy would otherwise remove that are kept for open issues."""
+    return eligible_runs(policy, now, held_only=True).count()
 
 
 def preview(policy=None, now=None):
@@ -180,14 +213,19 @@ def preview(policy=None, now=None):
         "oldest": span["oldest"],
         "newest": span["newest"],
         "cutoff": policy.cutoff(now),
+        "held": held_count(policy, now),
     }
 
 
 def preview_text(result):
     """One plain sentence for a :func:`preview` result, for the Settings page."""
     when = f"{result['cutoff']:%Y-%m-%d}"
+    held = result.get("held") or 0
+    kept = ""
+    if held:
+        kept = f" {held} older {'run is' if held == 1 else 'runs are'} kept because open issues point to {'it' if held == 1 else 'them'}."
     if not result["total"]:
-        return f"No finished runs are older than {when}, so nothing would be deleted."
+        return f"No finished runs are older than {when}, so nothing would be deleted.{kept}"
     labels = dict(TERMINAL_STATUS_CHOICES)
     parts = ", ".join(
         f"{count} {labels.get(status, status).lower()}" for status, count in sorted(result["by_status"].items())
@@ -195,7 +233,7 @@ def preview_text(result):
     noun = "run" if result["total"] == 1 else "runs"
     return (
         f"{result['total']} {noun} finished before {when} would be deleted ({parts}). "
-        f"The oldest finished {result['oldest']:%Y-%m-%d}."
+        f"The oldest finished {result['oldest']:%Y-%m-%d}.{kept}"
     )
 
 
@@ -224,6 +262,10 @@ def run_cleanup(policy=None, *, dry_run=False, trigger="scheduled", log=None, no
     by_status, by_workflow = Counter(), Counter()
     oldest = newest = None
     queryset = eligible_runs(policy, now)
+    held = held_count(policy, now)
+    result["held"] = held
+    if held:
+        log(f"Kept {held} runs that open issues point to.")
 
     if dry_run:
         for row in queryset.order_by().values("status", "workflow__name").annotate(total=Count("pk")):

@@ -5,7 +5,7 @@ const toggle = form && form.querySelector('input[name="run_retention_enabled"]')
 const line = document.getElementById("nwe-retention-preview");
 
 if (form && toggle && line) {
-    const detailNames = ["run_retention_age", "run_retention_unit", "run_retention_statuses", "run_retention_keep_latest"];
+    const detailNames = ["run_retention_age", "run_retention_unit", "run_retention_statuses", "run_retention_keep_latest", "retention_keep_open_issue_runs", "retention_open_issue_hold_days"];
     const detailInputs = detailNames.flatMap((name) => Array.from(form.querySelectorAll(`[name="${name}"]`)));
     const rows = detailNames
         .map((name) => document.getElementById(`id_${name}-container`))

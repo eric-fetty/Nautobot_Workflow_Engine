@@ -1032,7 +1032,7 @@ def _execute_phase_actions(workflow_run, ctx, phase, fail_fast=False):
             rendered_when = env.from_string(cond).render(_prepare_context(ctx))
         except Exception as exc:
             any_failed = True
-            result = {"status": "failed", "return_value": None, "error": str(exc)}
+            result = {"status": "failed", "return_value": None, "error": str(exc), "error_type": type(exc).__name__}
             append_log(workflow_run, f"[{phase}] Action '{action.name}' failed while evaluating when: {exc}")
             workflow_run.save(update_fields=["log"])
             ctx["results"][action.name] = result
@@ -1068,7 +1068,7 @@ def _execute_phase_actions(workflow_run, ctx, phase, fail_fast=False):
                 workflow_run.save(update_fields=["log"])
         except Exception as exc:
             any_failed = True
-            result = {"status": "failed", "return_value": None, "error": str(exc)}
+            result = {"status": "failed", "return_value": None, "error": str(exc), "error_type": type(exc).__name__}
             append_log(workflow_run, f"[{phase}] Action '{action.name}' failed: {exc}\n{traceback.format_exc()}")
             workflow_run.save(update_fields=["log"])
 

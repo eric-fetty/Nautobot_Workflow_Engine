@@ -28,6 +28,8 @@ from .models import ISSUE_LOG_SOURCE_DEBUG, WorkflowIssue
 from .settings_helpers import issue_log_excerpt_lines, issue_reports_per_hour
 
 MAX_INPUTS_BYTES = 32_000
+# A deleted run leaves at most this much of its excerpt on each issue.
+MAX_SNAPSHOT_BYTES = 64_000
 PHASE_ORDER = ("pre", "main", "post")
 _NOT_FAILED = frozenset({"success", "skipped", "pending", "running"})
 # The last line of a Python traceback: "ValueError: VLAN 4100 is outside 1-4094" or "KeyError".
