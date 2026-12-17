@@ -180,6 +180,8 @@ class PublishAndGitApplyFixLinkingTest(_IssuesOn, TestCase):
             self.wf, self.rev1 = services.publish(
                 user=self.author,
                 definition=self.definition,
+                workflow=None,
+                base_revision=None,
                 commit_summary="Initial publish",
             )
         self.issue_ref = WorkflowIssue.objects.create(
@@ -235,6 +237,7 @@ class PublishAndGitApplyFixLinkingTest(_IssuesOn, TestCase):
                 user=self.author,
                 definition=updated,
                 workflow=self.wf,
+                base_revision=self.rev1.number,
                 commit_summary=f"Fixes {self.issue_ref.reference}",
             )
         self.assertEqual(saved.published_revision_id, rev.pk)
@@ -276,9 +279,12 @@ class ReporterNoticeAndEmailTest(_IssuesOn, TestCase):
         self.reporter = User.objects.create_user(username="nt-rep", password="pw", email="rep@example.com")
         self.assignee = User.objects.create_user(username="nt-ass", password="pw", email="ass@example.com")
         self.triager = User.objects.create_user(username="nt-tri", password="pw", email="tri@example.com")
-        grant(self.reporter, ["view"], [Workflow, WorkflowIssue])
+        grant(self.reporter, ["view", "run"], [Workflow])
+        grant(self.reporter, ["view"], [WorkflowIssue])
         grant(self.triager, ["view", "change"], [Workflow, WorkflowIssue])
-        self.issue = failed_issue(self.wf, self.reporter, assignee=self.assignee, title="Notice test issue")
+        self.issue = failed_issue(
+            self.wf, self.reporter, reporter=self.reporter, assignee=self.assignee, title="Notice test issue"
+        )
 
     def test_link_fix_sends_single_fix_linked_email_without_duplicate_status_changed(self):
         mail.outbox.clear()
@@ -301,7 +307,7 @@ class ReporterNoticeAndEmailTest(_IssuesOn, TestCase):
     def test_launch_page_shows_reporter_notice_only_to_reporter(self):
         issue_rules.link_fix(self.issue, self.rev1, self.triager)
         other_user = User.objects.create_user(username="nt-other", password="pw")
-        grant(other_user, ["view"], [Workflow])
+        grant(other_user, ["view", "run"], [Workflow])
 
         launch_url = reverse("plugins:nautobot_workflow_engine:workflow_launch", kwargs={"key": self.wf.key})
 
@@ -384,8 +390,9 @@ class LaunchKnownIssuesBannerTest(_IssuesOn, TestCase):
         _make_revision(self.wf, 1, state=WorkflowRevision.STATE_PUBLISHED, publish_live=True)
         self.with_view = User.objects.create_user(username="bn-view", password="pw")
         self.no_issue_perm = User.objects.create_user(username="bn-plain", password="pw")
-        grant(self.with_view, ["view"], [Workflow, WorkflowIssue])
-        grant(self.no_issue_perm, ["view"], [Workflow])
+        grant(self.with_view, ["view", "run"], [Workflow])
+        grant(self.with_view, ["view"], [WorkflowIssue])
+        grant(self.no_issue_perm, ["view", "run"], [Workflow])
         self.url = reverse("plugins:nautobot_workflow_engine:workflow_launch", kwargs={"key": self.wf.key})
 
     def test_banner_excludes_feature_requests_questions_and_closed_issues(self):
