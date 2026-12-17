@@ -5,7 +5,7 @@
     <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/status_badges.css' %}?v2">
   {{ block.super }}
   <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/nwe.css' %}?v33">
-  <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/launch.css' %}?v34">
+  <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/launch.css' %}?v36">
 {% endblock extra_styles %}
 {% block breadcrumbs %}
   <li class="breadcrumb-item"><a href="{% url 'plugins:nautobot_workflow_engine:workflows_list' %}">Workflows</a></li>
@@ -108,6 +108,9 @@
           <p class="nwe-muted small mb-0">No runs yet.</p>
         {% endif %}
         <a class="nwe-link" href="{% url 'plugins:nautobot_workflow_engine:workflow_run_list' %}?workflow={{ workflow.key|urlencode }}"><i class="mdi mdi-history" aria-hidden="true"></i> Run history</a>
+        {% if report_problem_url %}
+          <a class="nwe-link" id="nwe-report-problem" href="{{ report_problem_url }}"><i class="mdi mdi-flag-outline" aria-hidden="true"></i> Report a problem</a>
+        {% endif %}
       </section>
     </aside>
   </div>

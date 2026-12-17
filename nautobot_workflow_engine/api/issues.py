@@ -12,15 +12,15 @@ from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from nautobot.apps.api import ModelViewSet, ValidatedModelSerializer
 from rest_framework import serializers, status
-from rest_framework.exceptions import MethodNotAllowed, NotFound, PermissionDenied, ValidationError
+from rest_framework.exceptions import MethodNotAllowed, NotFound, PermissionDenied, Throttled, ValidationError
 from rest_framework.negotiation import BaseContentNegotiation
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.renderers import JSONRenderer
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from nautobot_workflow_engine import issue_evidence, redaction
 from nautobot_workflow_engine import issues as issue_rules
-from nautobot_workflow_engine import redaction
 from nautobot_workflow_engine.filters import WorkflowIssueFilterSet
 from nautobot_workflow_engine.models import (
     ISSUE_KIND_PROBLEM,
@@ -89,6 +89,9 @@ class WorkflowIssueSerializer(ValidatedModelSerializer):
     run = serializers.PrimaryKeyRelatedField(
         queryset=WorkflowRun.objects.all(), required=False, allow_null=True, write_only=True
     )
+    # Runs have no REST endpoint of their own, so Nautobot's default link for a relation can't be built.
+    first_run = serializers.PrimaryKeyRelatedField(read_only=True)
+    last_run = serializers.PrimaryKeyRelatedField(read_only=True)
     reporter = serializers.SlugRelatedField(slug_field="username", read_only=True)
     assignee = serializers.SlugRelatedField(slug_field="username", read_only=True)
     resolved_by = serializers.SlugRelatedField(slug_field="username", read_only=True)
@@ -224,13 +227,19 @@ class WorkflowIssueSerializer(ValidatedModelSerializer):
                     {"run": "That run belongs to a different workflow. Leave out workflow, or pick a run of it."}
                 )
             attrs["workflow"] = run.workflow
-            attrs["first_run"] = run
-            attrs["last_run"] = run
+            # The server records the evidence from the run; nothing the caller sent is used for it.
+            request = self.context.get("request")
+            attrs.update(issue_evidence.capture(run, getattr(request, "user", None)))
         return super().validate(attrs)
 
     def create(self, validated_data):
-        """Record the reporter. Redact what they typed."""
+        """Record the reporter. Redact what they typed. Stop a flood of reports from one person."""
         request = self.context.get("request")
+        if request is not None and request.user.is_authenticated:
+            try:
+                issue_evidence.check_report_limit(request.user)
+            except issue_evidence.ReportLimitReached as exc:
+                raise Throttled(detail=str(exc)) from exc
         validated_data.setdefault("kind", ISSUE_KIND_PROBLEM)
         for name in ("title", "description", "expected", "actual"):
             if name in validated_data:

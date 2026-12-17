@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% load static %}
+{% load form_helpers %}
+
+{% block title %}Report a problem{% endblock title %}
+
+{% block extra_styles %}
+    {{ block.super }}
+    <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/nwe.css' %}?v33">
+    <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/issues.css' %}?v5">
+{% endblock extra_styles %}
+
+{% block breadcrumbs %}
+    <li class="breadcrumb-item"><a href="{% url 'plugins:nautobot_workflow_engine:workflows_list' %}">Workflows</a></li>
+    <li class="breadcrumb-item active" aria-current="page"><span>Report a problem</span></li>
+{% endblock breadcrumbs %}
+
+{% block page_title %}{% endblock page_title %}
+
+{% block content %}
+<div class="nwe-ui nwe-report" id="nwe-report">
+    <header class="nwe-report-head">
+        <h1>Report a problem</h1>
+        <p class="nwe-muted mb-0">Tell us what went wrong, or what you'd like changed. The people who look after this workflow will see it.</p>
+    </header>
+
+    <form method="post" class="nwe-report-grid" novalidate>
+        {% csrf_token %}
+        <div class="nwe-report-main">
+            {% if form.non_field_errors %}
+                <div class="alert alert-danger" role="alert" id="nwe-report-errors">{% for error in form.non_field_errors %}<div>{{ error }}</div>{% endfor %}</div>
+            {% endif %}
+            {{ form.run }}
+            <div class="card mb-3">
+                <div class="card-body">
+                    <fieldset class="nwe-report-kinds mb-3">
+                        <legend class="nwe-report-legend">{{ form.kind.label }}</legend>
+                        {% for radio in form.kind %}
+                            <div class="form-check">
+                                {{ radio.tag }}
+                                <label class="form-check-label" for="{{ radio.id_for_label }}">{{ radio.choice_label }}</label>
+                            </div>
+                        {% endfor %}
+                        {% for error in form.kind.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+                    </fieldset>
+                    {% if run %}
+                        <div class="mb-10 d-md-flex justify-content-center">
+                            <label class="col-md-3 col-form-label">Workflow</label>
+                            <div class="col-md-9 pt-2"><a href="{% url 'plugins:nautobot_workflow_engine:workflow_launch' key=run.workflow.key %}">{{ run.workflow.name }}</a></div>
+                        </div>
+                    {% else %}
+                        {% render_field form.workflow %}
+                    {% endif %}
+                    {% render_field form.title %}
+                    {% render_field form.actual %}
+                    {% render_field form.expected %}
+                    {% render_field form.description %}
+                </div>
+            </div>
+            <div class="nwe-report-foot">
+                <button type="submit" class="btn nwe-btn-accent"><i class="mdi mdi-send-outline" aria-hidden="true"></i> Send report</button>
+                <a class="btn nwe-btn" href="{% if run %}{% url 'plugins:nautobot_workflow_engine:workflow_run' pk=run.pk %}{% else %}{% url 'plugins:nautobot_workflow_engine:workflows_list' %}{% endif %}">Cancel</a>
+            </div>
+        </div>
+
+        <aside class="nwe-report-side" aria-label="What is sent with your report">
+            <section class="nwe-report-card" id="nwe-report-attached">
+                <div class="nwe-kicker">What is sent with your report</div>
+                {% if run %}
+                    <ul class="nwe-report-list">
+                        <li>The run <a href="{% url 'plugins:nautobot_workflow_engine:workflow_run' pk=run.pk %}">{{ run.pk|truncatechars:8 }}</a> and the workflow revision it used{% if run.revision_number %} (revision {{ run.revision_number }}){% endif %}.</li>
+                        {% if preview.step %}<li>The step that failed: <strong>{{ preview.step }}</strong>.</li>{% endif %}
+                        <li>The values entered for the run, with passwords and tokens hidden.</li>
+                        {% if preview.has_log %}
+                            <li>Where the failure is in the run's technical log. {% if can_see_log %}{{ preview.count }} line{{ preview.count|pluralize }} {{ preview.count|pluralize:"is,are" }} attached.{% else %}Only people with the “View debug logs” permission can read those lines; you don't see them here.{% endif %}</li>
+                        {% endif %}
+                    </ul>
+                    {% if can_see_log and preview.text %}
+                        <details class="nwe-report-lines" id="nwe-report-lines">
+                            <summary>Show the log lines ({{ preview.lines }})</summary>
+                            <pre class="nwe-report-pre" tabindex="0">{{ preview.text }}</pre>
+                        </details>
+                    {% endif %}
+                {% else %}
+                    <p class="small mb-0">Nothing from a run is attached. To include a run's details, open the run and choose <strong>Report a problem</strong> there.</p>
+                {% endif %}
+                <p class="nwe-muted small mt-2 mb-0">Passwords, tokens and keys are hidden before anything is saved. You can send up to {% if limit %}{{ limit }} report{{ limit|pluralize }} an hour{% else %}as many reports as you need{% endif %}.</p>
+            </section>
+        </aside>
+    </form>
+</div>
+{% endblock content %}

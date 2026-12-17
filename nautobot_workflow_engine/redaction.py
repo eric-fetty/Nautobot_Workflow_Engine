@@ -30,10 +30,13 @@ SECRET_KEY_PARTS = (
 )
 
 # A pattern for secret-looking names, not a secret itself.
+# Only a name's first character may start a match, and the runs of name characters either side of the
+# keyword are bounded. Otherwise the match is quadratic on a long unbroken string, and a person can send
+# 10,000 characters of free text.
 _SENSITIVE_NAME_RE = (
-    r"[A-Za-z0-9_.-]*"
+    r"(?<![A-Za-z0-9_.-])[A-Za-z0-9_.-]{0,100}"
     r"(?:password|passwd|secret|token|api[_-]?key|access[_-]?key|credential|auth|cookie|session|private[_-]?key)"
-    r"[A-Za-z0-9_.-]*"
+    r"[A-Za-z0-9_.-]{0,100}"
 )
 
 _PATTERNS = (
@@ -47,7 +50,7 @@ _PATTERNS = (
     re.compile(r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b"),
 )
 # user:password@ in URLs. The scheme and host stay readable.
-_URL_USERINFO = re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)[^\s/@:]+:[^\s/@]+@")
+_URL_USERINFO = re.compile(r"(?i)\b([a-z][a-z0-9+.-]{0,31}://)[^\s/@:]+:[^\s/@]+@")
 # name=value, name: value and "name": "value" where the name looks secret.
 _PAIR = re.compile(
     r"""(?ix)
@@ -121,7 +124,7 @@ _CODE_PATTERNS = (
 )
 _CODE_LITERAL = re.compile(
     r"""(?ix)
-    (?P<name>[A-Za-z0-9_.-]*(?:password|passwd|secret|token|api[_-]?key|access[_-]?key|credential|private[_-]?key)[A-Za-z0-9_.-]*
+    (?P<name>(?<![A-Za-z0-9_.-])[A-Za-z0-9_.-]{0,100}(?:password|passwd|secret|token|api[_-]?key|access[_-]?key|credential|private[_-]?key)[A-Za-z0-9_.-]{0,100}
         ["']?\s*[:=](?!=)\s*)
     (?P<quote>["'])(?P<value>[^"'\n]+)(?P=quote)
     """

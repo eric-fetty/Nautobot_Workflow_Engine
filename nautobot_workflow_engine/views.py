@@ -58,6 +58,7 @@ from .freezes import (
     starting_soon_for,
     window_at,
 )
+from .issues import report_url
 from .launch_ui import launch_context, option_meta, related_for_meta
 from .models import GIT_STATUS_CHOICES, Workflow, WorkflowHelper, WorkflowInput, WorkflowRevision, WorkflowRun
 from .run_inputs import run_input_rows
@@ -1304,6 +1305,7 @@ class WorkflowRunDetailView(ObjectView):
         context["can_cancel_run"] = can_cancel(request.user, instance)
         context["input_rows"] = run_input_rows(instance, request.user)
         context["steps_panel"] = run_step_panel(instance)
+        context["report_problem_url"] = report_url(request.user, run=instance)
         context.update(_run_log_context(request.user, instance))
         context["status_badge"] = STATUS_BADGE_MAP.get(
             instance.status,

@@ -18,6 +18,8 @@ router.register("issues", issue_views.WorkflowIssueUIViewSet)
 urlpatterns = [
     # Old address of the Settings page, kept so bookmarks still work.
     path("config/", RedirectView.as_view(pattern_name="plugins:nautobot_workflow_engine:config"), name="config_legacy"),
+    # Before the router, so "report" isn't read as an issue id.
+    path("issues/report/", issue_views.ReportProblemView.as_view(), name="workflowissue_report"),
     # "workflow_catalog" resolves first: Nautobot maps a view name's "workflow_" prefix to the Workflow
     # model, which the header search's live results need on this page. Links keep using workflows_list.
     path("workflows_list/", views.WorkflowListView.as_view(), name="workflow_catalog"),

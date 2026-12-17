@@ -9,11 +9,10 @@ It is **off** until an administrator turns it on, and it never sends anything ou
 Nautobot: there is no telemetry, no phone-home and no outbound connection.
 
 !!! note "What is in this release"
-    This is the foundation: the issue records, the Issues list and issue page, triage,
-    comments, the permissions, the REST API, and the agent bundle and its schema. The
-    **Report a problem** link on the launch and run pages, automatic issues for failed runs,
-    workflow owners and email notifications follow in the next changes of the same release.
-    Until then, issues are created through the REST API.
+    The issue records, the Issues list and issue page, triage, comments, the permissions, the
+    REST API, the agent bundle and its schema, and the **Report a problem** form on the launch
+    and run pages. Automatic issues for failed runs, workflow owners and email notifications
+    follow in the next changes of the same release.
 
 ## Turning it on
 
@@ -26,6 +25,7 @@ you tick it.
 | Turn on Issues & Feedback | `issues_enabled` | Off | Shows **Workflows → Issues** to people with the Issues permissions and turns on the REST endpoints. While it is off the pages and endpoints answer 404. |
 | Accept feature requests | `issues_allow_feature_requests` | On | Offers **Feature request** alongside **Problem** and **Question**. |
 | Log lines shown on an issue | `issues_log_excerpt_lines` | 200 | How many lines of the run's log an issue shows, to people allowed to see it. The last lines are kept, since the failure and traceback are at the end. 0 shows none; at most 2000. |
+| Reports one person can send per hour | `issues_user_reports_per_hour` | 10 | Stops one person, or a script using their token, from flooding the list. The next report is refused with a plain message (HTTP 429 on the API) until an hour has passed since the oldest of those reports. 0 means no limit; at most 1000. |
 
 Like every setting, each key can be fixed in `PLUGINS_CONFIG["nautobot_workflow_engine"]` in
 `nautobot_config.py`, which locks it on the page.
@@ -48,6 +48,40 @@ are on, since it also controls the Debug Log on run pages (see
 A constraint such as `{"workflow__category": "Networking"}` on Triage or View issues limits
 which issues a group sees. A reporter's issue stays visible to them however the others are
 set, but its log lines are not, so a report is never a side door around the Debug Log.
+
+## Reporting a problem
+
+**Report a problem** appears for people with the **Report issues** permission while the
+feature is on: on the run page, next to **Run Again**, and on the workflow's launch page under
+**About this workflow**. Both open the same form, at `issues/report/` under the Workflow Engine pages. The person also needs to be allowed to view the run or workflow they report on. From a run
+the form already knows the workflow and the run; from a launch page it knows only the workflow.
+
+The person chooses **Problem**, **Question** or **Feature request** (the last only while
+*Accept feature requests* is on), gives a short title, and describes what happened and what they
+expected. Free text is redacted and cut to 10,000 characters before it is saved.
+
+**What is attached is taken by the server from the run, never from the form.** The form has no
+fields for it, and a request that sends them is ignored:
+
+- the workflow, the run and the workflow revision it ran;
+- the first step that failed and its phase;
+- the run's inputs, with secrets hidden and capped at 32 KB;
+- a **pointer** to the lines of the run's Debug Log that explain the failure. The log text is
+  not copied into the issue; it is read from the run when someone with **View debug logs** opens
+  the issue, redacted again. The pointer starts at the failed step's last "Starting action"
+  line (or, for a run with no failed step, its last `ERROR:` line) and covers up to *Log lines
+  shown on an issue* lines ending where the failure's output ends, so the traceback is kept.
+  A run that did not fail has no pointer.
+
+**The Debug Log stays behind View debug logs.** A reporter without that permission gets the
+pointer but never the text: the form tells them the lines are attached but not shown to them,
+the issue page does not show the excerpt, and the one value taken from the log, the exception
+class (`error_type`), is saved only when the reporter has the permission. A reporter with the
+permission sees the redacted lines on the form before sending, and everyone who sends a report
+sees plainly what goes with it.
+
+Reports from the form and from the REST API share the same code, so the API gets the same
+evidence and the same limit.
 
 ## The Issues list and the issue page
 
@@ -82,8 +116,10 @@ contains *password*, *secret*, *token*, *key*, *credential*, *auth*, *cookie*, *
 values, JWTs, cloud access key IDs, the user and password in URLs, and `name=value` pairs whose
 name looks secret. Reports are redacted when saved, and everything is redacted again on the way
 out. Since 1.8 both run logs are also redacted as they are written, so secrets never reach the
-database (see [Debug Log and Run Records](debug_log.md)). Evidence such as inputs and log lines is captured by the server only: the API ignores
-evidence fields in a request, so a report can't be forged.
+database (see [Debug Log and Run Records](debug_log.md)). Evidence such as inputs and log lines is captured by the server only: the form and the API ignore
+evidence fields in a request, so a report can't be forged. The rules are tested against a corpus
+of made-up secrets, and against long unbroken input to keep them fast, since every log line and
+every report passes through them.
 
 ## REST API
 
@@ -106,6 +142,10 @@ curl -s -X POST -H "Authorization: Token $TOKEN" -H "Content-Type: application/j
   -d '{"title": "VLAN step fails for DAL1", "workflow": "provision-vlan",
        "expected": "VLAN is created", "actual": "Run failed at step 2"}'
 ```
+
+Add `"run": "<run id>"` to attach a run you can see: the server then takes the workflow, steps,
+inputs and log pointer from it (`first_run` and `last_run` come back in the response). When the
+person has sent their hourly limit the answer is `429` with a plain message.
 
 Validation errors name the field and say how to fix it, for example
 `{"kind": ["“auto_failure” can't be reported. Use one of: problem, feature_request, question. ..."]}`.

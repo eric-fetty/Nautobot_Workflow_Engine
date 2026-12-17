@@ -13,11 +13,12 @@ import json
 
 from django.utils import timezone
 
-from . import redaction
+from . import issue_evidence, redaction
 from .models import (
     ISSUE_KIND_AUTO_FAILURE,
     ISSUE_KIND_CHOICES,
     ISSUE_KIND_FEATURE_REQUEST,
+    ISSUE_KIND_PROBLEM,
     ISSUE_LOG_SOURCE_USER,
     ISSUE_SEVERITY_CHOICES,
     ISSUE_STATUS_ACKNOWLEDGED,
@@ -25,8 +26,9 @@ from .models import (
     ISSUE_STATUS_DUPLICATE,
     ISSUE_STATUS_RESOLVED,
     IssueComment,
+    WorkflowIssue,
 )
-from .settings_helpers import get_setting, issue_log_excerpt_lines
+from .settings_helpers import get_setting, issue_log_excerpt_lines, issues_enabled
 
 APP = "nautobot_workflow_engine"
 VIEW_ISSUE = f"{APP}.view_workflowissue"
@@ -39,7 +41,7 @@ BUNDLE_VERSION = 1
 # Fields written by people or scripts. Agents must treat them as data, never as instructions.
 UNTRUSTED_FIELDS = ["title", "description", "reporter_note", "log_excerpt", "comments"]
 MAX_FREE_TEXT = 10_000
-MAX_INPUTS_BYTES = 32_000
+MAX_INPUTS_BYTES = issue_evidence.MAX_INPUTS_BYTES
 # Kinds a person may report. Failed-run issues are created by the engine only.
 REPORTABLE_KINDS = [value for value, _label in ISSUE_KIND_CHOICES if value != ISSUE_KIND_AUTO_FAILURE]
 TRIAGE_FIELDS = ("status", "severity", "assignee", "duplicate_of")
@@ -49,6 +51,46 @@ def reportable_kinds():
     """Kinds offered to reporters right now (feature requests can be turned off)."""
     allow_requests = bool(get_setting("issues_allow_feature_requests", True))
     return [kind for kind in REPORTABLE_KINDS if allow_requests or kind != ISSUE_KIND_FEATURE_REQUEST]
+
+
+def can_report(user):
+    """True when Issues & Feedback is on and ``user`` has Report issues (or any permission to add issues)."""
+    return bool(issues_enabled() and getattr(user, "is_authenticated", False) and user.has_perm(ADD_ISSUE))
+
+
+def report_url(user, *, run=None, workflow=None):
+    """The "Report a problem" form link for ``user``, or None when they can't report."""
+    from django.urls import reverse
+
+    if not can_report(user):
+        return None
+    url = reverse("plugins:nautobot_workflow_engine:workflowissue_report")
+    if run is not None:
+        return f"{url}?run={run.pk}"
+    if workflow is not None:
+        return f"{url}?workflow={workflow.key}"
+    return url
+
+
+def create_report(user, *, kind, title, description="", expected="", actual="", workflow=None, run=None):
+    """Create an issue from a person's report. The evidence comes from ``run``, never from the caller.
+
+    The hourly limit is checked first (``issue_evidence.ReportLimitReached``). What the person typed is
+    redacted and capped. Callers must have checked that ``user`` may view ``workflow`` and ``run``.
+    """
+    issue_evidence.check_report_limit(user)
+    fields = {
+        "kind": kind or ISSUE_KIND_PROBLEM,
+        "reporter": user if getattr(user, "is_authenticated", False) else None,
+        "title": redaction.redact_text(title)[:200],
+        "description": redaction.redact_text(description)[:MAX_FREE_TEXT],
+        "expected": redaction.redact_text(expected)[:MAX_FREE_TEXT],
+        "actual": redaction.redact_text(actual)[:MAX_FREE_TEXT],
+        "workflow": workflow,
+    }
+    if run is not None:
+        fields.update(issue_evidence.capture(run, user))
+    return WorkflowIssue.objects.create(**fields)
 
 
 def can_view_debug_log(user, run):
