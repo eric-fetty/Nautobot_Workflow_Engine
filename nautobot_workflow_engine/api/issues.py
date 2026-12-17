@@ -440,6 +440,46 @@ class IssueCommentsView(APIView):
         return Response(IssueCommentSerializer(comment).data, status=status.HTTP_201_CREATED)
 
 
+class IssueLinkFixView(APIView):
+    """POST a fixing workflow revision for an issue. Never auto-resolves the issue."""
+
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(request=OpenApiTypes.OBJECT, responses={200: WorkflowIssueSerializer})
+    def post(self, request, pk):
+        """Link a workflow revision: revision (number or UUID), optional note and agent_name."""
+        issue = _visible_issue(request, pk)
+        if not issue_rules.can_link_fix(request.user, issue):
+            raise PermissionDenied(
+                "You need Triage issues or to be an owner of this workflow to link a fixing revision."
+            )
+        data = request.data if isinstance(request.data, dict) else {}
+        unknown = sorted(set(data) - {"revision", "note", "agent_name"})
+        if unknown:
+            raise ValidationError(
+                {
+                    name: "Unknown field. Link a fix with revision (number or UUID), and optional note and agent_name."
+                    for name in unknown
+                }
+            )
+        if "revision" not in data:
+            raise ValidationError(
+                {"revision": "Provide the workflow revision number (for example 4) or revision UUID that fixes this."}
+            )
+        note = str(data.get("note") or "").strip()
+        if len(note) > issue_rules.MAX_FIX_NOTE:
+            raise ValidationError({"note": f"Keep notes under {issue_rules.MAX_FIX_NOTE} characters."})
+        agent_name = str(data.get("agent_name") or "").strip()
+        if len(agent_name) > 100:
+            raise ValidationError({"agent_name": "Keep the agent name under 100 characters."})
+        try:
+            issue_rules.link_fix(issue, data.get("revision"), request.user, agent_name=agent_name, note=note)
+        except issue_rules.LinkFixError as exc:
+            raise ValidationError({exc.field: exc.message}) from exc
+        issue.refresh_from_db()
+        return Response(WorkflowIssueSerializer(issue, context={"request": request}).data)
+
+
 class IssueSchemaView(APIView):
     """JSON Schema of the bundle and of the report, triage and comment bodies."""
 
@@ -458,4 +498,4 @@ class IssueSchemaView(APIView):
         return Response(schemas)
 
 
-__all__ = ("IssueBundleView", "IssueCommentsView", "IssueSchemaView", "WorkflowIssueViewSet")
+__all__ = ("IssueBundleView", "IssueCommentsView", "IssueLinkFixView", "IssueSchemaView", "WorkflowIssueViewSet")

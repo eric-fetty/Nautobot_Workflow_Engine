@@ -256,6 +256,7 @@ again on the way out. Emails are plain text with a minimal HTML part.
 | Reopened as a regression | The workflow's owners and the assignee |
 | Assigned | The new assignee |
 | Status changed | The reporter and the assignee |
+| Fix linked | The reporter and the assignee |
 
 - **Owners** are the workflow's [owners](#workflow-owners) with the role **Owner**, including
   members of owner groups. **Backups** get the owners' emails only when no owner has an email
@@ -323,6 +324,51 @@ GET                  /api/plugins/workflow-engine/email-deliveries/?issue=<id>&r
 
 The test endpoint needs change permission on the channel and sends to `to` (or `recipient`), or to your
 own address when neither is given. A blank or invalid address is a 400 error. It answers `{"ok": true|false, "detail": "..."}`.
+
+## Fix linking and reporter notices
+
+Linking a workflow revision to an issue records `fixed_in_revision` without ever auto-resolving
+the issue. Resolving is always a person's action after verifying the fix.
+
+### How fixes are linked
+
+1. **Issue page:** Anyone with **Triage issues** or ownership of the workflow can pick a revision
+   in the **Fixed in revision** row of the issue summary and submit **Link fix** (or **Update fix**).
+2. **REST API:**
+   ```
+   POST /api/plugins/workflow-engine/issues/<id>/link-fix/
+   {"revision": 4, "note": "Guard against empty VLAN list", "agent_name": "fix-bot"}
+   ```
+   Accepts a positive revision number (`4` or `"r4"`) or a revision UUID belonging to the issue's
+   workflow, plus optional `note` and `agent_name`. The JSON Schema is available at
+   `GET /api/plugins/workflow-engine/issues/schema/?document=link_fix`.
+3. **Publishing and Git sync:** Whenever a workflow revision is published from the builder
+   (`services.publish`) or applied from Git sync, the engine checks after commit for:
+   - explicit issue references such as `WFI-42` in the publish comment or Git commit message (for
+     issues belonging to that workflow), and
+   - open issues on that workflow whose `fixed_in_revision` already points at the revision being
+     published (for example, a draft revision linked earlier).
+
+   Linked open issues move to **Fix published** (still open) with a system timeline entry. Errors
+   in fix linking are logged and swallowed so publishing and Git sync never fail because of an
+   issue hook.
+
+### Reporter notices
+
+- **In-app:** The issue detail page shows a fix-linked or resolution notice banner, and the
+  workflow's Launch page shows a one-line update banner to the reporter of any recently fixed or
+  resolved issue on that workflow (linking to the issue only when the reporter has **View issues**).
+- **Email:** When email notifications are enabled, linking a fix sends one `fix_linked` email to
+  the reporter and assignee (never the person who linked it), respecting quiet time, hourly cap,
+  and redaction rules without sending a duplicate `status_changed` email.
+
+### Known-issues banner on the Launch page
+
+While **Issues & Feedback** is on, a workflow's Launch page shows a one-line **Known issues**
+banner whenever the workflow has open **Problem** or **Failed run** issues (feature requests and
+questions are excluded). Users with **View issues** get a link to the workflow's open issues list;
+other users see only the plain count so private issue details are never exposed. When the feature
+is off, no banner is rendered.
 
 ## Data and retention
 

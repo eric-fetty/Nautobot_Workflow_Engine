@@ -10,14 +10,20 @@ copying it. The excerpt is shown only to people who may see the Debug Log, cappe
 """
 
 import json
+import logging
+import re
+import uuid
+from datetime import timedelta
 
 from django.utils import timezone
 
-from . import issue_email, issue_evidence, redaction
+from . import issue_email, issue_evidence, owners, redaction
 from .models import (
     EMAIL_EVENT_ASSIGNED,
+    EMAIL_EVENT_FIX_LINKED,
     EMAIL_EVENT_NEW_REPORT,
     EMAIL_EVENT_STATUS_CHANGED,
+    ISSUE_CLOSED_STATUSES,
     ISSUE_KIND_AUTO_FAILURE,
     ISSUE_KIND_CHOICES,
     ISSUE_KIND_FEATURE_REQUEST,
@@ -27,10 +33,14 @@ from .models import (
     ISSUE_STATUS_ACKNOWLEDGED,
     ISSUE_STATUS_CHOICES,
     ISSUE_STATUS_DUPLICATE,
+    ISSUE_STATUS_FIX_PUBLISHED,
     ISSUE_STATUS_RESOLVED,
     IssueComment,
     WorkflowIssue,
+    WorkflowRevision,
 )
+
+logger = logging.getLogger(__name__)
 from .settings_helpers import get_setting, issue_log_excerpt_lines, issues_enabled
 
 APP = "nautobot_workflow_engine"
@@ -47,7 +57,21 @@ MAX_FREE_TEXT = 10_000
 MAX_INPUTS_BYTES = issue_evidence.MAX_INPUTS_BYTES
 # Kinds a person may report. Failed-run issues are created by the engine only.
 REPORTABLE_KINDS = [value for value, _label in ISSUE_KIND_CHOICES if value != ISSUE_KIND_AUTO_FAILURE]
+KNOWN_ISSUE_KINDS = (ISSUE_KIND_PROBLEM, ISSUE_KIND_AUTO_FAILURE)
 TRIAGE_FIELDS = ("status", "severity", "assignee", "duplicate_of")
+ISSUE_REF_RE = re.compile(r"\bWFI-(\d+)\b", re.IGNORECASE)
+MAX_FIX_NOTE = 500
+REPORTER_NOTICE_DAYS = 14
+
+
+class LinkFixError(ValueError):
+    """Validation error when linking a workflow revision to an issue."""
+
+    def __init__(self, field, message):
+        """Record the field name and plain-language message suggesting a fix."""
+        super().__init__(message)
+        self.field = field
+        self.message = message
 
 
 def reportable_kinds():
@@ -108,6 +132,13 @@ def can_view_debug_log(user, run):
 def can_triage(user, issue):
     """True when ``user`` may change the issue's status, severity and assignee."""
     return getattr(user, "is_authenticated", False) and user.has_perm(CHANGE_ISSUE, issue)
+
+
+def can_link_fix(user, issue):
+    """True when ``user`` may link a fixing revision: triagers and owners of the issue's workflow."""
+    if not getattr(user, "is_authenticated", False):
+        return False
+    return can_triage(user, issue) or owners.is_owner(user, issue.workflow)
 
 
 def can_comment(user, issue):
@@ -178,6 +209,265 @@ def apply_triage(issue, changes, user, *, agent_name=""):
     if issue.status != old_status:
         issue_email.notify(issue, EMAIL_EVENT_STATUS_CHANGED, actor=user, detail={"old_status": old_status})
     return lines
+
+
+def extract_issue_numbers(text):
+    """Return unique positive issue numbers referenced as ``WFI-<n>`` in ``text``, in order."""
+    if not text:
+        return []
+    seen = set()
+    numbers = []
+    for match in ISSUE_REF_RE.finditer(str(text)):
+        num = int(match.group(1))
+        if num > 0 and num not in seen:
+            seen.add(num)
+            numbers.append(num)
+    return numbers
+
+
+def _is_published_revision(issue, revision):
+    """True when ``revision`` is published (currently live, superseded after publish, or has published_at)."""
+    if revision.state in (WorkflowRevision.STATE_PUBLISHED, WorkflowRevision.STATE_SUPERSEDED):
+        return True
+    if revision.published_at is not None:
+        return True
+    return bool(issue.workflow and issue.workflow.published_revision_id == revision.pk)
+
+
+def resolve_fix_revision(issue, value):
+    """Resolve a revision number (e.g. ``4`` or ``"r4"``) or revision UUID belonging to ``issue.workflow``."""
+    workflow = issue.workflow
+    if workflow is None:
+        raise LinkFixError(
+            "revision",
+            "This issue isn't attached to a workflow (or the workflow was deleted), so no revision can be linked.",
+        )
+    if isinstance(value, WorkflowRevision):
+        if value.workflow_id != workflow.pk:
+            raise LinkFixError(
+                "revision",
+                f"Revision r{value.number} belongs to a different workflow, not “{workflow.name}”. "
+                "Pick a revision from this issue's workflow.",
+            )
+        return value
+    if value is None or (isinstance(value, str) and not value.strip()) or isinstance(value, bool):
+        raise LinkFixError(
+            "revision",
+            f"Give a revision number or id from workflow “{workflow.name}”, for example 3 or its revision UUID.",
+        )
+
+    found = None
+    raw = str(value).strip()
+    num_text = raw[1:] if raw[:1].lower() == "r" and raw[1:].isdigit() else raw
+    if isinstance(value, int) and value > 0:
+        found = WorkflowRevision.objects.filter(workflow=workflow, number=value).first()
+    elif num_text.isdigit() and int(num_text) > 0:
+        found = WorkflowRevision.objects.filter(workflow=workflow, number=int(num_text)).first()
+    else:
+        try:
+            uid = uuid.UUID(raw)
+        except ValueError as exc:
+            raise LinkFixError(
+                "revision",
+                f"“{raw[:60]}” isn't a revision number or UUID. Pass a positive revision number (like 3) "
+                "or a revision UUID.",
+            ) from exc
+        found = WorkflowRevision.objects.filter(workflow=workflow, pk=uid).first()
+        if found is None and WorkflowRevision.objects.filter(pk=uid).exists():
+            raise LinkFixError(
+                "revision",
+                f"Revision {uid} belongs to a different workflow, not “{workflow.name}”. "
+                "Pick a revision from this issue's workflow.",
+            )
+
+    if found is None:
+        latest = workflow.revisions.order_by("-number").values_list("number", flat=True).first()
+        hint = (
+            f"Latest revision on “{workflow.name}” is r{latest}."
+            if latest
+            else f"“{workflow.name}” has no revisions yet."
+        )
+        raise LinkFixError("revision", f"No revision “{raw[:60]}” on workflow “{workflow.name}”. {hint}")
+    return found
+
+
+def link_fix(issue, revision, user=None, *, agent_name="", source="", note=""):
+    """Link ``revision`` as the fix for ``issue``. Never auto-resolves the issue.
+
+    Sets ``fixed_in_revision`` to the revision number. When the revision is published and the
+    issue is open, moves status to ``fix_published`` (still open until a person resolves it).
+    Appends a system timeline entry and notifies the reporter and assignee via ``fix_linked``.
+    """
+    rev = resolve_fix_revision(issue, revision)
+    clean_note = redaction.redact_text(str(note or "").strip())[:MAX_FIX_NOTE]
+    published = _is_published_revision(issue, rev)
+    old_rev = issue.fixed_in_revision
+    old_status = issue.status
+    new_status = old_status
+    if issue.is_open and published and old_status != ISSUE_STATUS_FIX_PUBLISHED:
+        new_status = ISSUE_STATUS_FIX_PUBLISHED
+
+    changed = (old_rev != rev.number) or (new_status != old_status) or bool(clean_note)
+    if not changed:
+        return {"changed": False, "issue": issue, "revision": rev, "status_changed": False}
+
+    issue.fixed_in_revision = rev.number
+    issue.status = new_status
+    issue.save(update_fields=["fixed_in_revision", "status", "last_updated"])
+
+    status_labels = dict(ISSUE_STATUS_CHOICES)
+    lines = []
+    if old_rev == rev.number and new_status != old_status:
+        lines.append(f"Linked revision r{rev.number} was published.")
+    elif old_rev and old_rev != rev.number:
+        state_word = "published" if published else "draft"
+        lines.append(f"Updated linked fix: revision r{old_rev} → r{rev.number} ({state_word}).")
+    else:
+        state_word = "published" if published else "draft"
+        if source == "git":
+            lines.append(f"Git sync published revision r{rev.number} and linked it as a fix.")
+        elif source == "publish":
+            lines.append(f"Published revision r{rev.number} linked as a fix.")
+        else:
+            lines.append(f"Linked fix: revision r{rev.number} ({state_word}).")
+    if new_status != old_status:
+        lines.append(f"Status: {status_labels.get(old_status)} → {status_labels.get(new_status)}")
+    if clean_note:
+        lines.append(clean_note)
+    if issue.is_open:
+        lines.append("Resolving is manual: verify the fix and mark the issue resolved.")
+
+    add_comment(issue, user, "\n".join(lines), kind="system", agent_name=agent_name)
+    issue_email.notify(
+        issue,
+        EMAIL_EVENT_FIX_LINKED,
+        actor=user,
+        detail={"revision": rev.number, "source": source, "is_published": published},
+    )
+    return {"changed": True, "issue": issue, "revision": rev, "status_changed": new_status != old_status}
+
+
+def record_published_fix(workflow_id, revision_id, *, user_id=None, comment="", source="publish"):
+    """Hook for ``services.publish`` and Git apply: link referenced or draft-linked issues.
+
+    Runs inside ``transaction.on_commit`` and never raises into the caller. Never auto-resolves.
+    """
+    if not issues_enabled():
+        return []
+    from django.contrib.auth import get_user_model
+
+    from .models import Workflow
+
+    workflow = Workflow.objects.filter(pk=workflow_id).first()
+    revision = WorkflowRevision.objects.filter(pk=revision_id, workflow_id=workflow_id).first()
+    if workflow is None or revision is None:
+        return []
+    user = get_user_model().objects.filter(pk=user_id).first() if user_id else None
+
+    refs = extract_issue_numbers(f"{revision.comment or ''}\n{comment or ''}")
+    targets = {}
+    if refs:
+        for item in WorkflowIssue.objects.filter(workflow=workflow, number__in=refs).select_related("workflow"):
+            targets[item.pk] = item
+    for item in (
+        WorkflowIssue.objects.filter(workflow=workflow, fixed_in_revision=revision.number)
+        .exclude(status__in=(*ISSUE_CLOSED_STATUSES, ISSUE_STATUS_FIX_PUBLISHED))
+        .select_related("workflow")
+    ):
+        targets.setdefault(item.pk, item)
+
+    linked = []
+    for item in targets.values():
+        try:
+            outcome = link_fix(item, revision, user=user, source=source)
+            if outcome["changed"]:
+                linked.append(item)
+        except Exception:  # noqa: BLE001 - fix linking must never break workflow publishing
+            logger.exception("Could not link published revision r%s to issue %s", revision.number, item.pk)
+    return linked
+
+
+def launch_known_issues(user, workflow):
+    """One-line known-issues summary for ``workflow_launch.html``, or None when off or zero."""
+    from django.urls import reverse
+
+    if not issues_enabled() or workflow is None:
+        return None
+    count = (
+        WorkflowIssue.objects.filter(workflow=workflow, kind__in=KNOWN_ISSUE_KINDS)
+        .exclude(status__in=ISSUE_CLOSED_STATUSES)
+        .count()
+    )
+    if not count:
+        return None
+    can_view = bool(getattr(user, "is_authenticated", False) and user.has_perm(VIEW_ISSUE))
+    url = None
+    if can_view:
+        base = reverse("plugins:nautobot_workflow_engine:workflowissue_list")
+        url = f"{base}?workflow={workflow.key}&is_open=true"
+    return {"count": count, "can_view": can_view, "url": url}
+
+
+def launch_reporter_notices(user, workflow, *, days=REPORTER_NOTICE_DAYS, limit=3):
+    """In-app notices on the launch page for ``user``'s own reported issues with a linked fix or resolution."""
+    from django.db.models import Q
+
+    if not issues_enabled() or workflow is None or not getattr(user, "is_authenticated", False):
+        return []
+    cutoff = timezone.now() - timedelta(days=days)
+    rows = (
+        WorkflowIssue.objects.filter(workflow=workflow, reporter=user)
+        .filter(
+            Q(
+                fixed_in_revision__isnull=False,
+                status__in=(ISSUE_STATUS_FIX_PUBLISHED, ISSUE_STATUS_ACKNOWLEDGED, "new", "in_progress"),
+            )
+            | Q(status=ISSUE_STATUS_RESOLVED, resolved_at__gte=cutoff)
+        )
+        .order_by("-last_updated")[:limit]
+    )
+    notices = []
+    for item in rows:
+        can_view = user.has_perm(VIEW_ISSUE, item)
+        notices.append(
+            {
+                "reference": item.reference,
+                "status": item.status,
+                "status_label": item.get_status_display(),
+                "fixed_in_revision": item.fixed_in_revision,
+                "resolved": item.status == ISSUE_STATUS_RESOLVED,
+                "url": item.get_absolute_url() if can_view else None,
+            }
+        )
+    return notices
+
+
+def issue_reporter_notice(issue):
+    """In-app fix/resolution notice banner for the issue detail page, or None."""
+    if issue.status == ISSUE_STATUS_RESOLVED:
+        if issue.fixed_in_revision:
+            return {
+                "kind": "resolved",
+                "title": f"Resolved in revision r{issue.fixed_in_revision}",
+                "body": "This issue has been marked resolved.",
+            }
+        return None
+    if issue.is_open and issue.fixed_in_revision:
+        published = issue.status == ISSUE_STATUS_FIX_PUBLISHED
+        return {
+            "kind": "fix_published" if published else "fix_draft",
+            "title": (
+                f"Fix published in revision r{issue.fixed_in_revision}"
+                if published
+                else f"Fix linked to draft revision r{issue.fixed_in_revision}"
+            ),
+            "body": (
+                "This issue stays open until someone verifies the fix and marks it resolved."
+                if published
+                else "Publish this revision when ready, then verify and mark the issue resolved."
+            ),
+        }
+    return None
 
 
 def can_assign_to_me(user, issue):
@@ -598,4 +888,37 @@ def bundle_schema():
         },
         "additionalProperties": False,
     }
-    return {"bundle": bundle, "report": report, "triage": triage, "comment": comment}
+    link_fix_schema = {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "Link a fixing workflow revision",
+        "description": "POST /api/plugins/workflow-engine/issues/<id>/link-fix/. Needs Triage issues or workflow ownership. Never auto-resolves.",
+        "type": "object",
+        "required": ["revision"],
+        "properties": {
+            "revision": {
+                "oneOf": [
+                    {"type": "integer", "minimum": 1},
+                    {"type": "string", "minLength": 1},
+                ],
+                "description": "Revision number (e.g. 4 or 'r4') or revision UUID on this issue's workflow.",
+            },
+            "note": {
+                "type": "string",
+                "maxLength": MAX_FIX_NOTE,
+                "description": "Optional short note recorded on the timeline.",
+            },
+            "agent_name": {
+                "type": "string",
+                "maxLength": 100,
+                "description": "Set this when an AI agent links a fix, so the timeline entry is labelled.",
+            },
+        },
+        "additionalProperties": False,
+    }
+    return {
+        "bundle": bundle,
+        "report": report,
+        "triage": triage,
+        "comment": comment,
+        "link_fix": link_fix_schema,
+    }

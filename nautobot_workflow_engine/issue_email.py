@@ -29,6 +29,7 @@ from django.utils.functional import cached_property
 from . import redaction
 from .models import (
     EMAIL_EVENT_ASSIGNED,
+    EMAIL_EVENT_FIX_LINKED,
     EMAIL_EVENT_NEW_FAILURE,
     EMAIL_EVENT_NEW_REPORT,
     EMAIL_EVENT_REGRESSION,
@@ -75,6 +76,7 @@ SUBJECT_LABELS = {
     EMAIL_EVENT_REGRESSION: "Regression",
     EMAIL_EVENT_ASSIGNED: "Assigned to you",
     EMAIL_EVENT_STATUS_CHANGED: "Now {status}",
+    EMAIL_EVENT_FIX_LINKED: "Fix linked",
 }
 REASONS = {
     "owner": "You get this email because you are an owner of this workflow.",
@@ -234,10 +236,16 @@ def recipients(issue, event, actor=None):
         else:
             chosen.extend((user, "backup") for user in _owner_users(issue.workflow, "backup"))
             chosen.extend((user, "owner") for user in owners)
-    if event in (EMAIL_EVENT_REPEAT, EMAIL_EVENT_REGRESSION, EMAIL_EVENT_ASSIGNED, EMAIL_EVENT_STATUS_CHANGED):
+    if event in (
+        EMAIL_EVENT_REPEAT,
+        EMAIL_EVENT_REGRESSION,
+        EMAIL_EVENT_ASSIGNED,
+        EMAIL_EVENT_STATUS_CHANGED,
+        EMAIL_EVENT_FIX_LINKED,
+    ):
         if issue.assignee is not None and issue.assignee.is_active:
             chosen.append((issue.assignee, "assignee"))
-    if event == EMAIL_EVENT_STATUS_CHANGED and issue.reporter is not None and issue.reporter.is_active:
+    if event in (EMAIL_EVENT_STATUS_CHANGED, EMAIL_EVENT_FIX_LINKED) and issue.reporter is not None and issue.reporter.is_active:
         chosen.append((issue.reporter, "reporter"))
     actor_id = getattr(actor, "pk", actor)
     seen_users, seen_addresses, result = set(), set(), []
@@ -281,6 +289,25 @@ def _headline(issue, event, detail, actor):
         new = issue.get_status_display()
         change = f"from {old} to {new}" if old else f"to {new}"
         return f"{who} changed the status {change}." if who else f"The status changed {change}."
+    if event == EMAIL_EVENT_FIX_LINKED:
+        rev = detail.get("revision") or issue.fixed_in_revision
+        rev_label = f"revision r{rev}" if rev else "a workflow revision"
+        source = detail.get("source") or ""
+        if source == "git":
+            lead = f"Git sync published {rev_label} and linked it as the fix for this issue."
+        elif source == "publish":
+            lead = (
+                f"{who} published {rev_label} and linked it as the fix for this issue."
+                if who
+                else f"{rev_label.capitalize()} was published and linked as the fix for this issue."
+            )
+        elif who:
+            lead = f"{who} linked {rev_label} as the fix for this issue."
+        else:
+            lead = f"{rev_label.capitalize()} was linked as the fix for this issue."
+        if issue.is_open:
+            return f"{lead} The issue stays open until someone verifies the fix and resolves it."
+        return lead
     return ""
 
 
@@ -308,6 +335,7 @@ def render_email(issue, event, user=None, reason="", *, actor=None, detail=None,
         "kind": issue.get_kind_display(),
         "severity": issue.get_severity_display(),
         "status": issue.get_status_display(),
+        "fixed_in_revision": issue.fixed_in_revision,
         "count": issue.occurrence_count,
         "last_seen": issue.last_seen,
         "link": link,

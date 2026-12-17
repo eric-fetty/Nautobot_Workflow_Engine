@@ -470,6 +470,8 @@ def publish(
         if _publish_scope_needed(created, prior_enabled, prior_approval, saved, enable):
             _assert_scope(user, saved, "publish")
         saved_id = saved.pk
+        revision_id = revision.pk
+        revision_comment = revision.comment or ""
         user_id = getattr(user, "pk", None)
 
         def _push_after_commit():
@@ -481,7 +483,22 @@ def publish(
             person = get_user_model().objects.filter(pk=user_id).first() if user_id else None
             schedule_publish(row, person)
 
+        def _link_fixes_after_commit():
+            try:
+                from nautobot_workflow_engine.issues import record_published_fix
+
+                record_published_fix(
+                    saved_id,
+                    revision_id,
+                    user_id=user_id,
+                    comment=revision_comment,
+                    source="publish",
+                )
+            except Exception:  # noqa: BLE001 - fix linking must never break publish
+                logger.exception("Could not link published fixes for workflow %s revision %s", saved_id, revision_id)
+
         transaction.on_commit(_push_after_commit)
+        transaction.on_commit(_link_fixes_after_commit)
     saved._git_warnings = warnings
     return saved, revision
 
@@ -698,247 +715,3 @@ def _require_publish(user, workflow, definition, *, enable, approval_confirm):
     old_enabled = bool(workflow.enabled) if workflow is not None else False
     new_enabled = old_enabled if enable is None else bool(enable)
     enabled_changed = (workflow is None and new_enabled) or (workflow is not None and old_enabled != new_enabled)
-    old_approval = bool(workflow.approval_required) if workflow is not None else False
-    new_approval = bool(definition.get("approval_required"))
-    turning_off = workflow is not None and old_approval and not new_approval
-    if enabled_changed or turning_off:
-        if workflow is None:
-            allowed = user.has_perm("nautobot_workflow_engine.publish_workflow")
-        else:
-            allowed = user.has_perm("nautobot_workflow_engine.publish_workflow", workflow)
-        if not allowed:
-            raise ServiceError(
-                403,
-                errors=[
-                    {
-                        "pointer": "/enabled" if enabled_changed else "/approval_required",
-                        "path": "enabled" if enabled_changed else "approval_required",
-                        "code": "publish",
-                        "message": PUBLISH_MESSAGE,
-                    }
-                ],
-            )
-    if turning_off and workflow is not None:
-        pending = pending_approval_count(workflow)
-        if pending:
-            raise ServiceError(
-                400,
-                errors=[
-                    {
-                        "pointer": "/approval_required",
-                        "path": "approval_required",
-                        "code": "approval_pending",
-                        "message": f"{pending} runs are waiting for approval. Resolve them first.",
-                    }
-                ],
-            )
-        if approval_stage_summary(workflow) and not approval_confirm:
-            raise ServiceError(
-                400,
-                errors=[
-                    {
-                        "pointer": "/approval_required",
-                        "path": "approval_required",
-                        "code": "approval_confirm",
-                        "message": "Confirm turning approval off. Stages will be saved and restored if you turn it back on.",
-                    }
-                ],
-            )
-
-
-def _publish_scope_needed(created, prior_enabled, prior_approval, saved, enable):
-    """Return True when the publish changed availability or turned approval off."""
-    if enable is not None and prior_enabled != bool(saved.enabled):
-        return True
-    if created and bool(saved.enabled):
-        return True
-    if not created and prior_approval and not bool(saved.approval_required):
-        return True
-    return False
-
-
-def _assert_scope(user, workflow, action):
-    if not Workflow.objects.restrict(user, action).filter(pk=workflow.pk).exists():
-        raise ServiceError(403, detail=SCOPE_MESSAGE)
-
-
-def _insert_revision(workflow, definition, *, state, source, user, comment, base):
-    number = (workflow.revisions.order_by("-number").values_list("number", flat=True).first() or 0) + 1
-    text = to_yaml(definition)
-    return WorkflowRevision.objects.create(
-        workflow=workflow,
-        number=number,
-        state=state,
-        source=source,
-        definition=definition,
-        yaml=text,
-        content_hash=content_hash(text),
-        base_revision=base,
-        comment=(comment or "")[:200],
-        created_by=user if getattr(user, "pk", None) else None,
-    )
-
-
-INCLUDE_WARNING = (
-    "Future saves rewrite this file in canonical form; comments, key order and "
-    "`{% include %}` fragments will be inlined."
-)
-
-
-def adopt_workflow(*, user, workflow, confirm=False):
-    """Switch a Git-managed workflow to Nautobot. The first push rewrites the file."""
-    from nautobot_workflow_engine.utilities.git_publish import default_git_path, publish_blocker, schedule_publish
-    from nautobot_workflow_engine.utilities.sync_rules import file_digest
-
-    if workflow.managed_by != "git":
-        raise ServiceError(400, detail="This workflow is already managed in Nautobot.")
-    if not user.has_perm("nautobot_workflow_engine.change_workflow", workflow):
-        raise ServiceError(404, detail="Not found.")
-    if not user.has_perm("nautobot_workflow_engine.publish_workflow", workflow):
-        raise ServiceError(403, detail=PUBLISH_MESSAGE)
-    repository = workflow.source_repo
-    if repository is None or not user.has_perm("extras.view_gitrepository", repository):
-        raise ServiceError(404, detail="Not found.")
-    blocker = publish_blocker(repository)
-    if blocker:
-        raise ServiceError(400, detail=blocker)
-    includes = _include_paths(workflow)
-    if includes and not confirm:
-        return {
-            "adopted": False,
-            "includes": includes,
-            "warning": INCLUDE_WARNING,
-            "workflow": workflow,
-        }
-    definition = dict(workflow.raw_definition or {})
-    from nautobot_workflow_engine.schema.normalize import normalize
-
-    canonical = normalize(definition) if definition else {"key": workflow.key, "name": workflow.name}
-    with transaction.atomic():
-        workflow.managed_by = MANAGED_BY_NAUTOBOT
-        if not workflow.git_path:
-            workflow.git_path = default_git_path(workflow)
-        workflow.git_content_hash = file_digest(_current_file_bytes(workflow))
-        previous = workflow.published_revision
-        revision = _insert_revision(
-            workflow,
-            canonical,
-            state=WorkflowRevision.STATE_PUBLISHED,
-            source=WorkflowRevision.SOURCE_GIT_IMPORT,
-            user=user,
-            comment="Adopted into Nautobot.",
-            base=previous,
-        )
-        if previous is not None and previous.pk != revision.pk:
-            previous.state = WorkflowRevision.STATE_SUPERSEDED
-            previous.superseded_reason = "Adopted into Nautobot."
-            previous.save(update_fields=["state", "superseded_reason"])
-        revision.state = WorkflowRevision.STATE_PUBLISHED
-        revision.published_by = user
-        revision.published_at = timezone.now()
-        revision.save()
-        workflow.published_revision = revision
-        workflow.raw_definition = canonical
-        workflow.save()
-        saved_id = workflow.pk
-        user_id = user.pk
-
-        def _push():
-            from django.contrib.auth import get_user_model
-
-            row = Workflow.objects.get(pk=saved_id)
-            schedule_publish(row, get_user_model().objects.filter(pk=user_id).first())
-
-        transaction.on_commit(_push)
-    workflow._adopt_warning = INCLUDE_WARNING if includes else ""
-    workflow._adopt_includes = includes
-    return {"adopted": True, "includes": includes, "warning": workflow._adopt_warning, "workflow": workflow}
-
-
-def archive_workflow(*, user, workflow, confirm_key):
-    """Hide a workflow and delete its file on the next push. Runs are kept."""
-    if not user.has_perm("nautobot_workflow_engine.delete_workflow", workflow):
-        raise ServiceError(404, detail="Not found.")
-    if confirm_key != workflow.key:
-        raise ServiceError(400, detail="confirm_key must equal the workflow key.")
-    with transaction.atomic():
-        workflow.enabled = False
-        workflow.archived = True
-        workflow.save(update_fields=["enabled", "archived", "last_updated"])
-        saved_id = workflow.pk
-        user_id = user.pk
-
-        def _push():
-            from django.contrib.auth import get_user_model
-
-            from nautobot_workflow_engine.utilities.git_publish import schedule_publish
-
-            row = Workflow.objects.get(pk=saved_id)
-            if row.source_repo_id:
-                row.git_status = "pending"
-                row.save(update_fields=["git_status", "last_updated"])
-                schedule_publish(row, get_user_model().objects.filter(pk=user_id).first())
-
-        transaction.on_commit(_push)
-    return workflow
-
-
-def unarchive_workflow(*, user, workflow):
-    """Restore an archived workflow and publish its file again.
-
-    ``published_at`` is the database time the push compares with the commit that
-    deleted the file. The restore is a new database save, so it has to be newer
-    than that commit or the next push would archive the workflow again.
-    """
-    if not user.has_perm("nautobot_workflow_engine.change_workflow", workflow):
-        raise ServiceError(404, detail="Not found.")
-    now = timezone.now()
-    with transaction.atomic():
-        workflow.archived = False
-        workflow.enabled = True
-        workflow.save(update_fields=["archived", "enabled", "last_updated"])
-        revision = workflow.published_revision if workflow.published_revision_id else None
-        if revision is not None:
-            revision.published_at = now
-            revision.save(update_fields=["published_at"])
-        saved_id = workflow.pk
-        user_id = user.pk
-
-        def _push():
-            from django.contrib.auth import get_user_model
-
-            from nautobot_workflow_engine.utilities.git_publish import schedule_publish
-
-            row = Workflow.objects.get(pk=saved_id)
-            if row.source_repo_id and row.managed_by == MANAGED_BY_NAUTOBOT:
-                schedule_publish(row, get_user_model().objects.filter(pk=user_id).first())
-
-        transaction.on_commit(_push)
-    return workflow
-
-
-def _include_paths(workflow):
-    import re
-
-    text = ""
-    payload = _current_file_bytes(workflow)
-    if payload:
-        text = payload.decode("utf-8", errors="replace")
-    elif workflow.published_revision_id and workflow.published_revision.yaml:
-        text = workflow.published_revision.yaml
-    pattern = re.compile(r"""\{%\s*include\s+['"]([^'"]+)['"]""")
-    return pattern.findall(text)
-
-
-def _current_file_bytes(workflow):
-    from nautobot_workflow_engine.utilities.safe_paths import UnsafePathError, contained_path
-
-    if not workflow.source_repo_id or not workflow.git_path:
-        return b""
-    try:
-        path = contained_path(workflow.source_repo.filesystem_path, workflow.git_path)
-    except UnsafePathError:
-        return b""
-    if path.is_file():
-        return path.read_bytes()
-    return b""

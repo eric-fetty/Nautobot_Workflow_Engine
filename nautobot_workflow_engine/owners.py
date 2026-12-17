@@ -60,6 +60,17 @@ def sync_owners_permission():
     return permission
 
 
+def is_owner(user, workflow):
+    """True when ``user`` is a direct owner or member of an owning group on ``workflow``."""
+    from django.db.models import Q
+
+    from .models import WorkflowOwnership
+
+    if workflow is None or not getattr(user, "is_authenticated", False):
+        return False
+    return WorkflowOwnership.objects.filter(workflow=workflow).filter(Q(user=user) | Q(group__user=user)).exists()
+
+
 def owner_rows(workflow):
     """Owners of ``workflow`` for the API and the builder."""
     rows = []

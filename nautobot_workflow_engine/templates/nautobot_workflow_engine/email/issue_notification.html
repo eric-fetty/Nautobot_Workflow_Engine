@@ -10,6 +10,7 @@
 <tr><td style="padding:2px 16px 2px 0;color:#57606a;">Kind</td><td style="padding:2px 0;">{{ kind }}</td></tr>
 <tr><td style="padding:2px 16px 2px 0;color:#57606a;">Severity</td><td style="padding:2px 0;">{{ severity }}</td></tr>
 <tr><td style="padding:2px 16px 2px 0;color:#57606a;">Status</td><td style="padding:2px 0;">{{ status }}</td></tr>
+{% if fixed_in_revision %}<tr><td style="padding:2px 16px 2px 0;color:#57606a;">Fixed in</td><td style="padding:2px 0;">revision r{{ fixed_in_revision }}</td></tr>{% endif %}
 {% if count > 1 %}<tr><td style="padding:2px 16px 2px 0;color:#57606a;">Seen</td><td style="padding:2px 0;">{{ count }} times{% if last_seen %}, last at {{ last_seen|date:"Y-m-d H:i e" }}{% endif %}</td></tr>{% endif %}
 {% if full %}{% if revision %}<tr><td style="padding:2px 16px 2px 0;color:#57606a;">Revision</td><td style="padding:2px 0;">{{ revision }}</td></tr>{% endif %}
 {% if step %}<tr><td style="padding:2px 16px 2px 0;color:#57606a;">Step</td><td style="padding:2px 0;"><code>{{ step }}</code>{% if phase %} ({{ phase }}){% endif %}</td></tr>{% endif %}

@@ -5,7 +5,7 @@
     <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/status_badges.css' %}?v2">
   {{ block.super }}
   <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/nwe.css' %}?v33">
-  <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/launch.css' %}?v36">
+  <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/launch.css' %}?v37">
 {% endblock extra_styles %}
 {% block breadcrumbs %}
   <li class="breadcrumb-item"><a href="{% url 'plugins:nautobot_workflow_engine:workflows_list' %}">Workflows</a></li>
@@ -16,6 +16,7 @@
 {% block content %}
 <div class="nwe-ui nwe-launch">
   {% include "nautobot_workflow_engine/inc/freeze_banner.html" %}
+  {% include "nautobot_workflow_engine/inc/known_issues_banner.html" %}
   <header class="nwe-launch-head">
     <span class="nwe-tile t-nautobot" aria-hidden="true"><i class="mdi mdi-transit-connection-variant"></i></span>
     <div class="nwe-launch-title">

@@ -259,3 +259,36 @@
 .nwe-launch .nwe-freeze-override textarea { max-width: 640px; }
 .nwe-launch .nwe-freeze-override h2 { display: flex; gap: 6px; align-items: center; }
 .nwe-launch .nwe-freeze-alert { margin-bottom: 12px; }
+
+/* Known-issues banner and reporter notices on the launch page (WCAG AA in both themes). */
+.nwe-launch-issue-banners .alert {
+    margin-bottom: 10px;
+    padding: 0.55rem 0.85rem;
+    font-size: 0.875rem;
+    line-height: 1.4;
+}
+.nwe-launch-issue-banners .alert a {
+    color: inherit;
+    text-decoration: underline;
+    font-weight: 600;
+}
+.nwe-known-issues-banner {
+    background-color: #fff4d6;
+    color: #3d2400;
+    border: 1px solid #d9a441;
+}
+html[data-bs-theme="dark"] .nwe-known-issues-banner {
+    background-color: #332701;
+    color: #ffe69c;
+    border-color: #664d03;
+}
+.nwe-reporter-notice {
+    background-color: #e7f3ff;
+    color: #0b2e59;
+    border: 1px solid #9ec5fe;
+}
+html[data-bs-theme="dark"] .nwe-reporter-notice {
+    background-color: #0d2a45;
+    color: #cfe2ff;
+    border-color: #2b5b84;
+}

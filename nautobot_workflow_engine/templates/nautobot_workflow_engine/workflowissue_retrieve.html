@@ -3,7 +3,7 @@
 
 {% block extra_styles %}
     <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/status_badges.css' %}?v2">
-    <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/issues.css' %}?v9">
+    <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/issues.css' %}?v10">
 {% endblock extra_styles %}
 
 {% block extra_buttons %}
@@ -29,6 +29,15 @@
 {% endblock extra_buttons %}
 
 {% block content_left_page %}
+{% if issue_reporter_notice %}
+<div class="alert d-flex align-items-start gap-2 mb-3 nwe-issue-fix-notice{% if issue_reporter_notice.kind == 'resolved' %} is-resolved{% endif %}" role="status" id="nwe-issue-fix-notice" data-nwe-issue-fix-notice>
+    <i class="mdi {% if issue_reporter_notice.kind == 'resolved' %}mdi-check-circle-outline{% else %}mdi-wrench-outline{% endif %} mt-1" aria-hidden="true"></i>
+    <div>
+        <div class="fw-semibold">{{ issue_reporter_notice.title }}</div>
+        <div class="small">{{ issue_reporter_notice.body }}</div>
+    </div>
+</div>
+{% endif %}
 <div class="card mb-3" id="nwe-issue-summary">
     <div class="card-header"><strong>{{ object.reference }}</strong> <span class="text-body-secondary">{{ object.get_kind_display }}</span></div>
     <table class="table table-hover card-body attr-table mb-0">
@@ -54,6 +63,42 @@
         <tr><td>Assignee</td><td>{% if object.assignee %}{{ object.assignee }}{% else %}<span class="text-body-secondary">Nobody yet</span>{% endif %}</td></tr>
         {% if issue_emails %}
         <tr><td>Emails</td><td><a class="nwe-email-link" href="{{ issue_emails.url }}">{{ issue_emails.sent }} sent</a>{% if issue_emails.other %} <span class="text-body-secondary small">{{ issue_emails.other }} not sent</span>{% endif %}</td></tr>
+        {% endif %}
+        {% if object.fixed_in_revision or issue_can_link_fix and issue_revisions %}
+        <tr id="nwe-issue-fixed-in-row">
+            <td>Fixed in revision</td>
+            <td>
+                {% if object.fixed_in_revision %}
+                    <span class="fw-semibold" data-nwe-fixed-revision>r{{ object.fixed_in_revision }}</span>
+                    {% if issue_fixed_revision_obj %}
+                        <span class="text-body-secondary small ms-1">({{ issue_fixed_revision_obj.get_state_display|lower }})</span>
+                    {% endif %}
+                {% else %}
+                    <span class="text-body-secondary">Not linked</span>
+                {% endif %}
+                {% if issue_can_link_fix and issue_revisions %}
+                <form method="post" action="{% url 'plugins:nautobot_workflow_engine:workflowissue_link_fix' pk=object.pk %}" class="mt-2 nwe-link-fix-form" id="nwe-issue-link-fix-form">
+                    {% csrf_token %}
+                    <div class="d-flex flex-wrap gap-2 align-items-center">
+                        <label class="visually-hidden" for="nwe-link-fix-revision">Workflow revision</label>
+                        <select name="revision" id="nwe-link-fix-revision" class="form-select form-select-sm nwe-link-fix-select" required>
+                            {% for rev in issue_revisions %}
+                            <option value="{{ rev.number }}"{% if object.fixed_in_revision == rev.number %} selected{% endif %}>
+                                r{{ rev.number }} — {{ rev.get_state_display }}{% if object.workflow.published_revision_id == rev.pk %} (current){% endif %}
+                            </option>
+                            {% endfor %}
+                        </select>
+                        <label class="visually-hidden" for="nwe-link-fix-note">Optional note</label>
+                        <input type="text" name="note" id="nwe-link-fix-note" class="form-control form-control-sm nwe-link-fix-note" maxlength="500" placeholder="Optional note">
+                        <button type="submit" class="btn btn-secondary btn-sm">
+                            <span aria-hidden="true" class="mdi mdi-link-variant me-1"></span>{% if object.fixed_in_revision %}Update fix{% else %}Link fix{% endif %}
+                        </button>
+                    </div>
+                    <div class="form-text mb-0">Linking a revision records the fix without resolving the issue.</div>
+                </form>
+                {% endif %}
+            </td>
+        </tr>
         {% endif %}
         {% if object.duplicate_of %}
         <tr><td>Duplicate of</td><td><a href="{{ object.duplicate_of.get_absolute_url }}">{{ object.duplicate_of }}</a></td></tr>

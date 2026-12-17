@@ -4,7 +4,8 @@
 Workflow:  {{ workflow|default:"—" }}
 Kind:      {{ kind }}
 Severity:  {{ severity }}
-Status:    {{ status }}{% if count > 1 %}
+Status:    {{ status }}{% if fixed_in_revision %}
+Fixed in:  revision r{{ fixed_in_revision }}{% endif %}{% if count > 1 %}
 Seen:      {{ count }} times{% if last_seen %}, last at {{ last_seen|date:"Y-m-d H:i e" }}{% endif %}{% endif %}{% if full %}{% if revision %}
 Revision:  {{ revision }}{% endif %}{% if step %}
 Step:      {{ step }}{% if phase %} ({{ phase }}){% endif %}{% endif %}{% if error_type %}
