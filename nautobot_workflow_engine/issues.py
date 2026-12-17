@@ -39,7 +39,6 @@ from .models import (
     WorkflowIssue,
     WorkflowRevision,
 )
-
 from .settings_helpers import get_setting, issue_log_excerpt_lines, issues_enabled
 
 logger = logging.getLogger(__name__)
