@@ -40,8 +40,9 @@ from .models import (
     WorkflowRevision,
 )
 
-logger = logging.getLogger(__name__)
 from .settings_helpers import get_setting, issue_log_excerpt_lines, issues_enabled
+
+logger = logging.getLogger(__name__)
 
 APP = "nautobot_workflow_engine"
 VIEW_ISSUE = f"{APP}.view_workflowissue"
