@@ -227,8 +227,12 @@ owners instead.
 
 ## Email notifications
 
-Email is off until you tick **Send email notifications** in the Issues & Feedback card (the
-email settings appear when you do). Issues & Feedback must be on too.
+The Settings page is split into tabs: **General**, **Publishing**, **Runs**, **Cleanup**,
+**Issues & Feedback** and **Email**. **Save settings** saves every tab, and the address keeps the
+open tab (`?tab=email`), so a reload or a save comes back to it.
+
+Email is off until you tick **Send email notifications** on the **Email** tab (the email settings
+appear when you do). Issues & Feedback must be on too.
 
 | Setting | Key | Default | What it does |
 | --- | --- | --- | --- |
@@ -273,8 +277,8 @@ caps the whole feature.
 ### Email channels
 
 A channel is a named SMTP server used instead of Nautobot's mail settings, for example a
-relay only this feature may use. Open **Email channels** from the Issues & Feedback card on the
-Settings page (or `issue-email-channels/` under the Workflow Engine pages) and add one:
+relay only this feature may use. Open **Email channels** in the **Email delivery and testing** panel at the top of the **Email**
+tab on the Settings page (or `issue-email-channels/` under the Workflow Engine pages) and add one:
 
 | Field | What it holds |
 | --- | --- |

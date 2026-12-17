@@ -97,7 +97,15 @@ from .services import (
     status_label,
     update_draft,
 )
-from .settings_helpers import apply_git_sync_interval, constance_key, content_type_matches, get_setting
+from .settings_helpers import (
+    SETTING_GROUPS,
+    SETTINGS_TAB_SLUGS,
+    SETTINGS_TABS,
+    apply_git_sync_interval,
+    constance_key,
+    content_type_matches,
+    get_setting,
+)
 from .tables import WorkflowRunTable, WorkflowTable
 from .timezones import timezone_choices
 
@@ -2634,8 +2642,34 @@ class WorkflowEngineSettingsView(AdminRequiredMixin, GenericView):
 
     template_name = "nautobot_workflow_engine/settings.html"
 
+    @staticmethod
+    def _tabs(form):
+        """`[{"slug", "label", "groups", "has_error", "active"}]`: the setting groups split over the page's tabs."""
+        by_title = dict(form.grouped_fields())
+        titles = dict(SETTING_GROUPS)
+        tabs = []
+        for slug, label, groups in SETTINGS_TABS:
+            cards = [(titles[group], by_title[titles[group]]) for group in groups if by_title.get(titles[group])]
+            has_error = any(field.errors for _, fields in cards for field in fields)
+            tabs.append({"slug": slug, "label": label, "groups": cards, "has_error": has_error})
+        return tabs
+
+    @staticmethod
+    def _requested_tab(request):
+        """The tab named in `?tab=` or in the form's hidden field, or "" when missing or unknown."""
+        for value in (request.GET.get("tab"), request.POST.get("settings_tab")):
+            if value in SETTINGS_TAB_SLUGS:
+                return value
+        return ""
+
     def _render(self, request, form):
         saved = current_policy()
+        tabs = self._tabs(form)
+        # A POST with a validation error opens the tab holding the first error, so the message is in view.
+        active = next((tab["slug"] for tab in tabs if tab["has_error"]), "") or self._requested_tab(request)
+        active = active or tabs[0]["slug"]
+        for tab in tabs:
+            tab["active"] = tab["slug"] == active
         last = last_cleanup()
         job = JobModel.objects.filter(
             module_name="nautobot_workflow_engine.jobs", job_class_name="WorkflowRunRetentionCleanup"
@@ -2646,6 +2680,9 @@ class WorkflowEngineSettingsView(AdminRequiredMixin, GenericView):
             {
                 "form": form,
                 "groups": form.grouped_fields(),
+                "tabs": tabs,
+                "active_tab": active,
+                "error_tab_labels": [tab["label"] for tab in tabs if tab["has_error"]],
                 "file_locked_keys": form.file_locked_keys,
                 "retention_preview": preview_text(preview(saved)),
                 "retention_preview_url": reverse("plugins:nautobot_workflow_engine:retention_preview"),
@@ -2692,7 +2729,11 @@ class WorkflowEngineSettingsView(AdminRequiredMixin, GenericView):
             messages.success(request, "Settings saved.")
         else:
             messages.info(request, "Nothing changed.")
-        return redirect(reverse("plugins:nautobot_workflow_engine:config"))
+        url = reverse("plugins:nautobot_workflow_engine:config")
+        tab = self._requested_tab(request)
+        if tab and tab != SETTINGS_TAB_SLUGS[0]:
+            url = f"{url}?tab={tab}"
+        return redirect(url)
 
 
 class RunRetentionPreviewView(AdminRequiredMixin, GenericView):

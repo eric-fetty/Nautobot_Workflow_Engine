@@ -82,5 +82,7 @@ class ImportExportOptOutTestCase(TestCase):
                 "issuecomment",
                 "issueoccurrence",
                 "workflowownership",
+                "issueemailchannel",
+                "issuedelivery",
             },
         )

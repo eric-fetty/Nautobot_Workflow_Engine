@@ -296,37 +296,37 @@ SETTING_META = {
         "Send email notifications",
         "Off by default. Emails workflow owners about new reports and failures, assignees when they are given an "
         "issue, and reporters when their issue's status changes. Emails carry a link, never log lines.",
-        "issues",
+        "email",
     ),
     "issues_email_channel": (
         "Send email through",
         "Nautobot's mail settings (EMAIL_HOST and the related settings in nautobot_config.py), or an email "
         "channel with its own SMTP server.",
-        "issues",
+        "email",
     ),
     "issues_email_detail": (
         "Email detail",
         "Summary sends the title, workflow, counts and a link. Full adds the description, the failing step and "
         "the error type. Log lines and inputs are never emailed.",
-        "issues",
+        "email",
     ),
     "issues_email_link_base": (
         "Address of this Nautobot",
         "Used to make full links in emails, for example https://nautobot.example.com. Left empty, emails give "
         "the path to the issue only.",
-        "issues",
+        "email",
     ),
     "issues_notify_cooldown_minutes": (
         "Quiet time per issue (minutes)",
         "After an email about an issue, the same kind of email about it isn't sent to the same person again "
         "for this long. 0 turns it off.",
-        "issues",
+        "email",
     ),
     "issues_max_emails_per_hour": (
         "Most emails per hour",
         "A limit for the whole feature, so a storm of failures can't flood anyone's inbox. Emails over it are "
         "held back and listed in the email log. 0 means no limit.",
-        "issues",
+        "email",
     ),
 }
 
@@ -338,7 +338,20 @@ SETTING_GROUPS = (
     ("runs", "Run history"),
     ("retention", "Run history cleanup"),
     ("issues", "Issues & Feedback"),
+    ("email", "Email notifications"),
 )
+
+# Tabs on the Settings page: (slug used in ?tab=, label, setting groups shown on it), in page order.
+SETTINGS_TABS = (
+    ("general", "General", ("repository", "builder")),
+    ("publishing", "Publishing", ("publishing",)),
+    ("runs", "Runs", ("awx", "runs")),
+    ("cleanup", "Cleanup", ("retention",)),
+    ("issues", "Issues & Feedback", ("issues",)),
+    ("email", "Email", ("email",)),
+)
+SETTINGS_TAB_SLUGS = tuple(slug for slug, _, _ in SETTINGS_TABS)
+
 
 SETTING_KEYS = tuple(SETTING_META)
 

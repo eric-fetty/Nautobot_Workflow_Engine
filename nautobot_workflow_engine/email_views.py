@@ -165,4 +165,4 @@ class IssueEmailTestView(AdminRequiredMixin, GenericView):
         """Send, then go back to the Settings page with the result."""
         ok, detail = issue_email.send_test(request.user.email, use_setting=True, user=request.user)
         (messages.success if ok else messages.error)(request, detail)
-        return redirect(reverse("plugins:nautobot_workflow_engine:config"))
+        return redirect(f"{reverse('plugins:nautobot_workflow_engine:config')}?tab=email")
