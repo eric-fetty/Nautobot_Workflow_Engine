@@ -25,7 +25,7 @@ class Migration(migrations.Migration):
                     ("fix_linked", "Fix linked"),
                     ("test", "Test email"),
                 ],
-                max_length=32,
+                max_length=20,
             ),
         ),
     ]

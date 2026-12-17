@@ -245,7 +245,11 @@ def recipients(issue, event, actor=None):
     ):
         if issue.assignee is not None and issue.assignee.is_active:
             chosen.append((issue.assignee, "assignee"))
-    if event in (EMAIL_EVENT_STATUS_CHANGED, EMAIL_EVENT_FIX_LINKED) and issue.reporter is not None and issue.reporter.is_active:
+    if (
+        event in (EMAIL_EVENT_STATUS_CHANGED, EMAIL_EVENT_FIX_LINKED)
+        and issue.reporter is not None
+        and issue.reporter.is_active
+    ):
         chosen.append((issue.reporter, "reporter"))
     actor_id = getattr(actor, "pk", actor)
     seen_users, seen_addresses, result = set(), set(), []
