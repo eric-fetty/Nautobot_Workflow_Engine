@@ -60,7 +60,16 @@ from .freezes import (
 )
 from .issues import report_url
 from .launch_ui import launch_context, option_meta, related_for_meta
-from .models import GIT_STATUS_CHOICES, Workflow, WorkflowHelper, WorkflowInput, WorkflowRevision, WorkflowRun
+from .models import (
+    GIT_STATUS_CHOICES,
+    IssueDelivery,
+    IssueEmailChannel,
+    Workflow,
+    WorkflowHelper,
+    WorkflowInput,
+    WorkflowRevision,
+    WorkflowRun,
+)
 from .run_inputs import run_input_rows
 from .run_log import append_log, can_see_debug_log, current_revision, readable_log
 from .run_permissions import can_cancel, can_run
@@ -98,6 +107,7 @@ from .services import (
     update_draft,
 )
 from .settings_helpers import (
+    EMAIL_CHANNEL_DEFAULT,
     SETTING_GROUPS,
     SETTINGS_TAB_SLUGS,
     SETTINGS_TABS,
@@ -105,6 +115,8 @@ from .settings_helpers import (
     constance_key,
     content_type_matches,
     get_setting,
+    issue_email_channel_name,
+    issue_email_enabled,
 )
 from .tables import WorkflowRunTable, WorkflowTable
 from .timezones import timezone_choices
@@ -2637,6 +2649,39 @@ class WorkflowBuilderYamlView(ObjectPermissionRequiredMixin, View):
         return response
 
 
+EMAIL_TEST_RESULT_SESSION_KEY = "nwe_email_test_result"
+EMAIL_TEST_TO_SESSION_KEY = "nwe_email_test_to"
+
+
+def _email_delivery_status():
+    """Saved email delivery facts for the read-only Email delivery card on the Settings page."""
+    from django.conf import settings as django_settings
+
+    from .tables import DELIVERY_RESULT_BADGES
+
+    name = issue_email_channel_name() or EMAIL_CHANNEL_DEFAULT
+    channel = None
+    missing = False
+    if name != EMAIL_CHANNEL_DEFAULT:
+        channel = IssueEmailChannel.objects.filter(name=name).first()
+        missing = channel is None
+    if channel is not None:
+        sender = channel.from_address or django_settings.DEFAULT_FROM_EMAIL
+    else:
+        sender = django_settings.DEFAULT_FROM_EMAIL
+    last = IssueDelivery.objects.order_by("-created").first()
+    return {
+        "issues_on": bool(get_setting("issues_enabled", False)),
+        "notifications_on": bool(get_setting("issues_enabled", False)) and issue_email_enabled(),
+        "channel_name": name,
+        "channel": channel,
+        "channel_missing": missing,
+        "from_address": sender,
+        "last": last,
+        "last_badge": DELIVERY_RESULT_BADGES.get(last.result, ("nwe-badge-neutral", ""))[0] if last else "",
+    }
+
+
 class WorkflowEngineSettingsView(AdminRequiredMixin, GenericView):
     """The Settings page, opened from the gear next to Workflow Engine under Installed Apps."""
 
@@ -2697,6 +2742,10 @@ class WorkflowEngineSettingsView(AdminRequiredMixin, GenericView):
                 "email_log_url": reverse("plugins:nautobot_workflow_engine:issuedelivery_list")
                 if get_setting("issues_enabled", False)
                 else "",
+                "email_channel_count": IssueEmailChannel.objects.count(),
+                "email_status": _email_delivery_status(),
+                "email_test_result": request.session.pop(EMAIL_TEST_RESULT_SESSION_KEY, None),
+                "email_test_to": request.session.pop(EMAIL_TEST_TO_SESSION_KEY, None),
             },
         )
 

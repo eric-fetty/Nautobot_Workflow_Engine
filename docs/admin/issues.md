@@ -277,7 +277,7 @@ caps the whole feature.
 ### Email channels
 
 A channel is a named SMTP server used instead of Nautobot's mail settings, for example a
-relay only this feature may use. Open **Email channels** in the **Email delivery and testing** panel at the top of the **Email**
+relay only this feature may use. Open **Email channels** in the **Email delivery** card at the top of the **Email**
 tab on the Settings page (or `issue-email-channels/` under the Workflow Engine pages) and add one:
 
 | Field | What it holds |
@@ -291,10 +291,12 @@ tab on the Settings page (or `issue-email-channels/` under the Workflow Engine p
 | Events | Send only some kinds of email through this channel. Empty sends all of them. |
 | Lowest severity | Send only for issues at this severity or higher. |
 
-Then choose the channel under **Send email through** and save. Each channel page has a **Send
-test** button that emails you (your Nautobot user's email address); the Settings page has
-**Send a test email** for whichever channel is saved there, which works even before email is
-turned on. Managing channels needs the *Issue email channel* permissions; superusers have them.
+Then choose the channel under **Send email through** and save. Each channel page has a **Send a
+test email** card with a **Recipient** box, filled in with your Nautobot user's email address, and
+a **Send** button; change the address to send the test anywhere. The **Email** tab of the Settings
+page has the same card for whichever channel is saved there, which works even before email is
+turned on. The result is shown under the box. A blank or invalid address is
+refused with a message. Managing channels needs the *Issue email channel* permissions; superusers have them.
 
 ### Email log
 
@@ -319,8 +321,8 @@ POST                 /api/plugins/workflow-engine/email-channels/<id>/test/   {"
 GET                  /api/plugins/workflow-engine/email-deliveries/?issue=<id>&result=failed
 ```
 
-The test endpoint needs change permission on the channel and sends to `to`, or to your own
-address when it is left out. It answers `{"ok": true|false, "detail": "..."}`.
+The test endpoint needs change permission on the channel and sends to `to` (or `recipient`), or to your
+own address when neither is given. A blank or invalid address is a 400 error. It answers `{"ok": true|false, "detail": "..."}`.
 
 ## Data and retention
 

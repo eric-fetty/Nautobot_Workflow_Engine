@@ -14,6 +14,8 @@ if (issuesForm && issuesToggle) {
     const emailRows = rowsFor(["issues_email_channel", "issues_email_detail", "issues_email_link_base", "issues_notify_cooldown_minutes", "issues_max_emails_per_hour"]);
     const emailExtra = document.getElementById("nwe-issues-email-extra");
     if (emailExtra) emailRows.push(emailExtra);
+    const floodHeading = document.querySelector(".nwe-email-detail-heading");
+    if (floodHeading) emailRows.push(floodHeading);
     const showDetails = () => {
         rows.forEach((row) => row.classList.toggle("d-none", !issuesToggle.checked));
         // The email settings are on their own tab; they show while "Send email notifications" is ticked.

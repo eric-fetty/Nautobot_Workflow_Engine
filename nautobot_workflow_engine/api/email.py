@@ -154,21 +154,22 @@ class IssueEmailChannelTestView(APIView):
     permission_classes = [IsAuthenticated]
 
     @extend_schema(
-        request=inline_serializer("IssueEmailChannelTestRequest", {"to": serializers.EmailField(required=False)}),
+        request=inline_serializer(
+            "IssueEmailChannelTestRequest",
+            {"to": serializers.EmailField(required=False), "recipient": serializers.EmailField(required=False)},
+        ),
         responses=inline_serializer(
             "IssueEmailChannelTestResult", {"ok": serializers.BooleanField(), "detail": serializers.CharField()}
         ),
     )
     def post(self, request, pk):
-        """Send to "to", or to your own address. 200 with ok true or false; the attempt is in the email log."""
+        """Send to "to" (or "recipient"), or to your own address. 200 with ok true or false; the attempt is in the email log."""
         _require_enabled()
         channel = get_object_or_404(IssueEmailChannel.objects.restrict(request.user, "change"), pk=pk)
-        to = request.data.get("to") if hasattr(request.data, "get") else None
-        if to:
-            field = serializers.EmailField()
-            try:
-                to = field.run_validation(to)
-            except serializers.ValidationError as exc:
-                raise serializers.ValidationError({"to": exc.detail}) from exc
-        ok, detail = issue_email.send_test(to or request.user.email, channel=channel, user=request.user)
+        data = request.data if hasattr(request.data, "get") else {}
+        to, error = issue_email.test_recipient(data, request.user)
+        if error:
+            key = "recipient" if "recipient" in data and "to" not in data else "to"
+            raise serializers.ValidationError({key: [error]})
+        ok, detail = issue_email.send_test(to, channel=channel, user=request.user)
         return Response({"ok": ok, "detail": detail})

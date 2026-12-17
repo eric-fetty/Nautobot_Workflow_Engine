@@ -231,7 +231,7 @@ class SettingsTabsTestCase(_ResetSettings, TestCase):
         html = response.content.decode()
         self.assertEqual(html.count('<form action="." method="post"'), 1)  # one settings form across all tabs
         self.assertContains(response, 'name="settings_tab"')
-        for label in ("Email channels", "Email log", "Send a test email", "Email delivery and testing"):
+        for label in ("Email channels", "Email log", "Send a test email", "Email delivery"):
             self.assertContains(response, label)
 
     def test_tab_query_opens_that_tab(self):

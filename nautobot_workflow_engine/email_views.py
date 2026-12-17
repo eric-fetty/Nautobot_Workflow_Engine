@@ -5,7 +5,6 @@ Issue email channel permissions and the log needs view on Issue delivery; superu
 """
 
 from django import forms
-from django.contrib import messages
 from django.http import Http404, HttpResponseNotAllowed
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -34,6 +33,7 @@ from .models import (
 )
 from .settings_helpers import issue_email_channel_name, issues_enabled
 from .tables import IssueDeliveryTable, IssueEmailChannelTable
+from .views import EMAIL_TEST_RESULT_SESSION_KEY, EMAIL_TEST_TO_SESSION_KEY
 
 
 def _off_response(request):
@@ -110,6 +110,8 @@ class IssueEmailChannelUIViewSet(  # pylint: disable=abstract-method
                 if request.user.has_perm("nautobot_workflow_engine.view_issuedelivery")
                 else None,
                 "settings_url": reverse("plugins:nautobot_workflow_engine:config"),
+                "email_test_result": request.session.pop(EMAIL_TEST_RESULT_SESSION_KEY, None),
+                "email_test_to": request.session.pop(EMAIL_TEST_TO_SESSION_KEY, None),
             }
         )
         return context
@@ -123,12 +125,18 @@ class IssueEmailChannelUIViewSet(  # pylint: disable=abstract-method
         custom_view_base_action="change",
     )
     def test(self, request, pk=None):
-        """Send a test email through this channel to the person who clicked, then go back to the channel."""
+        """Send a test email through this channel to the address given (yours by default), then go back."""
         channel = get_object_or_404(IssueEmailChannel.objects.restrict(request.user, "change"), pk=pk)
         if request.method != "POST":
             return HttpResponseNotAllowed(["POST"])
-        ok, detail = issue_email.send_test(request.user.email, channel=channel, user=request.user)
-        (messages.success if ok else messages.error)(request, detail)
+        to, error = issue_email.test_recipient(request.POST, request.user)
+        if error:
+            ok, detail = False, error
+        else:
+            ok, detail = issue_email.send_test(to, channel=channel, user=request.user)
+        request.session[EMAIL_TEST_RESULT_SESSION_KEY] = {"ok": ok, "detail": detail}
+        if "to" in request.POST:
+            request.session[EMAIL_TEST_TO_SESSION_KEY] = (request.POST.get("to") or "").strip()[:254]
         return redirect(channel.get_absolute_url())
 
 
@@ -155,7 +163,7 @@ class IssueDeliveryUIViewSet(ObjectListViewMixin):  # pylint: disable=abstract-m
 
 
 class IssueEmailTestView(AdminRequiredMixin, GenericView):
-    """The Settings page's "Send a test email": uses the saved channel, sends to the admin's own address."""
+    """The Settings page's "Send a test email": uses the saved channel, sends to the address given (yours by default)."""
 
     def get(self, request):
         """Only POST sends."""
@@ -163,6 +171,13 @@ class IssueEmailTestView(AdminRequiredMixin, GenericView):
 
     def post(self, request):
         """Send, then go back to the Settings page with the result."""
-        ok, detail = issue_email.send_test(request.user.email, use_setting=True, user=request.user)
-        (messages.success if ok else messages.error)(request, detail)
-        return redirect(f"{reverse('plugins:nautobot_workflow_engine:config')}?tab=email")
+        back = f"{reverse('plugins:nautobot_workflow_engine:config')}?tab=email"
+        to, error = issue_email.test_recipient(request.POST, request.user)
+        if error:
+            ok, detail = False, error
+        else:
+            ok, detail = issue_email.send_test(to, use_setting=True, user=request.user)
+        request.session[EMAIL_TEST_RESULT_SESSION_KEY] = {"ok": ok, "detail": detail}
+        if "to" in request.POST:
+            request.session[EMAIL_TEST_TO_SESSION_KEY] = (request.POST.get("to") or "").strip()[:254]
+        return redirect(back)

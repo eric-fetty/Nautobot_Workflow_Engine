@@ -17,8 +17,10 @@ import logging
 import ssl
 from datetime import timedelta
 
+from django.core.exceptions import ValidationError
 from django.core.mail import EmailMultiAlternatives, get_connection
 from django.core.mail.backends.smtp import EmailBackend as SmtpEmailBackend
+from django.core.validators import validate_email
 from django.db import transaction
 from django.template.loader import render_to_string
 from django.utils import timezone
@@ -480,6 +482,27 @@ def _send(channel, outgoing):
             connection.close()
         except Exception:  # noqa: BLE001 - closing a broken connection
             logger.debug("Closing the mail connection failed", exc_info=True)
+
+
+def test_recipient(data, user):
+    """The address a test email goes to: `(address, error)`.
+
+    `data` is the POST data (or API request data). Without a `to` (or `recipient`) field the
+    user's own address is used, so older callers keep working. A field that is there but blank or
+    not an email address is an error, never a silent fallback.
+    """
+    key = next((name for name in ("to", "recipient") if hasattr(data, "__contains__") and name in data), None)
+    if key is None:
+        return user.email, None
+    value = data.get(key)
+    value = value.strip() if isinstance(value, str) else ""
+    if not value:
+        return None, "Enter an email address to send the test email to."
+    try:
+        validate_email(value)
+    except ValidationError:
+        return None, f"{value[:100]} is not a valid email address."
+    return value, None
 
 
 def send_test(address, *, channel=None, use_setting=False, user=None):

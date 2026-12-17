@@ -123,3 +123,14 @@ a.nwe-email-link {
 .table.nwe-email-recent > thead > tr > th {
   color: var(--bs-body-color);
 }
+
+
+/* Nautobot's success and error alerts and its outline primary buttons are under 4.5:1 in the light
+   theme. Body-coloured alert text and a darker blue on the Send button keep them at AA. */
+.alert.nwe-test-result {
+  color: var(--bs-body-color);
+}
+html[data-bs-theme="light"] .btn.nwe-send-btn {
+  color: #0a4b9e;
+  border-color: #0a4b9e;
+}

@@ -3,19 +3,9 @@
 
 {% block extra_styles %}
     <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/status_badges.css' %}?v2">
-    <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/issues.css' %}?v7">
+    <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/issues.css' %}?v9">
 {% endblock extra_styles %}
 
-{% block extra_buttons %}
-    {% if channel_can_test %}
-    <form method="post" action="{% url 'plugins:nautobot_workflow_engine:issueemailchannel_test' pk=object.pk %}" class="d-inline">
-        {% csrf_token %}
-        <button type="submit" class="btn btn-secondary" title="Send a test email through {{ object.name }} to {{ request.user.email|default:'your address' }}">
-            <span aria-hidden="true" class="mdi mdi-email-fast-outline me-1"></span>Send test
-        </button>
-    </form>
-    {% endif %}
-{% endblock extra_buttons %}
 
 {% block content_left_page %}
 <div class="card mb-3" id="nwe-email-channel">
@@ -41,6 +31,30 @@
 {% endblock content_left_page %}
 
 {% block content_right_page %}
+{% if channel_can_test %}
+<div class="card mb-3" id="nwe-channel-test">
+    <div class="card-header"><strong>Send a test email</strong></div>
+    <div class="card-body">
+        <form method="post" action="{% url 'plugins:nautobot_workflow_engine:issueemailchannel_test' pk=object.pk %}">
+            {% csrf_token %}
+            <label class="form-label" for="nwe-channel-test-to">Recipient</label>
+            <div class="d-flex flex-nowrap align-items-stretch gap-2">
+                <input type="email" class="form-control flex-grow-1 w-auto" id="nwe-channel-test-to" name="to"
+                       value="{{ email_test_to|default:request.user.email }}" placeholder="you@example.com" autocomplete="email">
+                <button type="submit" class="btn btn-primary nwe-send-btn text-nowrap">
+                    <span aria-hidden="true" class="mdi mdi-email-fast-outline me-1"></span>Send
+                </button>
+            </div>
+            <div class="form-text">Sends one test email through {{ object.name }}.</div>
+        </form>
+        {% if email_test_result %}
+        <div class="alert {% if email_test_result.ok %}alert-success{% else %}alert-danger{% endif %} nwe-test-result mt-3 mb-0" role="alert" id="nwe-email-test-result">
+            {{ email_test_result.detail }}
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endif %}
 {% if channel_recent is not None %}
 <div class="card mb-3" id="nwe-email-channel-recent">
     <div class="card-header d-flex align-items-center"><strong>Recent emails</strong>

@@ -5,8 +5,9 @@
 
 {% block extra_styles %}
     {{ block.super }}
-    <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/issues.css' %}?v7">
-    <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/settings.css' %}?v2">
+    <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/status_badges.css' %}?v2">
+    <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/issues.css' %}?v9">
+    <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/settings.css' %}?v5">
 {% endblock extra_styles %}
 
 {% block content %}
@@ -62,38 +63,90 @@
             <div class="tab-pane fade{% if tab.active %} show active{% endif %}" id="nwe-pane-{{ tab.slug }}"
                  role="tabpanel" aria-labelledby="nwe-tab-{{ tab.slug }}" tabindex="0">
                 {% if tab.slug == "email" %}
-                <div class="card mb-3 nwe-email-delivery" id="nwe-email-delivery">
-                    <div class="card-header"><strong>Email delivery and testing</strong></div>
-                    <div class="card-body">
-                        <p class="mb-3">
-                            Email goes only to workflow owners, assignees and reporters, and carries a link instead of
-                            log lines. Set up where it is sent from, check what was sent, or send yourself a test.
-                        </p>
-                        <div class="d-flex flex-wrap gap-2 nwe-email-actions">
-                            {% if email_channels_url %}
-                            <a class="btn btn-outline-secondary" href="{{ email_channels_url }}">
-                                <span aria-hidden="true" class="mdi mdi-email-outline me-1"></span>Email channels
+                <div class="card mb-3" id="nwe-email-delivery">
+                    <div class="card-header d-flex align-items-center">
+                        <strong>Email delivery</strong>
+                        {% if email_channels_url %}
+                        <div class="ms-auto d-flex gap-1">
+                            <a class="btn btn-sm btn-secondary" href="{{ email_channels_url }}">
+                                <span aria-hidden="true" class="mdi mdi-email-outline me-1"></span>Email channels ({{ email_channel_count }})
                             </a>
-                            <a class="btn btn-outline-secondary" href="{{ email_log_url }}">
+                            <a class="btn btn-sm btn-secondary" href="{{ email_log_url }}">
                                 <span aria-hidden="true" class="mdi mdi-format-list-bulleted me-1"></span>Email log
                             </a>
-                            {% endif %}
-                            {# Belongs to the small form after the settings form, so Enter in a field still saves. #}
-                            <button type="submit" class="btn btn-outline-secondary nwe-settings-test-email"
-                                    form="nwe-email-test-form"
-                                    title="Uses the saved settings. Save first if you changed Send email through.">
-                                <span aria-hidden="true" class="mdi mdi-email-fast-outline me-1"></span>Send a test email to {{ request.user.email|default:"me" }}
-                            </button>
                         </div>
-                        <div class="form-text mt-2">
-                            {% if email_channels_url %}
-                            <strong>Email channels</strong> are SMTP servers this feature can send through.
-                            <strong>Email log</strong> lists every email sent or held back.
-                            {% else %}
-                            Turn on Issues &amp; Feedback and save to manage email channels and see the email log.
-                            {% endif %}
-                            <strong>Send a test email</strong> uses the saved settings, so save first if you changed them.
+                        {% endif %}
+                    </div>
+                    <table class="table table-hover card-body attr-table mb-0">
+                        <tr>
+                            <td>Notifications</td>
+                            <td>
+                                {% if email_status.notifications_on %}<span class="badge nwe-badge-success">On</span>
+                                {% else %}<span class="badge nwe-badge-neutral">Off</span>{% endif %}
+                                {% if not email_status.issues_on %}<span class="ms-2">Issues &amp; Feedback is off, so nothing is sent.</span>{% endif %}
+                            </td>
+                        </tr>
+                        <tr>
+                            <td>Sending method</td>
+                            <td>
+                                {% if email_status.channel %}
+                                    <a class="nwe-email-link" href="{{ email_status.channel.get_absolute_url }}">{{ email_status.channel.name }}</a>
+                                    <span class="ms-1">({{ email_status.channel.host }}:{{ email_status.channel.port }})</span>
+                                    {% if not email_status.channel.enabled %}<span class="badge nwe-badge-neutral ms-1">Turned off</span>{% endif %}
+                                {% elif email_status.channel_missing %}
+                                    {{ email_status.channel_name }} <span class="badge nwe-badge-danger ms-1">Not available</span>
+                                {% else %}
+                                    Nautobot's mail settings (EMAIL_HOST and related settings)
+                                {% endif %}
+                            </td>
+                        </tr>
+                        <tr>
+                            <td>From address</td>
+                            <td>{{ email_status.from_address|default:"—" }}</td>
+                        </tr>
+                        <tr>
+                            <td>Last email</td>
+                            <td>
+                                {% if email_status.last %}
+                                    {{ email_status.last.created|date:"Y-m-d H:i" }}
+                                    <span class="badge {{ email_status.last_badge }} ms-1">{{ email_status.last.get_result_display }}</span>
+                                    {% if email_status.last.recipient %}<span class="ms-1">to {{ email_status.last.recipient }}</span>{% endif %}
+                                    {% if email_log_url %}<a class="nwe-email-link ms-2" href="{{ email_log_url }}">View email log</a>{% endif %}
+                                {% else %}
+                                    None yet
+                                {% endif %}
+                            </td>
+                        </tr>
+                    </table>
+                    {% if not email_channels_url %}
+                    <div class="card-footer small">Turn on Issues &amp; Feedback and save to manage email channels and see the email log.</div>
+                    {% endif %}
+                </div>
+
+                <div class="card mb-3" id="nwe-email-test">
+                    <div class="card-header"><strong>Send a test email</strong></div>
+                    <div class="card-body">
+                        <div class="mb-3 row">
+                            <label class="col-md-3 col-form-label text-md-end" for="nwe-test-email-to">Recipient</label>
+                            <div class="col-md-9">
+                                <div class="input-group">
+                                    <input type="email" class="form-control" id="nwe-test-email-to" name="to"
+                                           form="nwe-email-test-form" value="{{ email_test_to|default:request.user.email }}"
+                                           placeholder="you@example.com" autocomplete="email">
+                                    <button type="submit" class="btn btn-primary nwe-send-btn nwe-settings-test-email"
+                                            form="nwe-email-test-form"
+                                            title="Uses the saved settings. Save first if you changed Send email through.">
+                                        <span aria-hidden="true" class="mdi mdi-email-fast-outline me-1"></span>Send
+                                    </button>
+                                </div>
+                                <div class="form-text">Sends through the saved settings. Save first if you changed them.</div>
+                            </div>
                         </div>
+                        {% if email_test_result %}
+                        <div class="alert {% if email_test_result.ok %}alert-success{% else %}alert-danger{% endif %} nwe-test-result mb-0" role="alert" id="nwe-email-test-result">
+                            {{ email_test_result.detail }}
+                        </div>
+                        {% endif %}
                     </div>
                 </div>
                 {% endif %}
@@ -108,6 +161,11 @@
                         </p>
                         {% endif %}
                         {% for field in fields %}
+                            {% if fields.0.name == "issues_email_enabled" and field.name == "issues_email_enabled" %}
+                            <h6 class="border-bottom pb-2 mb-3">Notifications</h6>
+                            {% elif fields.0.name == "issues_email_enabled" and field.name == "issues_notify_cooldown_minutes" %}
+                            <h6 class="border-bottom pb-2 mb-3 mt-4 nwe-email-detail-heading">Flood control</h6>
+                            {% endif %}
                             {% render_field field %}
                         {% endfor %}
                         {% if fields.0.name == "run_retention_enabled" %}
@@ -176,6 +234,6 @@
 {% block javascript %}
     {{ block.super }}
     <script type="module" src="{% static 'nautobot_workflow_engine/js/settings/retention.js' %}?v3"></script>
-    <script type="module" src="{% static 'nautobot_workflow_engine/js/settings/issues.js' %}?v5"></script>
+    <script type="module" src="{% static 'nautobot_workflow_engine/js/settings/issues.js' %}?v6"></script>
     <script type="module" src="{% static 'nautobot_workflow_engine/js/settings/tabs.js' %}?v1"></script>
 {% endblock javascript %}

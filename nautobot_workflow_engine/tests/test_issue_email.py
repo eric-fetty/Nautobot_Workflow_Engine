@@ -428,6 +428,87 @@ class TestSendTestCase(_EmailOn, TestCase):
         self.assertEqual(mail.outbox[0].to, ["ops@example.com"])
         self.assertEqual(client.post(url, {"to": "not-an-address"}, format="json").status_code, 400)
 
+    def test_settings_tab_has_editable_recipient_prefilled(self):
+        client = Client()
+        client.force_login(self.admin)
+        page = client.get(reverse("plugins:nautobot_workflow_engine:config") + "?tab=email")
+        self.assertContains(page, 'id="nwe-test-email-to"')
+        self.assertContains(page, 'name="to"')
+        self.assertContains(page, 'value="admin@example.com"')
+        self.assertContains(page, 'for="nwe-test-email-to"')
+        self.assertNotContains(page, "Send a test email to admin@example.com")
+        # The address box sits in the settings form's markup but belongs to the separate test form.
+        self.assertContains(page, 'form="nwe-email-test-form"')
+
+    def test_settings_sends_to_a_custom_address(self):
+        client = Client()
+        client.force_login(self.admin)
+        response = client.post(
+            reverse("plugins:nautobot_workflow_engine:issue_email_test"), {"to": " ops@example.com "}
+        )
+        self.assertRedirects(
+            response, reverse("plugins:nautobot_workflow_engine:config") + "?tab=email", fetch_redirect_response=False
+        )
+        self.assertEqual(mail.outbox[0].to, ["ops@example.com"])
+        self.assertEqual(IssueDelivery.objects.get().recipient, "ops@example.com")
+
+    def test_settings_rejects_blank_or_invalid_address(self):
+        client = Client()
+        client.force_login(self.admin)
+        url = reverse("plugins:nautobot_workflow_engine:issue_email_test")
+        back = reverse("plugins:nautobot_workflow_engine:config") + "?tab=email"
+        response = client.post(url, {"to": "   "}, follow=True)
+        self.assertRedirects(response, back)
+        self.assertContains(response, "Enter an email address to send the test email to.")
+        response = client.post(url, {"to": "not-an-address"}, follow=True)
+        self.assertRedirects(response, back)
+        self.assertContains(response, "not-an-address is not a valid email address.")
+        self.assertEqual(mail.outbox, [])
+        self.assertFalse(IssueDelivery.objects.exists())
+
+    def test_channel_page_has_editable_recipient_prefilled(self):
+        channel = IssueEmailChannel.objects.create(name="relay3", host="smtp.example.com")
+        client = Client()
+        client.force_login(self.admin)
+        page = client.get(channel.get_absolute_url())
+        self.assertContains(page, 'id="nwe-channel-test-to"')
+        self.assertContains(page, 'value="admin@example.com"')
+
+    def test_channel_page_sends_to_a_custom_address_and_rejects_bad_ones(self):
+        channel = IssueEmailChannel.objects.create(name="relay4", host="smtp.example.com")
+        client = Client()
+        client.force_login(self.admin)
+        url = reverse("plugins:nautobot_workflow_engine:issueemailchannel_test", kwargs={"pk": channel.pk})
+        with mock.patch.object(issue_email, "CHANNEL_BACKEND", TEST_BACKEND):
+            response = client.post(url, {"to": "ops@example.com"})
+            self.assertRedirects(response, channel.get_absolute_url(), fetch_redirect_response=False)
+            self.assertEqual(mail.outbox[-1].to, ["ops@example.com"])
+            response = client.post(url, {}, follow=True)
+            self.assertEqual(mail.outbox[-1].to, ["admin@example.com"])
+            before = len(mail.outbox)
+            response = client.post(url, {"to": ""}, follow=True)
+            self.assertContains(response, "Enter an email address to send the test email to.")
+            response = client.post(url, {"to": "nope"}, follow=True)
+            self.assertContains(response, "nope is not a valid email address.")
+            self.assertEqual(len(mail.outbox), before)
+
+    def test_api_accepts_recipient_and_rejects_blank(self):
+        channel = IssueEmailChannel.objects.create(name="relay5", host="smtp.example.com")
+        client = APIClient()
+        client.force_authenticate(self.admin)
+        url = f"{API}/email-channels/{channel.pk}/test/"
+        with mock.patch.object(issue_email, "CHANNEL_BACKEND", TEST_BACKEND):
+            response = client.post(url, {"recipient": "ops@example.com"}, format="json")
+            self.assertEqual(response.status_code, 200, response.content)
+            self.assertEqual(mail.outbox[-1].to, ["ops@example.com"])
+            response = client.post(url, {}, format="json")
+            self.assertEqual(response.status_code, 200, response.content)
+            self.assertEqual(mail.outbox[-1].to, ["admin@example.com"])
+            self.assertEqual(client.post(url, {"to": ""}, format="json").status_code, 400)
+            bad = client.post(url, {"recipient": "nope"}, format="json")
+            self.assertEqual(bad.status_code, 400)
+            self.assertIn("recipient", bad.json())
+
 
 class ChannelPagesAndApiTestCase(_EmailOn, TestCase):
     def test_pages(self):
@@ -448,7 +529,7 @@ class ChannelPagesAndApiTestCase(_EmailOn, TestCase):
                 self.assertEqual(response.status_code, 200)
         detail = client.get(channel.get_absolute_url())
         self.assertContains(detail, "In use")
-        self.assertContains(detail, "Send test")
+        self.assertContains(detail, 'id="nwe-channel-test-to"')
         with mock.patch.object(issue_email, "CHANNEL_BACKEND", TEST_BACKEND):
             response = client.post(
                 reverse("plugins:nautobot_workflow_engine:issueemailchannel_test", kwargs={"pk": channel.pk}),
