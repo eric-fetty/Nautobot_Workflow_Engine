@@ -6,13 +6,14 @@ carries what a person or an AI agent needs to work on it: the workflow, the run,
 step, the run's inputs with secrets removed, and the lines of the Debug Log around the failure.
 
 It is **off** until an administrator turns it on, and it never sends anything outside
-Nautobot: there is no telemetry, no phone-home and no outbound connection.
+Nautobot on its own: there is no telemetry and no phone-home. The only outbound connection is
+email, and only after an administrator turns on [email notifications](#email-notifications)
+and chooses the mail server.
 
 !!! note "What is in this release"
     The issue records, the Issues list and issue page, triage, comments, the permissions, the
     REST API, the agent bundle and its schema, the **Report a problem** form on the launch
-    and run pages, automatic issues for failed runs, and workflow owners. Email notifications
-    follow in the next change of the same release.
+    and run pages, automatic issues for failed runs, workflow owners and email notifications.
 
 ## Turning it on
 
@@ -224,6 +225,105 @@ and *Workflow issue*, limited to workflows the person owns directly or through a
 members are rewritten whenever owners change, so don't add people to it by hand; make them
 owners instead.
 
+## Email notifications
+
+The Settings page is split into tabs: **General**, **Publishing**, **Runs**, **Cleanup**,
+**Issues & Feedback** and **Email**. **Save settings** saves every tab, and the address keeps the
+open tab (`?tab=email`), so a reload or a save comes back to it.
+
+Email is off until you tick **Send email notifications** on the **Email** tab (the email settings
+appear when you do). Issues & Feedback must be on too.
+
+| Setting | Key | Default | What it does |
+| --- | --- | --- | --- |
+| Send email notifications | `issues_email_enabled` | Off | Sends the emails below. While it is off nothing is queued and no connection is opened. |
+| Send email through | `issues_email_channel` | Nautobot's mail settings | `default` uses Nautobot's own `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `EMAIL_USE_TLS`/`EMAIL_USE_SSL`, `EMAIL_TIMEOUT` and `DEFAULT_FROM_EMAIL` from `nautobot_config.py` (or their `NAUTOBOT_EMAIL_*` environment variables). Or pick an [email channel](#email-channels). |
+| Email detail | `issues_email_detail` | Summary | **Summary**: reference, title, workflow, kind, severity, status, count and a link. **Full** adds the description, revision, failing step and, for people allowed to read the run's Debug Log, the exception class. |
+| Address of this Nautobot | `issues_email_link_base` | Empty | For example `https://nautobot.example.com`. Emails then carry a full link to the issue; left empty they give the path only. |
+| Quiet time per issue (minutes) | `issues_notify_cooldown_minutes` | 60 | After an email about an issue, the same kind of email about it isn't sent to the same person again for this long. 0 turns it off; at most a week. |
+| Most emails per hour | `issues_max_emails_per_hour` | 30 | A limit for the whole feature. Emails over it are held back and listed in the email log, not sent later. 0 means no limit. Test emails don't count. |
+
+**Log lines and inputs are never emailed**, whatever the detail setting. Every field is redacted
+again on the way out. Emails are plain text with a minimal HTML part.
+
+### Who gets which email
+
+| Event | Sent to |
+| --- | --- |
+| New report (Problem, Question or Feature request) | The workflow's owners |
+| New automatic issue for a failed run | The workflow's owners |
+| The same failure seen 10 times, and 100 times | The workflow's owners and the assignee |
+| Reopened as a regression | The workflow's owners and the assignee |
+| Assigned | The new assignee |
+| Status changed | The reporter and the assignee |
+
+- **Owners** are the workflow's [owners](#workflow-owners) with the role **Owner**, including
+  members of owner groups. **Backups** get the owners' emails only when no owner has an email
+  address. The **Escalation** role gets nothing yet.
+- The person who made the change never gets an email about it (you aren't told that you
+  assigned an issue to someone).
+- People without an email address in Nautobot get nothing; the email log records them as
+  *Not sent: no email address*.
+- Other repeats of a failure, and repeats on an issue marked **Won't fix**, don't send email.
+  Comments don't send email.
+
+### Flood control
+
+A storm of failures can't flood an inbox: automatic issues group repeats into one issue, a
+repeat emails only at the 10th and 100th occurrence, the quiet time stops the same email about
+the same issue going to the same person twice within the hour, and **Most emails per hour**
+caps the whole feature.
+
+### Email channels
+
+A channel is a named SMTP server used instead of Nautobot's mail settings, for example a
+relay only this feature may use. Open **Email channels** in the **Email delivery** card at the top of the **Email**
+tab on the Settings page (or `issue-email-channels/` under the Workflow Engine pages) and add one:
+
+| Field | What it holds |
+| --- | --- |
+| SMTP server and port | For example `smtp.example.com` and `587`. |
+| Encryption | **STARTTLS** (default, port 587), **SSL/TLS from the start** (port 465) or **None**. |
+| Check the server certificate | On by default. Turn it off only for a test server with its own certificate. |
+| From address | The sender, for example `nautobot@example.com`. |
+| Secrets Group | Optional. A Nautobot Secrets Group with a **Generic** *Username* and *Password* secret, the same way AWX credentials work. Passwords are never stored in the settings or on the channel. |
+| Timeout | 1 to 60 seconds, 10 by default. |
+| Events | Send only some kinds of email through this channel. Empty sends all of them. |
+| Lowest severity | Send only for issues at this severity or higher. |
+
+Then choose the channel under **Send email through** and save. Each channel page has a **Send a
+test email** card with a **Recipient** box, filled in with your Nautobot user's email address, and
+a **Send** button; change the address to send the test anywhere. The **Email** tab of the Settings
+page has the same card for whichever channel is saved there, which works even before email is
+turned on. The result is shown under the box. A blank or invalid address is
+refused with a message. Managing channels needs the *Issue email channel* permissions; superusers have them.
+
+### Email log
+
+Every email the feature tries to send is recorded: when, which issue and event, to whom,
+through which channel, and the result (**Sent**, **Failed**, **Held back: cooldown**,
+**Held back: hourly limit**, **Not sent: no email address**). A failure keeps a short, redacted
+error. The issue page shows how many emails it sent, with a link to its entries, for people who
+may read the log (view permission on *Issue delivery*; superusers have it). Open the whole log
+with **Email log** in the Issues & Feedback card.
+
+Mail problems never affect the issue, the triage change or the run that caused the email: the
+email is sent after the change is saved, and errors go to the email log and the Nautobot log.
+Email is sent by the process that made the change (the web server for reports and triage, the
+worker for automatic issues), with the channel's timeout.
+
+### REST API
+
+```
+GET, POST            /api/plugins/workflow-engine/email-channels/
+GET, PATCH, DELETE   /api/plugins/workflow-engine/email-channels/<id>/
+POST                 /api/plugins/workflow-engine/email-channels/<id>/test/   {"to": "me@example.com"}
+GET                  /api/plugins/workflow-engine/email-deliveries/?issue=<id>&result=failed
+```
+
+The test endpoint needs change permission on the channel and sends to `to` (or `recipient`), or to your
+own address when neither is given. A blank or invalid address is a 400 error. It answers `{"ok": true|false, "detail": "..."}`.
+
 ## Data and retention
 
 Issues and comments are ordinary Nautobot records in your database, with change logging. They
@@ -233,4 +333,6 @@ to is deleted, by hand or by run history cleanup, the issue keeps a redacted cop
 lines (capped like the excerpt), shown to the same people as before.
 
 While issues are on, run history cleanup keeps the first and latest runs of open issues and the
-runs of their recent repeats (see [Run history cleanup](run_retention.md)).
+runs of their recent repeats (see [Run history cleanup](run_retention.md)). The same cleanup
+deletes email log entries older than 90 days, and, if you set **Delete closed issues after**,
+issues closed that long ago with their comments. Closed issues are kept by default.

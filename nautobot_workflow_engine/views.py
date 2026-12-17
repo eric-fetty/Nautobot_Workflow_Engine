@@ -60,7 +60,16 @@ from .freezes import (
 )
 from .issues import report_url
 from .launch_ui import launch_context, option_meta, related_for_meta
-from .models import GIT_STATUS_CHOICES, Workflow, WorkflowHelper, WorkflowInput, WorkflowRevision, WorkflowRun
+from .models import (
+    GIT_STATUS_CHOICES,
+    IssueDelivery,
+    IssueEmailChannel,
+    Workflow,
+    WorkflowHelper,
+    WorkflowInput,
+    WorkflowRevision,
+    WorkflowRun,
+)
 from .run_inputs import run_input_rows
 from .run_log import append_log, can_see_debug_log, current_revision, readable_log
 from .run_permissions import can_cancel, can_run
@@ -97,7 +106,18 @@ from .services import (
     status_label,
     update_draft,
 )
-from .settings_helpers import apply_git_sync_interval, constance_key, content_type_matches, get_setting
+from .settings_helpers import (
+    EMAIL_CHANNEL_DEFAULT,
+    SETTING_GROUPS,
+    SETTINGS_TAB_SLUGS,
+    SETTINGS_TABS,
+    apply_git_sync_interval,
+    constance_key,
+    content_type_matches,
+    get_setting,
+    issue_email_channel_name,
+    issue_email_enabled,
+)
 from .tables import WorkflowRunTable, WorkflowTable
 from .timezones import timezone_choices
 
@@ -2629,13 +2649,72 @@ class WorkflowBuilderYamlView(ObjectPermissionRequiredMixin, View):
         return response
 
 
+EMAIL_TEST_RESULT_SESSION_KEY = "nwe_email_test_result"
+EMAIL_TEST_TO_SESSION_KEY = "nwe_email_test_to"
+
+
+def _email_delivery_status():
+    """Saved email delivery facts for the read-only Email delivery card on the Settings page."""
+    from django.conf import settings as django_settings
+
+    from .tables import DELIVERY_RESULT_BADGES
+
+    name = issue_email_channel_name() or EMAIL_CHANNEL_DEFAULT
+    channel = None
+    missing = False
+    if name != EMAIL_CHANNEL_DEFAULT:
+        channel = IssueEmailChannel.objects.filter(name=name).first()
+        missing = channel is None
+    if channel is not None:
+        sender = channel.from_address or django_settings.DEFAULT_FROM_EMAIL
+    else:
+        sender = django_settings.DEFAULT_FROM_EMAIL
+    last = IssueDelivery.objects.order_by("-created").first()
+    return {
+        "issues_on": bool(get_setting("issues_enabled", False)),
+        "notifications_on": bool(get_setting("issues_enabled", False)) and issue_email_enabled(),
+        "channel_name": name,
+        "channel": channel,
+        "channel_missing": missing,
+        "from_address": sender,
+        "last": last,
+        "last_badge": DELIVERY_RESULT_BADGES.get(last.result, ("nwe-badge-neutral", ""))[0] if last else "",
+    }
+
+
 class WorkflowEngineSettingsView(AdminRequiredMixin, GenericView):
     """The Settings page, opened from the gear next to Workflow Engine under Installed Apps."""
 
     template_name = "nautobot_workflow_engine/settings.html"
 
+    @staticmethod
+    def _tabs(form):
+        """`[{"slug", "label", "groups", "has_error", "active"}]`: the setting groups split over the page's tabs."""
+        by_title = dict(form.grouped_fields())
+        titles = dict(SETTING_GROUPS)
+        tabs = []
+        for slug, label, groups in SETTINGS_TABS:
+            cards = [(titles[group], by_title[titles[group]]) for group in groups if by_title.get(titles[group])]
+            has_error = any(field.errors for _, fields in cards for field in fields)
+            tabs.append({"slug": slug, "label": label, "groups": cards, "has_error": has_error})
+        return tabs
+
+    @staticmethod
+    def _requested_tab(request):
+        """The tab named in `?tab=` or in the form's hidden field, or "" when missing or unknown."""
+        for value in (request.GET.get("tab"), request.POST.get("settings_tab")):
+            if value in SETTINGS_TAB_SLUGS:
+                return value
+        return ""
+
     def _render(self, request, form):
         saved = current_policy()
+        tabs = self._tabs(form)
+        # A POST with a validation error opens the tab holding the first error, so the message is in view.
+        active = next((tab["slug"] for tab in tabs if tab["has_error"]), "") or self._requested_tab(request)
+        active = active or tabs[0]["slug"]
+        for tab in tabs:
+            tab["active"] = tab["slug"] == active
         last = last_cleanup()
         job = JobModel.objects.filter(
             module_name="nautobot_workflow_engine.jobs", job_class_name="WorkflowRunRetentionCleanup"
@@ -2646,6 +2725,9 @@ class WorkflowEngineSettingsView(AdminRequiredMixin, GenericView):
             {
                 "form": form,
                 "groups": form.grouped_fields(),
+                "tabs": tabs,
+                "active_tab": active,
+                "error_tab_labels": [tab["label"] for tab in tabs if tab["has_error"]],
                 "file_locked_keys": form.file_locked_keys,
                 "retention_preview": preview_text(preview(saved)),
                 "retention_preview_url": reverse("plugins:nautobot_workflow_engine:retention_preview"),
@@ -2654,6 +2736,16 @@ class WorkflowEngineSettingsView(AdminRequiredMixin, GenericView):
                 "issues_list_url": reverse("plugins:nautobot_workflow_engine:workflowissue_list")
                 if get_setting("issues_enabled", False)
                 else "",
+                "email_channels_url": reverse("plugins:nautobot_workflow_engine:issueemailchannel_list")
+                if get_setting("issues_enabled", False)
+                else "",
+                "email_log_url": reverse("plugins:nautobot_workflow_engine:issuedelivery_list")
+                if get_setting("issues_enabled", False)
+                else "",
+                "email_channel_count": IssueEmailChannel.objects.count(),
+                "email_status": _email_delivery_status(),
+                "email_test_result": request.session.pop(EMAIL_TEST_RESULT_SESSION_KEY, None),
+                "email_test_to": request.session.pop(EMAIL_TEST_TO_SESSION_KEY, None),
             },
         )
 
@@ -2686,7 +2778,11 @@ class WorkflowEngineSettingsView(AdminRequiredMixin, GenericView):
             messages.success(request, "Settings saved.")
         else:
             messages.info(request, "Nothing changed.")
-        return redirect(reverse("plugins:nautobot_workflow_engine:config"))
+        url = reverse("plugins:nautobot_workflow_engine:config")
+        tab = self._requested_tab(request)
+        if tab and tab != SETTINGS_TAB_SLUGS[0]:
+            url = f"{url}?tab={tab}"
+        return redirect(url)
 
 
 class RunRetentionPreviewView(AdminRequiredMixin, GenericView):

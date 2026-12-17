@@ -5,7 +5,7 @@ from django.urls import include, path
 from django.views.generic import RedirectView
 from nautobot.apps.urls import NautobotUIViewSetRouter
 
-from . import freeze_views, issue_views, views
+from . import email_views, freeze_views, issue_views, views
 
 app_name = "nautobot_workflow_engine"
 
@@ -14,12 +14,15 @@ router = NautobotUIViewSetRouter()
 router.register("workflow", views.WorkflowUIViewSet)
 router.register("change-freezes", freeze_views.ChangeFreezeUIViewSet)
 router.register("issues", issue_views.WorkflowIssueUIViewSet)
+router.register("issue-email-channels", email_views.IssueEmailChannelUIViewSet)
+router.register("issue-email-log", email_views.IssueDeliveryUIViewSet)
 
 urlpatterns = [
     # Old address of the Settings page, kept so bookmarks still work.
     path("config/", RedirectView.as_view(pattern_name="plugins:nautobot_workflow_engine:config"), name="config_legacy"),
     # Before the router, so "report" isn't read as an issue id.
     path("issues/report/", issue_views.ReportProblemView.as_view(), name="workflowissue_report"),
+    path("settings/issue-email-test/", email_views.IssueEmailTestView.as_view(), name="issue_email_test"),
     # "workflow_catalog" resolves first: Nautobot maps a view name's "workflow_" prefix to the Workflow
     # model, which the header search's live results need on this page. Links keep using workflows_list.
     path("workflows_list/", views.WorkflowListView.as_view(), name="workflow_catalog"),

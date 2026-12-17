@@ -3,13 +3,23 @@
 
 {% block title %}Workflow Engine settings{% endblock %}
 
+{% block extra_styles %}
+    {{ block.super }}
+    <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/status_badges.css' %}?v2">
+    <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/issues.css' %}?v9">
+    <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/settings.css' %}?v5">
+{% endblock extra_styles %}
+
 {% block content %}
-<form action="." method="post" class="h-100 vstack nwe-settings">
+<form action="." method="post" class="h-100 vstack nwe-settings" novalidate>
     {% csrf_token %}
+    {# The open tab travels with the save, so the redirect comes back to it. #}
+    <input type="hidden" name="settings_tab" id="nwe-settings-tab" value="{{ active_tab }}">
     <div class="row align-content-start flex-fill">
         <div class="col-lg-8 offset-lg-2">
             <p class="text-secondary mb-3">
                 These settings apply to every workflow. Changes take effect straight away.
+                <strong>Save settings</strong> saves every tab.
             </p>
 
             {% if file_locked_keys %}
@@ -26,47 +36,178 @@
             <div class="alert alert-danger" role="alert">{{ form.non_field_errors }}</div>
             {% endif %}
 
-            {% for title, fields in groups %}
-            <div class="card mb-3"{% if fields.0.name == "issues_enabled" %} id="nwe-settings-issues"{% endif %}>
-                <div class="card-header"><strong>{{ title }}</strong></div>
-                <div class="card-body">
-                    {% for field in fields %}
-                        {% render_field field %}
-                    {% endfor %}
-                    {% if fields.0.name == "run_retention_enabled" %}
-                    <div class="border-top pt-2 small text-secondary" id="nwe-retention-extra">
-                        <div>
-                            <span id="nwe-retention-preview" data-url="{{ retention_preview_url }}">{{ retention_preview }}</span>
-                            Nothing is deleted until you save with the cleanup on and the daily job has run.
-                        </div>
-                        {% if retention_last %}
-                        <div class="mt-1">
-                            Last cleanup: {{ retention_last.created|date:"Y-m-d H:i" }}, deleted {{ retention_last.runs_removed }} run{{ retention_last.runs_removed|pluralize }}.
-                        </div>
-                        {% endif %}
-                        {% if retention_job_url %}
-                        <div class="mt-1">
-                            To count or delete now, run <a href="{{ retention_job_url }}">Clean Up Old Workflow Runs</a> from Jobs.
-                            Change the time of day under Jobs, Scheduled Jobs.
+            {% if form.errors %}
+            <div class="alert alert-danger" role="alert" id="nwe-settings-errors">
+                Some settings weren't saved. Check the fields marked on the
+                {% for label in error_tab_labels %}{% if not forloop.first %}, {% endif %}<strong>{{ label }}</strong>{% endfor %}
+                tab{{ error_tab_labels|pluralize }} below.
+            </div>
+            {% endif %}
+
+            <ul class="nav nav-tabs mb-3 nwe-settings-tabs" role="tablist" id="nwe-settings-tabs">
+                {% for tab in tabs %}
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link{% if tab.active %} active{% endif %}" id="nwe-tab-{{ tab.slug }}"
+                            data-bs-toggle="tab" data-bs-target="#nwe-pane-{{ tab.slug }}" data-tab="{{ tab.slug }}"
+                            type="button" role="tab" aria-controls="nwe-pane-{{ tab.slug }}"
+                            aria-selected="{% if tab.active %}true{% else %}false{% endif %}">
+                        {{ tab.label }}
+                        {% if tab.has_error %}<span class="badge nwe-tab-error ms-1" title="Has a setting that wasn't saved">!</span>{% endif %}
+                    </button>
+                </li>
+                {% endfor %}
+            </ul>
+
+            <div class="tab-content">
+            {% for tab in tabs %}
+            <div class="tab-pane fade{% if tab.active %} show active{% endif %}" id="nwe-pane-{{ tab.slug }}"
+                 role="tabpanel" aria-labelledby="nwe-tab-{{ tab.slug }}" tabindex="0">
+                {% if tab.slug == "email" %}
+                <div class="card mb-3" id="nwe-email-delivery">
+                    <div class="card-header d-flex align-items-center">
+                        <strong>Email delivery</strong>
+                        {% if email_channels_url %}
+                        <div class="ms-auto d-flex gap-1">
+                            <a class="btn btn-sm btn-secondary" href="{{ email_channels_url }}">
+                                <span aria-hidden="true" class="mdi mdi-email-outline me-1"></span>Email channels ({{ email_channel_count }})
+                            </a>
+                            <a class="btn btn-sm btn-secondary" href="{{ email_log_url }}">
+                                <span aria-hidden="true" class="mdi mdi-format-list-bulleted me-1"></span>Email log
+                            </a>
                         </div>
                         {% endif %}
                     </div>
-                    {% endif %}
-                    {% if fields.0.name == "issues_enabled" %}
-                    <div class="border-top pt-2 small text-secondary" id="nwe-issues-extra">
-                        <div>
-                            Saving with this on creates four permissions for you to assign: Report issues, View issues,
-                            Triage issues and View debug logs. Nobody gets them automatically.
-                        </div>
-                        <div class="mt-1">
-                            Agents read issues through the REST API at <code>/api/plugins/workflow-engine/issues/</code>.
-                            {% if issues_list_url %}See the <a href="{{ issues_list_url }}">Issues</a> list.{% endif %}
-                        </div>
-                    </div>
+                    <table class="table table-hover card-body attr-table mb-0">
+                        <tr>
+                            <td>Notifications</td>
+                            <td>
+                                {% if email_status.notifications_on %}<span class="badge nwe-badge-success">On</span>
+                                {% else %}<span class="badge nwe-badge-neutral">Off</span>{% endif %}
+                                {% if not email_status.issues_on %}<span class="ms-2">Issues &amp; Feedback is off, so nothing is sent.</span>{% endif %}
+                            </td>
+                        </tr>
+                        <tr>
+                            <td>Sending method</td>
+                            <td>
+                                {% if email_status.channel %}
+                                    <a class="nwe-email-link" href="{{ email_status.channel.get_absolute_url }}">{{ email_status.channel.name }}</a>
+                                    <span class="ms-1">({{ email_status.channel.host }}:{{ email_status.channel.port }})</span>
+                                    {% if not email_status.channel.enabled %}<span class="badge nwe-badge-neutral ms-1">Turned off</span>{% endif %}
+                                {% elif email_status.channel_missing %}
+                                    {{ email_status.channel_name }} <span class="badge nwe-badge-danger ms-1">Not available</span>
+                                {% else %}
+                                    Nautobot's mail settings (EMAIL_HOST and related settings)
+                                {% endif %}
+                            </td>
+                        </tr>
+                        <tr>
+                            <td>From address</td>
+                            <td>{{ email_status.from_address|default:"—" }}</td>
+                        </tr>
+                        <tr>
+                            <td>Last email</td>
+                            <td>
+                                {% if email_status.last %}
+                                    {{ email_status.last.created|date:"Y-m-d H:i" }}
+                                    <span class="badge {{ email_status.last_badge }} ms-1">{{ email_status.last.get_result_display }}</span>
+                                    {% if email_status.last.recipient %}<span class="ms-1">to {{ email_status.last.recipient }}</span>{% endif %}
+                                    {% if email_log_url %}<a class="nwe-email-link ms-2" href="{{ email_log_url }}">View email log</a>{% endif %}
+                                {% else %}
+                                    None yet
+                                {% endif %}
+                            </td>
+                        </tr>
+                    </table>
+                    {% if not email_channels_url %}
+                    <div class="card-footer small">Turn on Issues &amp; Feedback and save to manage email channels and see the email log.</div>
                     {% endif %}
                 </div>
+
+                <div class="card mb-3" id="nwe-email-test">
+                    <div class="card-header"><strong>Send a test email</strong></div>
+                    <div class="card-body">
+                        <div class="mb-3 row">
+                            <label class="col-md-3 col-form-label text-md-end" for="nwe-test-email-to">Recipient</label>
+                            <div class="col-md-9">
+                                <div class="input-group">
+                                    <input type="email" class="form-control" id="nwe-test-email-to" name="to"
+                                           form="nwe-email-test-form" value="{{ email_test_to|default:request.user.email }}"
+                                           placeholder="you@example.com" autocomplete="email">
+                                    <button type="submit" class="btn btn-primary nwe-send-btn nwe-settings-test-email"
+                                            form="nwe-email-test-form"
+                                            title="Uses the saved settings. Save first if you changed Send email through.">
+                                        <span aria-hidden="true" class="mdi mdi-email-fast-outline me-1"></span>Send
+                                    </button>
+                                </div>
+                                <div class="form-text">Sends through the saved settings. Save first if you changed them.</div>
+                            </div>
+                        </div>
+                        {% if email_test_result %}
+                        <div class="alert {% if email_test_result.ok %}alert-success{% else %}alert-danger{% endif %} nwe-test-result mb-0" role="alert" id="nwe-email-test-result">
+                            {{ email_test_result.detail }}
+                        </div>
+                        {% endif %}
+                    </div>
+                </div>
+                {% endif %}
+
+                {% for title, fields in tab.groups %}
+                <div class="card mb-3"{% if fields.0.name == "issues_enabled" %} id="nwe-settings-issues"{% endif %}{% if fields.0.name == "issues_email_enabled" %} id="nwe-settings-email"{% endif %}>
+                    <div class="card-header"><strong>{{ title }}</strong></div>
+                    <div class="card-body">
+                        {% if fields.0.name == "issues_email_enabled" %}
+                        <p class="text-secondary">
+                            Needs Issues &amp; Feedback turned on. See the <button type="button" class="btn btn-link p-0 align-baseline nwe-tab-jump" data-tab="issues">Issues &amp; Feedback</button> tab.
+                        </p>
+                        {% endif %}
+                        {% for field in fields %}
+                            {% if fields.0.name == "issues_email_enabled" and field.name == "issues_email_enabled" %}
+                            <h6 class="border-bottom pb-2 mb-3">Notifications</h6>
+                            {% elif fields.0.name == "issues_email_enabled" and field.name == "issues_notify_cooldown_minutes" %}
+                            <h6 class="border-bottom pb-2 mb-3 mt-4 nwe-email-detail-heading">Flood control</h6>
+                            {% endif %}
+                            {% render_field field %}
+                        {% endfor %}
+                        {% if fields.0.name == "run_retention_enabled" %}
+                        <div class="border-top pt-2 small text-secondary" id="nwe-retention-extra">
+                            <div>
+                                <span id="nwe-retention-preview" data-url="{{ retention_preview_url }}">{{ retention_preview }}</span>
+                                Nothing is deleted until you save with the cleanup on and the daily job has run.
+                            </div>
+                            {% if retention_last %}
+                            <div class="mt-1">
+                                Last cleanup: {{ retention_last.created|date:"Y-m-d H:i" }}, deleted {{ retention_last.runs_removed }} run{{ retention_last.runs_removed|pluralize }}.
+                            </div>
+                            {% endif %}
+                            {% if retention_job_url %}
+                            <div class="mt-1">
+                                To count or delete now, run <a href="{{ retention_job_url }}">Clean Up Old Workflow Runs</a> from Jobs.
+                                Change the time of day under Jobs, Scheduled Jobs.
+                            </div>
+                            {% endif %}
+                        </div>
+                        {% endif %}
+                        {% if fields.0.name == "issues_enabled" %}
+                        <div class="border-top pt-2 small text-secondary" id="nwe-issues-extra">
+                            <div>
+                                Saving with this on creates four permissions for you to assign: Report issues, View issues,
+                                Triage issues and View debug logs. Nobody gets them automatically.
+                            </div>
+                            <div class="mt-1">
+                                Agents read issues through the REST API at <code>/api/plugins/workflow-engine/issues/</code>.
+                                {% if issues_list_url %}See the <a class="nwe-email-link" href="{{ issues_list_url }}">Issues</a> list.{% endif %}
+                            </div>
+                            <div class="mt-1">
+                                Email notifications are on the <button type="button" class="btn btn-link p-0 align-baseline nwe-tab-jump" data-tab="email">Email</button> tab.
+                            </div>
+                        </div>
+                        {% endif %}
+                    </div>
+                </div>
+                {% endfor %}
             </div>
             {% endfor %}
+            </div>
 
             <p class="text-secondary small mb-3">
                 Who can view, build, run, publish and write scripts is set with permissions, not here.
@@ -85,10 +226,14 @@
         </a>
     </div>
 </form>
+<form method="post" action="{% url 'plugins:nautobot_workflow_engine:issue_email_test' %}" id="nwe-email-test-form" class="d-none">
+    {% csrf_token %}
+</form>
 {% endblock %}
 
 {% block javascript %}
     {{ block.super }}
-    <script type="module" src="{% static 'nautobot_workflow_engine/js/settings/retention.js' %}?v2"></script>
-    <script type="module" src="{% static 'nautobot_workflow_engine/js/settings/issues.js' %}?v3"></script>
+    <script type="module" src="{% static 'nautobot_workflow_engine/js/settings/retention.js' %}?v3"></script>
+    <script type="module" src="{% static 'nautobot_workflow_engine/js/settings/issues.js' %}?v6"></script>
+    <script type="module" src="{% static 'nautobot_workflow_engine/js/settings/tabs.js' %}?v1"></script>
 {% endblock javascript %}

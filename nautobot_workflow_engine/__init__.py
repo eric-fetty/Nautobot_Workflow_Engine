@@ -55,6 +55,11 @@ _CONSTANCE_FIELD_TYPES = {
     "issues_auto_report_statuses": "optional_json_field",
     "retention_keep_open_issue_runs": bool,
     "retention_open_issue_hold_days": int,
+    "retention_issue_delivery_days": int,
+    "retention_closed_issue_days": int,
+    "issues_email_enabled": bool,
+    "issues_notify_cooldown_minutes": int,
+    "issues_max_emails_per_hour": int,
 }
 
 

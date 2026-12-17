@@ -1,0 +1,28 @@
+/* Settings page tabs. Nautobot's tab links use its link blue, which is under 4.5:1 on the page
+   background; body colour with an underline on the open tab keeps every tab label at AA. */
+.nwe-settings-tabs .nav-link {
+  color: var(--bs-body-color);
+}
+.nwe-settings-tabs .nav-link:hover,
+.nwe-settings-tabs .nav-link:focus {
+  color: var(--bs-body-color);
+}
+.nwe-settings-tabs .nav-link.active {
+  font-weight: 600;
+}
+.nwe-settings-tabs .nwe-tab-error {
+  background-color: var(--bs-danger);
+  color: #fff;
+}
+/* Links that jump to another tab look like the page's other links. */
+.nwe-tab-jump {
+  color: var(--bs-body-color);
+  text-decoration: underline;
+}
+
+/* Leave room under the last card so the sticky Save settings footer never covers it. */
+.nwe-settings .tab-content {
+  padding-bottom: 4rem;
+}
+
+

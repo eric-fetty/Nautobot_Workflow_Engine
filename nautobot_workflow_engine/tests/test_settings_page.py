@@ -202,3 +202,57 @@ class SettingsFixesFromDevelopTestCase(_ResetSettings, TestCase):
         ExternalIntegration.objects.create(name="AWX lab", remote_url="https://awx.example.com")
         setattr(constance_config, constance_key("awx_external_integration_name"), "AWX lab")
         self.assertEqual(executors._awx_integration().name, "AWX lab")  # pylint: disable=protected-access
+
+
+@override_settings(PLUGINS_CONFIG=_plugins())
+class SettingsTabsTestCase(_ResetSettings, TestCase):
+    """The Settings page splits its cards over tabs; one form saves them all."""
+
+    def setUp(self):
+        self.admin = User.objects.create_user(username="tabs-admin", password="x", is_superuser=True, is_staff=True)
+        self.client.force_login(self.admin)
+        self.url = reverse(URL_NAME)
+
+    def _active(self, response):
+        return [tab["slug"] for tab in response.context["tabs"] if tab["active"]]
+
+    def test_every_setting_is_on_exactly_one_tab(self):
+        setattr(
+            constance_config, constance_key("issues_enabled"), True
+        )  # the Email channels and Email log buttons show once issues are on
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 200)
+        names = [field.name for tab in response.context["tabs"] for _, fields in tab["groups"] for field in fields]
+        self.assertEqual(sorted(names), sorted(SETTING_KEYS))
+        self.assertEqual(
+            [tab["label"] for tab in response.context["tabs"]],
+            ["General", "Publishing", "Runs", "Cleanup", "Issues & Feedback", "Email"],
+        )
+        html = response.content.decode()
+        self.assertEqual(html.count('<form action="." method="post"'), 1)  # one settings form across all tabs
+        self.assertContains(response, 'name="settings_tab"')
+        for label in ("Email channels", "Email log", "Send a test email", "Email delivery"):
+            self.assertContains(response, label)
+
+    def test_tab_query_opens_that_tab(self):
+        self.assertEqual(self._active(self.client.get(self.url)), ["general"])
+        self.assertEqual(self._active(self.client.get(self.url + "?tab=email")), ["email"])
+        self.assertContains(self.client.get(self.url + "?tab=email"), 'id="nwe-pane-email"')
+        self.assertEqual(self._active(self.client.get(self.url + "?tab=nonsense")), ["general"])
+
+    def test_saving_returns_to_the_open_tab(self):
+        response = self.client.post(self.url, _post_data(settings_tab="cleanup", scripts_dir="automation/scripts"))
+        self.assertRedirects(response, self.url + "?tab=cleanup", fetch_redirect_response=False)
+        self.assertEqual(get_setting("scripts_dir"), "automation/scripts")
+        response = self.client.post(self.url, _post_data(settings_tab="general"))
+        self.assertRedirects(response, self.url, fetch_redirect_response=False)
+        response = self.client.post(self.url, _post_data(settings_tab="../x"))
+        self.assertRedirects(response, self.url, fetch_redirect_response=False)
+
+    def test_validation_error_opens_the_tab_with_the_error(self):
+        response = self.client.post(self.url, _post_data(settings_tab="email", scripts_dir="../outside"))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self._active(response), ["general"])
+        self.assertContains(response, "<strong>General</strong>")
+        response = self.client.post(self.url, _post_data(settings_tab="general", git_push_retry_backoff_minutes="soon"))
+        self.assertEqual(self._active(response), ["publishing"])

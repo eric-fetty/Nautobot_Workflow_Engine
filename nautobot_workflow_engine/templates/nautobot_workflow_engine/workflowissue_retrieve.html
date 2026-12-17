@@ -3,7 +3,7 @@
 
 {% block extra_styles %}
     <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/status_badges.css' %}?v2">
-    <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/issues.css' %}?v3">
+    <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/issues.css' %}?v9">
 {% endblock extra_styles %}
 
 {% block extra_buttons %}
@@ -52,6 +52,9 @@
         {% endif %}
         <tr><td>Reporter</td><td>{% if object.reporter %}{{ object.reporter }}{% else %}<span class="text-body-secondary">Engine</span>{% endif %}</td></tr>
         <tr><td>Assignee</td><td>{% if object.assignee %}{{ object.assignee }}{% else %}<span class="text-body-secondary">Nobody yet</span>{% endif %}</td></tr>
+        {% if issue_emails %}
+        <tr><td>Emails</td><td><a class="nwe-email-link" href="{{ issue_emails.url }}">{{ issue_emails.sent }} sent</a>{% if issue_emails.other %} <span class="text-body-secondary small">{{ issue_emails.other }} not sent</span>{% endif %}</td></tr>
+        {% endif %}
         {% if object.duplicate_of %}
         <tr><td>Duplicate of</td><td><a href="{{ object.duplicate_of.get_absolute_url }}">{{ object.duplicate_of }}</a></td></tr>
         {% endif %}

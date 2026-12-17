@@ -67,8 +67,9 @@ scheduler before synchronizing workflows.
 
 Open **Apps → Installed Apps** and choose the gear icon next to **Workflow Engine**
 (or go to `/plugins/workflow-engine/settings/`). The page is for Nautobot
-administrators (superusers) and shows every setting, grouped as **Repository folders**,
-**Builder and run form**, **Publishing to Git** and **AWX**. Choose **Save settings**;
+administrators (superusers) and shows every setting, on tabs (**General**, **Publishing**,
+**Runs**, **Cleanup**, **Issues & Feedback** and **Email**) with the settings grouped in cards on
+each tab. Choose **Save settings**; it saves every tab, and the open tab stays open;
 changes take effect straight away on the web servers and workers, with no restart.
 
 ![The Workflow Engine settings page](../assets/images/admin/settings-page.png)

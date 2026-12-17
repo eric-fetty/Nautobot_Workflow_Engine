@@ -14,6 +14,8 @@ Rules:
   recorded, any repeat after resolving reopens it. An older revision only bumps the count.
 * "Won't fix" issues only count repeats. A duplicate passes the repeat to the issue it duplicates.
 * Nothing here resolves an issue: that is always a person.
+* With email on, a new issue and a regression email the owners; a repeat emails them only when the
+  count reaches 10 and 100 (see issue_email).
 """
 
 import hashlib
@@ -23,7 +25,7 @@ import re
 from django.db import transaction
 from django.utils import timezone
 
-from . import issue_evidence, redaction
+from . import issue_email, issue_evidence, redaction
 from .settings_helpers import auto_report_enabled, auto_report_statuses
 
 logger = logging.getLogger(__name__)
@@ -120,7 +122,9 @@ def _repeat(issue, run, now):
     for name, value in _evidence(run).items():
         if name not in ("workflow", "first_run"):
             setattr(issue, name, value)
+    reopened = False
     if issue.status == ISSUE_STATUS_RESOLVED and _is_regression(issue, run):
+        reopened = True
         issue.status = ISSUE_STATUS_NEW
         issue.resolved_at = None
         issue.resolved_by = None
@@ -131,6 +135,7 @@ def _repeat(issue, run, now):
     else:
         issue.save()
     _add_occurrence(issue, run, now)
+    issue_email.notify(issue, issue_email.repeat_event(issue, reopened))
     return issue
 
 
@@ -200,6 +205,7 @@ def _report_failure(run_id):
         )
         issue = WorkflowIssue.objects.create(**fields)
         _add_occurrence(issue, run, now)
+        issue_email.notify(issue, issue_email.EMAIL_EVENT_NEW_FAILURE)
         return issue
 
 

@@ -8,11 +8,15 @@ from nautobot.apps.filters import BaseFilterSet, NautobotFilterSet, SearchFilter
 
 from .freezes import STATE_CHOICES, freeze_state
 from .models import (
+    EMAIL_DELIVERY_EVENT_CHOICES,
+    EMAIL_RESULT_CHOICES,
     ISSUE_CLOSED_STATUSES,
     ISSUE_KIND_CHOICES,
     ISSUE_SEVERITY_CHOICES,
     ISSUE_STATUS_CHOICES,
     ChangeFreeze,
+    IssueDelivery,
+    IssueEmailChannel,
     Workflow,
     WorkflowIssue,
     WorkflowRun,
@@ -172,3 +176,45 @@ class WorkflowIssueFilterSet(BaseFilterSet):
         if value:
             return queryset.exclude(status__in=ISSUE_CLOSED_STATUSES)
         return queryset.filter(status__in=ISSUE_CLOSED_STATUSES)
+
+
+class IssueEmailChannelFilterSet(BaseFilterSet):
+    """Filter email channels by name, server and address."""
+
+    q = SearchFilter(
+        filter_predicates={
+            "name": "icontains",
+            "description": "icontains",
+            "host": "icontains",
+            "from_address": "icontains",
+        },
+    )
+
+    class Meta:
+        """Meta class for IssueEmailChannelFilterSet."""
+
+        model = IssueEmailChannel
+        fields = ["id", "name", "enabled", "host", "security"]
+
+
+class IssueDeliveryFilterSet(BaseFilterSet):
+    """Filter the issue email log by issue, event, result, recipient and time."""
+
+    q = SearchFilter(
+        filter_predicates={
+            "recipient": "icontains",
+            "subject": "icontains",
+            "error": "icontains",
+            "channel_name": "iexact",
+        }
+    )
+    issue = django_filters.UUIDFilter(field_name="issue_id", label="Issue (id)")
+    event = django_filters.MultipleChoiceFilter(choices=EMAIL_DELIVERY_EVENT_CHOICES)
+    result = django_filters.MultipleChoiceFilter(choices=EMAIL_RESULT_CHOICES)
+    since = django_filters.IsoDateTimeFilter(field_name="created", lookup_expr="gte", label="Since")
+
+    class Meta:
+        """Meta class for IssueDeliveryFilterSet."""
+
+        model = IssueDelivery
+        fields = ["id", "recipient", "channel_name"]

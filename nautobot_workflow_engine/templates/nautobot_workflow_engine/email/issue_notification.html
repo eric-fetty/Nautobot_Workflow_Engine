@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>{{ reference }}: {{ title }}</title></head>
+<body style="margin:0;padding:16px;background:#ffffff;color:#1f2328;font-family:-apple-system,'Segoe UI',Roboto,Arial,sans-serif;font-size:14px;line-height:1.5;">
+<div style="max-width:640px;">
+<p style="margin:0 0 4px 0;font-size:16px;"><strong>{{ reference }}: {{ title }}</strong></p>
+<p style="margin:0 0 16px 0;">{{ headline }}</p>
+<table role="presentation" style="border-collapse:collapse;margin:0 0 16px 0;">
+<tr><td style="padding:2px 16px 2px 0;color:#57606a;">Workflow</td><td style="padding:2px 0;">{{ workflow|default:"—" }}</td></tr>
+<tr><td style="padding:2px 16px 2px 0;color:#57606a;">Kind</td><td style="padding:2px 0;">{{ kind }}</td></tr>
+<tr><td style="padding:2px 16px 2px 0;color:#57606a;">Severity</td><td style="padding:2px 0;">{{ severity }}</td></tr>
+<tr><td style="padding:2px 16px 2px 0;color:#57606a;">Status</td><td style="padding:2px 0;">{{ status }}</td></tr>
+{% if count > 1 %}<tr><td style="padding:2px 16px 2px 0;color:#57606a;">Seen</td><td style="padding:2px 0;">{{ count }} times{% if last_seen %}, last at {{ last_seen|date:"Y-m-d H:i e" }}{% endif %}</td></tr>{% endif %}
+{% if full %}{% if revision %}<tr><td style="padding:2px 16px 2px 0;color:#57606a;">Revision</td><td style="padding:2px 0;">{{ revision }}</td></tr>{% endif %}
+{% if step %}<tr><td style="padding:2px 16px 2px 0;color:#57606a;">Step</td><td style="padding:2px 0;"><code>{{ step }}</code>{% if phase %} ({{ phase }}){% endif %}</td></tr>{% endif %}
+{% if error_type %}<tr><td style="padding:2px 16px 2px 0;color:#57606a;">Error</td><td style="padding:2px 0;"><code>{{ error_type }}</code></td></tr>{% endif %}{% endif %}
+</table>
+{% if full and description %}<p style="margin:0 0 16px 0;white-space:pre-wrap;">{{ description }}</p>{% endif %}
+<p style="margin:0 0 16px 0;">{% if full_link %}<a href="{{ link }}" style="color:#0a58ca;text-decoration:underline;">Open {{ reference }}</a>{% else %}Open the issue on your Nautobot: <code>{{ link }}</code>{% endif %}</p>
+<p style="margin:0 0 4px 0;color:#57606a;font-size:12px;">Log lines and inputs are never sent by email. Open the issue to see what you have access to.</p>
+{% if reason %}<p style="margin:0;color:#57606a;font-size:12px;">{{ reason }}</p>{% endif %}
+</div>
+</body>
+</html>
