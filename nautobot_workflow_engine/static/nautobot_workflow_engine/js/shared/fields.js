@@ -285,7 +285,7 @@ function pickerControl(spec, ctx, id, multi) {
         if (state.loading && !state.loaded) return "Loading…";
         if (state.error) return "Couldn't load the options";
         // An empty list can still offer "Create New ...", so only say none are available when nothing is listed.
-        if (state.loaded && state.total === 0 && !(state.options && state.options.length)) return `No ${nouns} available`;
+        if (state.loaded && state.total === 0 && !state.options.length) return `No ${nouns} available`;
         return spec.placeholder || (multi ? `Choose ${nouns}…` : "Choose…");
     }
 

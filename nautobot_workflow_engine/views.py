@@ -1151,6 +1151,9 @@ class InputOptionsView(View):
                 )
                 data.append({"value": str(obj.pk), "label": display_name, "meta": option_meta(obj)})
 
+            # Count the matching objects before "Create New XXX" is added, as the ORM query does.
+            total_count = len(data)
+
             # Keep "Create New XXX" first, also when the search matched nothing.
             create_new = create_new_option(wi)
             if create_new is not None and int(params["offset"] or 0) == 0:
@@ -1158,7 +1161,7 @@ class InputOptionsView(View):
 
             response_data = {
                 "options": data,
-                "total_count": len(data),
+                "total_count": total_count,
                 "has_more": bool(api_data.get("next")),
                 "limit": params["limit"],
                 "offset": params["offset"],

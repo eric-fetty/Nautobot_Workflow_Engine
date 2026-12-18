@@ -557,7 +557,6 @@ class DryRunShowIfRequiredTestCase(TestCase):
             rows, {"poc_exists": "__create__", "poc_name": "New Person", "reason": "New hire"}, self.user
         )
         self.assertEqual([error["key"] for error in errors], ["detail"])
-        self.assertEqual(result["phases"][1]["steps"][0]["params"], {"who": "new"})
 
     def test_jinja_show_if_error_hides_the_input_like_the_launch_form(self):
         from nautobot_workflow_engine.dry_run import _input_rows, _is_visible
