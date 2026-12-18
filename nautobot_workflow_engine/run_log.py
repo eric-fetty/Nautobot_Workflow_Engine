@@ -18,8 +18,8 @@ or earlier turn it on in migration 0022, so nothing changes until an admin decid
 
 import copy
 import logging
-from contextlib import suppress
 import re
+from contextlib import suppress
 from datetime import timezone as dt_timezone
 
 from django.utils import timezone

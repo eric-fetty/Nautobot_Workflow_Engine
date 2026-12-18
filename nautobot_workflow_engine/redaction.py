@@ -12,8 +12,8 @@ deliberately broad, since a false positive only hides a value.
   looks secret.
 """
 
-from contextlib import suppress
 import re
+from contextlib import suppress
 
 REDACTED = "[REDACTED]"
 

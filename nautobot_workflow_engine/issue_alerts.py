@@ -7,9 +7,9 @@ Scheduled Nautobot Jobs (``IssueDigestJob`` and ``IssueEscalationJob``) call the
 ``ensure_issue_schedules`` keeps their ``ScheduledJob`` rows in step with the Settings page.
 """
 
+import logging
 from contextlib import suppress
 from datetime import timedelta
-import logging
 
 from django.core.exceptions import ValidationError
 from django.core.mail import EmailMultiAlternatives

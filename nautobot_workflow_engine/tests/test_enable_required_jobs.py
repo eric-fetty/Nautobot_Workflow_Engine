@@ -44,6 +44,8 @@ class EnableRequiredJobsTestCase(unittest.TestCase):
                 "PublishWorkflowsToGit",
                 "WorkflowGitMaintenance",
                 "WorkflowRunRetentionCleanup",
+                "IssueDigestJob",
+                "IssueEscalationJob",
             },
         )
         self.assertNotIn("SyncServiceNowScheduledWorkflowsJob", REQUIRED_JOB_CLASS_NAMES)
