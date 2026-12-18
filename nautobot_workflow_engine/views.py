@@ -2115,6 +2115,22 @@ def _script_label(path):
     return words[:1].upper() + words[1:] if words else path
 
 
+
+def _create_new_models():
+    """Models whose single-object pickers offer "Create New <Model>", keyed by app_label.model."""
+    from .launch_ui import create_new_label
+    from .settings_helpers import content_type_matches, content_type_setting_value
+
+    configured = get_setting("show_add_new_item", [])
+    if not configured:
+        return {}
+    return {
+        content_type_setting_value(content_type): create_new_label(content_type)
+        for content_type in ContentType.objects.all()
+        if content_type_matches(content_type, configured)
+    }
+
+
 def _builder_config(request, payload, workflow=None, is_edit=False):
     """Return JSON-serializable data for the builder page.
 
@@ -2245,6 +2261,8 @@ def _builder_config(request, payload, workflow=None, is_edit=False):
         "render_url": reverse("plugins-api:nautobot_workflow_engine-api:builder-render"),
         "yaml_apply_url": reverse("plugins-api:nautobot_workflow_engine-api:builder-yaml-apply"),
         "tag_choices": _tag_choices(user),
+        # Models whose single-object pickers offer "Create New <Model>", for the Launch form preview.
+        "create_new_models": _create_new_models(),
         **_tag_urls(user),
         **_owner_config(user, workflow),
         "csrf_token": get_token(request),
