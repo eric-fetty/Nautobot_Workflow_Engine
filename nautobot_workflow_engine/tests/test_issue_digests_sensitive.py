@@ -74,9 +74,9 @@ class IssueDigestTests(TestCase):
         self.owner = User.objects.create_user(username="wf_owner", password="pw", email="owner@example.com")
         self.empty_owner = User.objects.create_user(username="quiet_owner", password="pw", email="quiet@example.com")
         self.no_mail_owner = User.objects.create_user(username="nomail_owner", password="pw", email="")
-        self.wf = Workflow.objects.create(key="digest-wf", name="Digest Workflow", enabled=True)
-        self.quiet_wf = Workflow.objects.create(key="quiet-wf", name="Quiet Workflow", enabled=True)
-        self.nomail_wf = Workflow.objects.create(key="nomail-wf", name="NoMail Workflow", enabled=True)
+        self.wf = Workflow.objects.create(key="digest-wf", name="Digest Workflow", enabled=True, raw_definition={})
+        self.quiet_wf = Workflow.objects.create(key="quiet-wf", name="Quiet Workflow", enabled=True, raw_definition={})
+        self.nomail_wf = Workflow.objects.create(key="nomail-wf", name="NoMail Workflow", enabled=True, raw_definition={})
         WorkflowOwnership.objects.create(workflow=self.wf, user=self.owner, role="owner")
         WorkflowOwnership.objects.create(workflow=self.quiet_wf, user=self.empty_owner, role="owner")
         WorkflowOwnership.objects.create(workflow=self.nomail_wf, user=self.no_mail_owner, role="owner")
@@ -199,7 +199,7 @@ class IssueEscalationTests(TestCase):
         _reset_settings(issues_escalate_after_hours=4)
         self.owner = User.objects.create_user(username="esc_owner", password="pw", email="owner@example.com")
         self.escalator = User.objects.create_user(username="esc_lead", password="pw", email="lead@example.com")
-        self.wf = Workflow.objects.create(key="esc-wf", name="Escalation Workflow", enabled=True)
+        self.wf = Workflow.objects.create(key="esc-wf", name="Escalation Workflow", enabled=True, raw_definition={})
         WorkflowOwnership.objects.create(workflow=self.wf, user=self.owner, role="owner")
         WorkflowOwnership.objects.create(workflow=self.wf, user=self.escalator, role="escalation")
 
@@ -262,7 +262,7 @@ class SensitiveInputTests(TestCase):
     def setUp(self):
         _reset_settings()
         self.user = User.objects.create_user(username="sens_user", password="pw", email="s@example.com")
-        self.wf = Workflow.objects.create(key="sens-wf", name="Sensitive Workflow", enabled=True)
+        self.wf = Workflow.objects.create(key="sens-wf", name="Sensitive Workflow", enabled=True, raw_definition={})
         # Key name intentionally does NOT match any built-in secret heuristic (no password/token/key/etc.).
         self.wi = WorkflowInput.objects.create(
             workflow=self.wf,
