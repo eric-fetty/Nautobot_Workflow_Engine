@@ -15,6 +15,7 @@ import { lines, rangeSentence, rowErrors } from "./validate.js";
 let uid = 0;
 const nextId = (key) => `nwe-f-${key || "field"}-${(uid += 1)}`;
 
+const CREATE_NEW = "__create__";
 export const RADIO_LIMIT = 4;
 export const CHIP_LIMIT = 12;
 
@@ -283,7 +284,8 @@ function pickerControl(spec, ctx, id, multi) {
     function placeholder() {
         if (state.loading && !state.loaded) return "Loading…";
         if (state.error) return "Couldn't load the options";
-        if (state.loaded && state.total === 0) return `No ${nouns} available`;
+        // An empty list can still offer "Create New ...", so only say none are available when nothing is listed.
+        if (state.loaded && state.total === 0 && !state.options.length) return `No ${nouns} available`;
         return spec.placeholder || (multi ? `Choose ${nouns}…` : "Choose…");
     }
 
@@ -316,7 +318,10 @@ function pickerControl(spec, ctx, id, multi) {
             result = { options: [], total: 0, error: "Couldn't load the options. Try again." };
         }
         state.loading = false;
-        const options = (result.options || []).map(normalizeOption).filter((option) => option && option.value !== "__create__");
+        // "Create New <Model>" (__create__) is offered on single-object pickers only.
+        const options = (result.options || [])
+            .map(normalizeOption)
+            .filter((option) => option && !(multi && option.value === CREATE_NEW));
         options.forEach((option) => known.set(option.value, option));
         if (search) {
             state.results = options;
@@ -334,9 +339,14 @@ function pickerControl(spec, ctx, id, multi) {
 
     function visible() {
         const query = state.query.trim().toLowerCase();
-        if (state.results && query) return state.results;
-        if (!query) return state.options;
-        return state.options.filter((option) => `${option.label} ${option.meta}`.toLowerCase().includes(query));
+        let rows;
+        if (state.results && query) rows = state.results;
+        else if (!query) return state.options;
+        else rows = state.options.filter((option) => `${option.label} ${option.meta}`.toLowerCase().includes(query));
+        // Keep "Create New <Model>" listed while searching, even when no existing object matches.
+        const create = state.options.find((option) => option.value === CREATE_NEW);
+        if (create && !rows.some((option) => option.value === CREATE_NEW)) rows = [create, ...rows];
+        return rows;
     }
 
     function isOn(option) {
@@ -365,7 +375,7 @@ function pickerControl(spec, ctx, id, multi) {
             const everything = !state.hasMore && !state.query;
             const all = h("button", { type: "button", class: "nwe-link", disabled: !rows.length, text: everything ? `Select all ${rows.length}` : `Select all ${rows.length} shown` });
             all.addEventListener("click", () => {
-                const add = rows.filter((option) => !isOn(option));
+                const add = rows.filter((option) => !isOn(option) && option.value !== CREATE_NEW);
                 state.selected = [...state.selected, ...add];
                 paintCombo();
                 paintList();

@@ -3,6 +3,7 @@
 import contextlib
 import functools
 import importlib.util
+import inspect
 import io
 import ipaddress
 import json
@@ -780,6 +781,97 @@ def _render(value, ctx, repo=None, env=None, max_output=None):
     return value
 
 
+def _alters_data(value):
+    """Return True when ``value`` is a callable Django marks as mutating data."""
+    if isinstance(value, (classmethod, staticmethod)):
+        value = value.__func__
+    return bool(getattr(value, "alters_data", False))
+
+
+def _proxy_blocks(original, name):
+    """Return True when a template must not reach ``name`` on the wrapped object.
+
+    Private names and the sandbox's denied names are refused before the object is touched, so a
+    descriptor such as a model's ``objects`` manager is never evaluated. Methods marked
+    ``alters_data`` (``save``, ``delete``, ...) are refused from the class, without binding them.
+    """
+    if not isinstance(name, str) or name.startswith("_") or name in _DENIED_ATTRIBUTES:
+        return True
+    try:
+        static = inspect.getattr_static(original, name)
+    except AttributeError:
+        return False
+    return _alters_data(static)
+
+
+class ObjectProxy(dict):
+    """Dict-like view of a picked object for workflow templates.
+
+    Holds ``id``, ``name``, ``slug``, ``description`` and ``__str__``, and falls back to the
+    wrapped object for other attributes. ``str()`` is the primary key, as real runs expect.
+
+    ``strict=False`` is real execution: a missing attribute is ``None``.
+    ``strict=True`` is Preview run: a missing attribute raises, so Jinja's ``StrictUndefined``
+    reports typos.
+
+    Jinja's sandbox calls ``getattr`` before it checks ``is_safe_attribute``, so private,
+    denied, and data-mutating attributes are refused here, before the wrapped object is read.
+    """
+
+    def __init__(self, obj_data, pk, original_obj, *, strict=False):
+        """Store the display fields, the primary key, and the wrapped object."""
+        super().__init__(obj_data)
+        self._pk = pk
+        self._original_obj = original_obj
+        self._strict = strict
+
+    def __str__(self):
+        """Return the primary key, for backward compatibility with real runs."""
+        return str(self._pk)
+
+    def __getattr__(self, name):
+        """Look up a display field, then a safe attribute of the wrapped object."""
+        if _proxy_blocks(self._original_obj, name):
+            raise AttributeError(name)
+        if name in self:
+            return self[name]
+        if hasattr(self._original_obj, name):
+            value = getattr(self._original_obj, name)
+            if not _alters_data(value):
+                return value
+        elif not self._strict:
+            # Fallback to None to avoid AttributeError
+            return None
+        raise AttributeError(name)
+
+    def __getitem__(self, key):
+        """Return a display field, or a safe attribute of the wrapped object."""
+        try:
+            return super().__getitem__(key)
+        except KeyError:
+            pass
+        if not _proxy_blocks(self._original_obj, key):
+            try:
+                return self.__getattr__(key)
+            except AttributeError:
+                pass
+            if not self._strict:
+                return None
+        raise KeyError(key)
+
+
+def build_object_proxy(obj, *, strict=False):
+    """Wrap a model instance for templates. ``strict=True`` is used by Preview run."""
+    obj_data = {
+        "id": str(obj.pk) if strict else obj.pk,
+        "name": getattr(obj, "name", str(obj)),
+        "slug": getattr(obj, "slug", None),
+        "description": getattr(obj, "description", None),
+        "__str__": str(obj),  # Default string representation
+    }
+    return ObjectProxy(obj_data, obj.pk, obj, strict=strict)
+
+
 def _build_enhanced_inputs_context(workflow, inputs):
     """Build enhanced inputs context with object properties."""
     enhanced_inputs = {}
@@ -798,43 +890,7 @@ def _build_enhanced_inputs_context(workflow, inputs):
                 model = wi.content_type.model_class()
                 obj = model.objects.get(pk=value)
 
-                # Create a custom dict-like object that behaves like an object but also like a string
-                class ObjectProxy(dict):
-                    def __init__(self, obj_data, pk, original_obj):
-                        super().__init__(obj_data)
-                        self._pk = pk
-                        self._original_obj = original_obj
-
-                    def __str__(self):
-                        return str(self._pk)  # Default to ID for backward compatibility
-
-                    def __getattr__(self, name):
-                        # First try the dict lookup
-                        if name in self:
-                            return self[name]
-                        # Then try the original object
-                        if hasattr(self._original_obj, name):
-                            return getattr(self._original_obj, name)
-                        # Fallback to None to avoid AttributeError
-                        return None
-
-                    def __getitem__(self, key):
-                        # Override to handle dot notation in templates
-                        try:
-                            return super().__getitem__(key)
-                        except KeyError:
-                            return self.__getattr__(key)
-
-                # Add object with all useful properties
-                obj_data = {
-                    "id": obj.pk,
-                    "name": getattr(obj, "name", str(obj)),
-                    "slug": getattr(obj, "slug", None),
-                    "description": getattr(obj, "description", None),
-                    "__str__": str(obj),  # Default string representation
-                }
-
-                enhanced_inputs[key] = ObjectProxy(obj_data, obj.pk, obj)
+                enhanced_inputs[key] = build_object_proxy(obj)
             else:
                 # Non-object field, just use the value
                 enhanced_inputs[key] = value

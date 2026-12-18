@@ -3031,13 +3031,82 @@ function previewSpec(input) {
     return spec;
 }
 
-function previewOptions(input) {
+function previewOptions(input, search = "") {
     const index = payload.inputs.indexOf(input);
     const match = (state.match || {})[index];
     if (input.model && !(state.modelExamples || {})[input.model]) ensureFields(input.model);
     const examples = (match && match.examples && match.examples.length ? match.examples : (state.modelExamples || {})[input.model]) || [];
     const total = match && match.count != null ? match.count : examples.length;
-    return { options: examples.map((item) => ({ value: String(item.id), label: item.label })), total, hasMore: false };
+    let options = examples.map((item) => ({ value: String(item.id), label: item.label }));
+    const query = String(search || "").trim().toLowerCase();
+    if (query) options = options.filter((option) => option.label.toLowerCase().includes(query));
+    // Same as the Launch page: single-object pickers of configured models start with "Create New <Model>",
+    // and it stays listed while searching, even when nothing matches.
+    const createNew = input.type === "object" && input.model ? (config.create_new_models || {})[String(input.model).toLowerCase()] : "";
+    if (createNew) options = [{ value: "__create__", label: createNew }, ...options];
+    return { options, total, hasMore: false };
+}
+
+/* ---------- Launch form preview: show_if and depends_on, as on the Launch page ---------- */
+function previewText(value) {
+    if (typeof value === "boolean") return value ? "true" : "false";
+    return String(value ?? "");
+}
+
+function previewTruthy(value) {
+    if (Array.isArray(value)) return value.length > 0;
+    const text = previewText(value).trim().toLowerCase();
+    return text !== "" && !["false", "none", "0", "no"].includes(text);
+}
+
+function previewRule(input) {
+    const rule = input.show_if;
+    if (rule && typeof rule === "object" && !Array.isArray(rule) && Object.keys(rule).length) {
+        const conditions = {};
+        Object.entries(rule).forEach(([key, value]) => {
+            conditions[key] = (Array.isArray(value) ? value : [value]).map((item) => previewText(item));
+        });
+        return { kind: "map", conditions };
+    }
+    const parsed = typeof rule === "string" && rule.trim() ? parseShow(rule) : null;
+    if (parsed && parsed.input) {
+        if (parsed.op === "is not") return { kind: "not", key: parsed.input, values: [previewText(parsed.value)] };
+        if (parsed.value === true && /^\{\{\s*inputs\.[A-Za-z0-9_]+\s*\}\}$/.test(rule.trim())) return { kind: "truthy", key: parsed.input };
+        return { kind: "map", conditions: { [parsed.input]: [previewText(parsed.value)] } };
+    }
+    // Other Jinja conditions can't be checked here, so the preview shows the field.
+    return null;
+}
+
+function previewShown(input) {
+    const rule = previewRule(input);
+    if (!rule) return true;
+    if (rule.kind === "truthy") return previewTruthy(previewValue(rule.key));
+    if (rule.kind === "not") {
+        const current = previewValue(rule.key);
+        if (Array.isArray(current)) return !current.some((item) => rule.values.includes(previewText(item)));
+        return !rule.values.includes(previewText(current));
+    }
+    return Object.entries(rule.conditions).every(([key, allowed]) => {
+        const current = previewValue(key);
+        if (Array.isArray(current)) return current.some((item) => allowed.includes(previewText(item)));
+        return allowed.includes(previewText(current));
+    });
+}
+
+function previewValue(key) {
+    if (Object.prototype.hasOwnProperty.call(state.preview, key)) return state.preview[key];
+    const input = payload.inputs.find((item) => item.key === key);
+    return input ? previewDefault(input) : undefined;
+}
+
+function previewEmpty(value) {
+    return value == null || value === "" || (Array.isArray(value) && !value.length);
+}
+
+function previewWaitingOn(input) {
+    const deps = Array.isArray(input.depends_on) ? input.depends_on : String(input.depends_on || "").split(",");
+    return deps.map((dep) => String(dep).trim()).filter((dep) => dep && payload.inputs.some((item) => item.key === dep) && previewEmpty(previewValue(dep)));
 }
 
 function previewDefault(input) {
@@ -3054,25 +3123,40 @@ function previewDefault(input) {
 
 function previewForm() {
     if (!payload.inputs.length) return h("p", { class: "text-secondary", text: "Add an input to see it here." });
-    return h("div", { class: "nwe-fields" }, payload.inputs.map((input, index) => {
+    const rows = [];
+    payload.inputs.forEach((input, index) => {
         const editing = state.section === "inputs" && state.openInput === index;
         const spec = previewSpec(input);
         const field = createField(spec, {
-            value: Object.prototype.hasOwnProperty.call(state.preview, input.key) ? state.preview[input.key] : previewDefault(input),
+            value: previewValue(input.key),
             onChange: (key, value) => {
                 state.preview[input.key] = value;
                 payload.inputs.forEach((other, otherIndex) => {
                     if ((other.filter_rows || []).some((row) => row.source === "input" && row.input === input.key)) scheduleCount(otherIndex);
                 });
+                paintPreviewVisibility();
             },
-            loadOptions: async () => previewOptions(input),
+            loadOptions: async (fieldSpec, request) => previewOptions(input, request && request.search),
         });
         if (input.model) field.reload();
-        return h("div", { class: `nwe-prev-field ${editing ? "editing" : ""}` }, [
+        const row = h("div", { class: `nwe-prev-field ${editing ? "editing" : ""}`, "data-preview-input": input.key || spec.key }, [
             editing ? h("span", { class: "nwe-editing", text: "Editing" }) : null,
             field.el,
         ]);
-    }));
+        rows.push([input, row]);
+    });
+    previewRows = rows;
+    const form = h("div", { class: "nwe-fields" }, rows.map(([, row]) => row));
+    paintPreviewVisibility();
+    return form;
+}
+
+let previewRows = [];
+
+function paintPreviewVisibility() {
+    previewRows.forEach(([input, row]) => {
+        row.hidden = !previewShown(input) || previewWaitingOn(input).length > 0;
+    });
 }
 
 function stepEffect(phase, action) {
@@ -3955,6 +4039,8 @@ function previewValues() {
     const values = {};
     payload.inputs.forEach((input) => {
         if (!input.key) return;
+        // Hidden or waiting inputs are not posted, as on the Launch page.
+        if (!previewShown(input) || previewWaitingOn(input).length > 0) return;
         const has = Object.prototype.hasOwnProperty.call(state.preview, input.key);
         const value = has ? state.preview[input.key] : previewDefault(input);
         if (value === undefined) return;

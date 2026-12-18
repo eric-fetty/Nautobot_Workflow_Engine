@@ -59,7 +59,7 @@ from .freezes import (
     window_at,
 )
 from .issues import report_url
-from .launch_ui import launch_context, option_meta, related_for_meta
+from .launch_ui import create_new_option, launch_context, option_meta, related_for_meta
 from .models import (
     GIT_STATUS_CHOICES,
     IssueDelivery,
@@ -113,7 +113,6 @@ from .settings_helpers import (
     SETTINGS_TABS,
     apply_git_sync_interval,
     constance_key,
-    content_type_matches,
     get_setting,
     issue_email_channel_name,
     issue_email_enabled,
@@ -1152,9 +1151,17 @@ class InputOptionsView(View):
                 )
                 data.append({"value": str(obj.pk), "label": display_name, "meta": option_meta(obj)})
 
+            # Count the matching objects before "Create New XXX" is added, as the ORM query does.
+            total_count = len(data)
+
+            # Keep "Create New XXX" first, also when the search matched nothing.
+            create_new = create_new_option(wi)
+            if create_new is not None and int(params["offset"] or 0) == 0:
+                data.insert(0, create_new)
+
             response_data = {
                 "options": data,
-                "total_count": len(data),
+                "total_count": total_count,
                 "has_more": bool(api_data.get("next")),
                 "limit": params["limit"],
                 "offset": params["offset"],
@@ -1230,8 +1237,9 @@ class InputOptionsView(View):
             data.append({"value": str(obj.pk), "label": display_name, "meta": option_meta(obj)})
 
         # Check if we're supposed to prepend a "Create New XXX" to the dropdown
-        if content_type_matches(wi.content_type, get_setting("show_add_new_item", [])):
-            data.insert(0, {"value": "__create__", "label": f"Create New {wi.content_type.name.title()}"})
+        create_new = create_new_option(wi)
+        if create_new is not None:
+            data.insert(0, create_new)
 
         response_data = {
             "options": data,
@@ -2110,6 +2118,21 @@ def _script_label(path):
     return words[:1].upper() + words[1:] if words else path
 
 
+def _create_new_models():
+    """Models whose single-object pickers offer "Create New <Model>", keyed by app_label.model."""
+    from .launch_ui import create_new_label
+    from .settings_helpers import content_type_matches, content_type_setting_value
+
+    configured = get_setting("show_add_new_item", [])
+    if not configured:
+        return {}
+    return {
+        content_type_setting_value(content_type): create_new_label(content_type)
+        for content_type in ContentType.objects.all()
+        if content_type_matches(content_type, configured)
+    }
+
+
 def _builder_config(request, payload, workflow=None, is_edit=False):
     """Return JSON-serializable data for the builder page.
 
@@ -2240,6 +2263,8 @@ def _builder_config(request, payload, workflow=None, is_edit=False):
         "render_url": reverse("plugins-api:nautobot_workflow_engine-api:builder-render"),
         "yaml_apply_url": reverse("plugins-api:nautobot_workflow_engine-api:builder-yaml-apply"),
         "tag_choices": _tag_choices(user),
+        # Models whose single-object pickers offer "Create New <Model>", for the Launch form preview.
+        "create_new_models": _create_new_models(),
         **_tag_urls(user),
         **_owner_config(user, workflow),
         "csrf_token": get_token(request),

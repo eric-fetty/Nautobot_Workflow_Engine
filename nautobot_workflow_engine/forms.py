@@ -577,7 +577,8 @@ class DynamicWorkflowForm(forms.Form):
             return True
 
         # Update choices for dependent object fields based on current form data
-        for wi in self.workflow.inputs.all():
+        rows = self._input_rows if self._input_rows is not None else self.workflow.inputs.all()
+        for wi in rows:
             if wi.key not in self.fields:
                 continue
             if is_visible(wi):
