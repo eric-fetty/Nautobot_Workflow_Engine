@@ -189,7 +189,7 @@ def cancel_scheduled_run(workflow_run, reason):
     workflow_run.scheduled_for = None
     workflow_run.scheduled_job = None
     workflow_run.schedule_sync_error = reason
-    append_log(workflow_run, reason, user=True, tidy=True)
+    append_log(workflow_run, reason, user=True, tidy=True, level="WARNING")
     workflow_run.save(
         update_fields=[
             "status",
@@ -198,6 +198,7 @@ def cancel_scheduled_run(workflow_run, reason):
             "scheduled_job",
             "schedule_sync_error",
             "log",
+            "log_index",
             "user_log",
         ]
     )

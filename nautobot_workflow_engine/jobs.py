@@ -102,8 +102,9 @@ class ScheduledWorkflowExecutorJob(Job):
                         "Execution deferred because the ServiceNow window moved to "
                         f"{change_window.window_start.strftime('%Y-%m-%d %H:%M:%S')} UTC",
                         tidy=True,
+                        level="INFO",
                     )
-                    workflow_run.save(update_fields=["log"])
+                    workflow_run.save(update_fields=["log", "log_index"])
                     self.logger.info(
                         f"Deferred WorkflowRun {workflow_run_id} because the ServiceNow window moved.",
                         extra={"grouping": "workflow-execution", "object": workflow_run},
@@ -164,7 +165,7 @@ class ScheduledWorkflowExecutorJob(Job):
                 workflow_run = WorkflowRun.objects.get(pk=workflow_run_id)
                 if workflow_run.status != "canceled":
                     workflow_run.status = "failed"
-                    append_log(workflow_run, f"Scheduled execution failed: {e}")
+                    append_log(workflow_run, f"Scheduled execution failed: {e}", level="ERROR")
                     workflow_run.save()
                     self.logger.info(
                         f"Updated WorkflowRun {workflow_run_id} status to failed",

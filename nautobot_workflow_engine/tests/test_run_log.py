@@ -60,26 +60,36 @@ class AppendLogTestCase(SimpleTestCase):
     """One helper writes both logs, redacting first."""
 
     def test_appends_a_redacted_line_to_the_debug_log(self):
-        run = SimpleNamespace(log="first", user_log="")
+        run = SimpleNamespace(log="first", user_log="", log_index=[])
         written = run_log.append_log(run, "connect password=hunter2 token=abc123")
         self.assertEqual(written, "connect password=[REDACTED] token=[REDACTED]")
-        self.assertEqual(run.log, "first\nconnect password=[REDACTED] token=[REDACTED]")
+        lines = run.log.splitlines()
+        self.assertEqual(lines[0], "first")
+        self.assertTrue(run_log.STRUCTURED_PREFIX_RE.match(lines[1]))
+        self.assertEqual(run_log.strip_log_prefix(lines[1]), "connect password=[REDACTED] token=[REDACTED]")
+        self.assertEqual(len(run.log_index), 1)
+        self.assertEqual(run.log_index[0]["start_line"], 2)
+        self.assertEqual(run.log_index[0]["end_line"], 2)
         self.assertEqual(run.user_log, "")
 
     def test_keeps_the_leading_newline_style_unless_tidy(self):
-        run = SimpleNamespace(log="", user_log=None)
+        run = SimpleNamespace(log="", user_log=None, log_index=[])
         run_log.append_log(run, "a")
-        self.assertEqual(run.log, "\na")
-        run = SimpleNamespace(log="", user_log=None)
+        self.assertTrue(run.log.startswith("\n"))
+        self.assertEqual(run_log.strip_log_prefix(run.log.splitlines()[1]), "a")
+        self.assertEqual(run.log_index[0]["start_line"], 2)
+        run = SimpleNamespace(log="", user_log=None, log_index=[])
         run_log.append_log(run, "a", tidy=True)
         run_log.append_log(run, "b", tidy=True)
-        self.assertEqual(run.log, "a\nb")
+        lines = run.log.splitlines()
+        self.assertEqual([run_log.strip_log_prefix(line) for line in lines], ["a", "b"])
+        self.assertEqual([(e["start_line"], e["end_line"]) for e in run.log_index], [(1, 1), (2, 2)])
 
     def test_user_and_debug_flags(self):
-        run = SimpleNamespace(log="", user_log="")
+        run = SimpleNamespace(log="", user_log="", log_index=[])
         run_log.append_log(run, "Blocked. Authorization: Bearer abcdefghijkl", user=True, tidy=True)
-        self.assertEqual(run.log, "Blocked. Authorization: [REDACTED]")
-        self.assertEqual(run.user_log, run.log)
+        self.assertEqual(run.user_log, "Blocked. Authorization: [REDACTED]")
+        self.assertEqual(run_log.strip_log_prefix(run.log), run.user_log)
         run_log.append_log(run, "only for the user", debug=False, user=True, tidy=True)
         self.assertNotIn("only for the user", run.log)
         self.assertTrue(run.user_log.endswith("only for the user"))
@@ -130,6 +140,22 @@ class OneWriterTestCase(SimpleTestCase):
                 if self.WRITE.search(line):
                     offenders.append(f"{relative}:{number}: {line.strip()}")
         self.assertEqual(offenders, [], "Write run logs with run_log.append_log / append_user_output")
+
+    def test_every_log_update_fields_also_saves_log_index(self):
+        offenders = []
+        pattern = re.compile(r"update_fields\s*=\s*\[([^\]]+)\]", re.DOTALL)
+        for path in PACKAGE.rglob("*.py"):
+            relative = path.relative_to(PACKAGE).as_posix()
+            if relative.startswith(("tests/", "migrations/")):
+                continue
+            text = path.read_text(encoding="utf-8")
+            for match in pattern.finditer(text):
+                body = match.group(1)
+                if '"log"' in body or "'log'" in body:
+                    if '"log_index"' not in body and "'log_index'" not in body:
+                        line_no = text[: match.start()].count("\n") + 1
+                        offenders.append(f"{relative}:{line_no}: {match.group(0).strip()}")
+        self.assertEqual(offenders, [], "Every save(update_fields=[..., 'log', ...]) must also include 'log_index'")
 
 
 class LeanerLogsTestCase(SimpleTestCase):

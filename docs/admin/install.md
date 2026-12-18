@@ -118,6 +118,7 @@ Groups; they are not app settings.
 | Check AWX jobs every (seconds) | `awx_poll_seconds` | `5` | Polling interval for AWX job monitoring. |
 | Show “Workflow runs” on | `run_history_object_types` | Devices, Virtual machines | Object types whose detail pages list the workflow runs that used the object. See below. |
 | Show the Debug Log to everyone who can see a run | `debug_log_visible_to_all` | Off (On after an upgrade that already had runs) | When off, only superusers and people with View debug logs see a run's Debug Log. See [Debug Log and Run Records](debug_log.md). |
+| Default Debug Log detail | `debug_log_default_level` | Normal | Normal omits the verbose inputs dump and full step results on regular runs; Verbose logs full redacted inputs and step results. See [Debug Log and Run Records](debug_log.md). |
 | Delete old runs automatically | `run_retention_enabled` | Off | Turns on the optional daily cleanup of old finished runs. See [Run History Cleanup](run_retention.md). |
 | Delete runs older than | `run_retention_age`, `run_retention_unit` | `365`, `days` | How long a finished run is kept: a number and days, weeks or months (at least 7 days). |
 | Delete runs that ended as | `run_retention_statuses` | Success, Canceled, Blocked by freeze | Finished statuses the cleanup may delete. Running, pending, pending-approval and scheduled runs are never deleted. |

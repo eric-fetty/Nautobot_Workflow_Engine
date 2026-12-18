@@ -7,6 +7,7 @@ from .email import IssueDeliveryViewSet, IssueEmailChannelTestView, IssueEmailCh
 from .freezes import ChangeFreezePreviewView, ChangeFreezeStatusView, ChangeFreezeViewSet
 from .issues import IssueBundleView, IssueCommentsView, IssueLinkFixView, IssueSchemaView, WorkflowIssueViewSet
 from .run_code import RunCodeUsedView
+from .run_log import RunLogView
 from .views import (
     BuilderContextView,
     BuilderDryRunView,
@@ -60,6 +61,7 @@ urlpatterns = [
     path("issues/<uuid:pk>/link-fix/", IssueLinkFixView.as_view(), name="workflowissue-link-fix"),
     path("email-channels/<uuid:pk>/test/", IssueEmailChannelTestView.as_view(), name="issueemailchannel-test"),
     path("runs/<uuid:pk>/code-used/", RunCodeUsedView.as_view(), name="workflowrun-code-used"),
+    path("runs/<uuid:pk>/log/", RunLogView.as_view(), name="workflowrun-log"),
     path("git/webhook/<uuid:repository_id>/", GitWebhookView.as_view(), name="git-webhook"),
     path("builder/schema/", BuilderSchemaView.as_view(), name="builder-schema"),
     path("builder/context/", BuilderContextView.as_view(), name="builder-context"),

@@ -25,7 +25,7 @@ import re
 from django.db import transaction
 from django.utils import timezone
 
-from . import issue_email, issue_evidence, redaction
+from . import issue_email, issue_evidence, redaction, run_log
 from .settings_helpers import auto_report_enabled, auto_report_statuses
 
 logger = logging.getLogger(__name__)
@@ -64,13 +64,15 @@ def failure_facts(run):
         error_type = str(result.get("error_type") or "")
         message = str(result.get("error") or "")
         if not error_type:
-            found = issue_evidence.log_range(run.log, 2000, phase=phase, step=name)
+            found = issue_evidence.log_range(
+                run.log, 2000, phase=phase, step=name, log_index=getattr(run, "log_index", None)
+            )
             if found:
                 error_type = issue_evidence.error_type_from_log(run.log, *found)
         return phase, name[:100], error_type[:200], message
-    lines = (run.log or "").splitlines()
+    lines = [run_log.strip_log_prefix(line) for line in (run.log or "").splitlines()]
     message = next((line[len("ERROR:") :].strip() for line in reversed(lines) if line.startswith("ERROR:")), "")
-    found = issue_evidence.log_range(run.log, 2000)
+    found = issue_evidence.log_range(run.log, 2000, log_index=getattr(run, "log_index", None))
     error_type = issue_evidence.error_type_from_log(run.log, *found) if found else ""
     return "", "", error_type[:200], message or f"Run ended {run.status}"
 
