@@ -2115,7 +2115,6 @@ def _script_label(path):
     return words[:1].upper() + words[1:] if words else path
 
 
-
 def _create_new_models():
     """Models whose single-object pickers offer "Create New <Model>", keyed by app_label.model."""
     from .launch_ui import create_new_label
