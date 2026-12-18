@@ -1,1 +1,0 @@
-Added structured Debug Log prefixes, `WorkflowRun.log_index` (migration `0027`), the `debug_log_default_level` setting (`normal` / `verbose`), index-backed issue log excerpting, and the filtered `GET /api/plugins/workflow-engine/runs/<id>/log/` REST endpoint.
