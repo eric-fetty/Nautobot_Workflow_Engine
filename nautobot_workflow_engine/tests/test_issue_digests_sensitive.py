@@ -41,7 +41,7 @@ from nautobot_workflow_engine.models import (
 from nautobot_workflow_engine.schema.builder_payload import builder_from_definition, definition_from_builder
 from nautobot_workflow_engine.schema.normalize import normalize
 from nautobot_workflow_engine.schema.validate import validate
-from nautobot_workflow_engine.settings_helpers import set_setting
+from nautobot_workflow_engine.tests.test_issues import set_setting
 
 User = get_user_model()
 
