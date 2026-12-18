@@ -1057,6 +1057,7 @@ EMAIL_EVENT_REPEAT = "repeat"
 EMAIL_EVENT_REGRESSION = "regression"
 EMAIL_EVENT_ASSIGNED = "assigned"
 EMAIL_EVENT_STATUS_CHANGED = "status_changed"
+EMAIL_EVENT_FIX_LINKED = "fix_linked"
 EMAIL_EVENT_TEST = "test"
 # Events an issue can send. "test" is only for the Send test buttons.
 EMAIL_EVENT_CHOICES = (
@@ -1066,6 +1067,7 @@ EMAIL_EVENT_CHOICES = (
     (EMAIL_EVENT_REGRESSION, "Reopened as a regression"),
     (EMAIL_EVENT_ASSIGNED, "Assigned"),
     (EMAIL_EVENT_STATUS_CHANGED, "Status changed"),
+    (EMAIL_EVENT_FIX_LINKED, "Fix linked"),
 )
 EMAIL_DELIVERY_EVENT_CHOICES = (*EMAIL_EVENT_CHOICES, (EMAIL_EVENT_TEST, "Test email"))
 

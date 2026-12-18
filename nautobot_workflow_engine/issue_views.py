@@ -367,6 +367,14 @@ class WorkflowIssueUIViewSet(  # pylint: disable=abstract-method
         bundle = issue_rules.build_bundle(instance, request.user, request=request)
         excerpt = issue_rules.log_excerpt(instance, request.user)
         run = instance.last_run or instance.first_run
+        revisions = (
+            list(instance.workflow.revisions.order_by("-number")[:50]) if instance.workflow_id is not None else []
+        )
+        fixed_rev = (
+            next((rev for rev in revisions if rev.number == instance.fixed_in_revision), None)
+            if instance.fixed_in_revision
+            else None
+        )
         context.update(
             {
                 "issue_status_badge": issue_status_badge(instance),
@@ -384,6 +392,10 @@ class WorkflowIssueUIViewSet(  # pylint: disable=abstract-method
                 "issue_can_comment": issue_rules.can_comment(request.user, instance),
                 "issue_can_triage": issue_rules.can_triage(request.user, instance),
                 "issue_can_assign_to_me": issue_rules.can_assign_to_me(request.user, instance),
+                "issue_can_link_fix": issue_rules.can_link_fix(request.user, instance),
+                "issue_revisions": revisions,
+                "issue_fixed_revision_obj": fixed_rev,
+                "issue_reporter_notice": issue_rules.issue_reporter_notice(instance),
                 "issue_emails": _email_summary(request.user, instance),
             }
         )
@@ -433,3 +445,36 @@ class WorkflowIssueUIViewSet(  # pylint: disable=abstract-method
         issue_rules.assign_to_me(issue, request.user)
         messages.success(request, f"{issue.reference} is now assigned to you.")
         return redirect(back)
+
+    @action(
+        detail=True,
+        methods=["get", "post"],
+        url_path="link-fix",
+        url_name="link_fix",
+        custom_view_base_action="view",
+    )
+    def link_fix(self, request, pk=None):
+        """Link a workflow revision as the fix for this issue. Never auto-resolves."""
+        issue = get_object_or_404(WorkflowIssue.objects.restrict(request.user, "view"), pk=pk)
+        if request.method != "POST":
+            return HttpResponseNotAllowed(["POST"])
+        if not issue_rules.can_link_fix(request.user, issue):
+            messages.error(request, "You need Triage issues or to be a workflow owner to link a fix.")
+            return redirect(issue.get_absolute_url())
+        revision_value = request.POST.get("revision", "")
+        note = request.POST.get("note", "")
+        try:
+            outcome = issue_rules.link_fix(issue, revision_value, request.user, note=note)
+        except issue_rules.LinkFixError as exc:
+            messages.error(request, exc.message)
+        else:
+            rev = outcome["revision"]
+            if outcome["changed"]:
+                messages.success(
+                    request,
+                    f"Linked revision r{rev.number} to {issue.reference}. "
+                    "The issue stays open until someone verifies the fix and resolves it.",
+                )
+            else:
+                messages.info(request, f"Revision r{rev.number} is already linked to {issue.reference}.")
+        return redirect(issue.get_absolute_url())

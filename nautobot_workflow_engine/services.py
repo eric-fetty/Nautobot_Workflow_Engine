@@ -470,6 +470,8 @@ def publish(
         if _publish_scope_needed(created, prior_enabled, prior_approval, saved, enable):
             _assert_scope(user, saved, "publish")
         saved_id = saved.pk
+        revision_id = revision.pk
+        revision_comment = revision.comment or ""
         user_id = getattr(user, "pk", None)
 
         def _push_after_commit():
@@ -481,7 +483,22 @@ def publish(
             person = get_user_model().objects.filter(pk=user_id).first() if user_id else None
             schedule_publish(row, person)
 
+        def _link_fixes_after_commit():
+            try:
+                from nautobot_workflow_engine.issues import record_published_fix
+
+                record_published_fix(
+                    saved_id,
+                    revision_id,
+                    user_id=user_id,
+                    comment=revision_comment,
+                    source="publish",
+                )
+            except Exception:  # noqa: BLE001 - fix linking must never break publish
+                logger.exception("Could not link published fixes for workflow %s revision %s", saved_id, revision_id)
+
         transaction.on_commit(_push_after_commit)
+        transaction.on_commit(_link_fixes_after_commit)
     saved._git_warnings = warnings
     return saved, revision
 
