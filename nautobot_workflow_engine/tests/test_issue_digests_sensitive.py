@@ -6,7 +6,6 @@ from pathlib import Path
 from django.contrib.auth import get_user_model
 from django.core import mail
 from django.test import TestCase, override_settings
-from django.urls import reverse
 from django.utils import timezone
 from nautobot.extras.models import Job as JobModel
 from nautobot.extras.models import ScheduledJob
@@ -28,7 +27,6 @@ from nautobot_workflow_engine.models import (
     EMAIL_RESULT_CAPPED,
     EMAIL_RESULT_NO_ADDRESS,
     EMAIL_RESULT_SENT,
-    ISSUE_SEVERITY_HIGH,
     ISSUE_STATUS_ACKNOWLEDGED,
     ISSUE_STATUS_NEW,
     ISSUE_STATUS_RESOLVED,
@@ -95,7 +93,7 @@ class IssueDigestTests(TestCase):
             workflow=self.wf,
             workflow_name=self.wf.name,
             title="Backup script failed with token=supersecret123",
-            severity=ISSUE_SEVERITY_HIGH,
+            severity="high",
             status=ISSUE_STATUS_NEW,
         )
         # Resolved issue on quiet_wf should NOT trigger a digest for quiet_owner.
