@@ -110,6 +110,7 @@ export function blankInput(type) {
         label: "",
         type,
         required: false,
+        sensitive: false,
         default: "",
         help_text: "",
         placeholder: "",
@@ -248,6 +249,7 @@ function inputFromDefinition(item) {
     input.key = item.key || "";
     input.label = item.label || "";
     input.required = Boolean(item.required);
+    input.sensitive = Boolean(item.sensitive);
     input.default = item.default == null ? "" : item.default;
     input.help_text = item.help_text || "";
     input.depends_on = Array.isArray(item.depends_on) ? item.depends_on.slice() : [];
@@ -274,7 +276,7 @@ function inputFromDefinition(item) {
 
 function preservedInput(item) {
     const known = new Set([
-        "key", "label", "type", "required", "default", "help_text", "placeholder", "depends_on",
+        "key", "label", "type", "required", "sensitive", "default", "help_text", "placeholder", "depends_on",
         "show_if", "validators", "choices", "model", "filter", "columns", "regex", "message", "flags",
     ]);
     const preserved = {};

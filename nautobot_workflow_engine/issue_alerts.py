@@ -65,6 +65,17 @@ def digest_crontab(hour=None):
     return f"0 {resolved} * * *"
 
 
+def _schedule_owner():
+    """An active superuser to own plugin-created schedules.
+
+    Nautobot's scheduler disables any ScheduledJob whose user is missing ("missing user"),
+    so a schedule created without a user never runs.
+    """
+    from django.contrib.auth import get_user_model
+
+    return get_user_model().objects.filter(is_superuser=True, is_active=True).order_by("pk").first()
+
+
 def _sync_scheduled_job(*, name, job_class, task, enabled, crontab):
     """Create, update, or disable a single ScheduledJob row. Never creates while disabled."""
     from nautobot.extras.models import Job as JobModel
@@ -91,6 +102,7 @@ def _sync_scheduled_job(*, name, job_class, task, enabled, crontab):
             one_off=False,
             kwargs={},
             args=[],
+            user=_schedule_owner(),
         )
         return True
 
@@ -101,6 +113,11 @@ def _sync_scheduled_job(*, name, job_class, task, enabled, crontab):
     if enabled and scheduled.crontab != crontab:
         scheduled.crontab = crontab
         changed = True
+    if enabled and (scheduled.user_id is None or not scheduled.user.is_active):
+        owner = _schedule_owner()
+        if owner is not None:
+            scheduled.user = owner
+            changed = True
     if changed:
         scheduled.save()
     return changed

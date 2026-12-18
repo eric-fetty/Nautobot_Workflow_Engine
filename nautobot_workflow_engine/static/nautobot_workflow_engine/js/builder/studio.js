@@ -1119,6 +1119,7 @@ function typePicker() {
 function inputPills(input) {
     const pills = [];
     if (input.required) pills.push(["Required", ""]);
+    if (input.sensitive) pills.push(["Sensitive", ""]);
     if ((input.filter_rows || []).length || (input.filter_mode === "jinja" && input.filter_query)) pills.push(["Filtered", "blue"]);
     const waits = (input.depends_on || []).map((key) => inputByKey(key)?.label || key);
     if (waits.length) pills.push([`Waits for ${waits.join(", ")}`, "amber"]);
@@ -1180,6 +1181,7 @@ function inputEditor(input, index) {
             input.type === "listdict" ? h("div", { class: "nwe-span" }, [tableEditor(input, index)]) : null,
             h("div", { class: "nwe-span nwe-behav" }, [
                 switchRow({ "data-bind": `${base}.required`, checked: input.required }, "Required", object ? "People must pick one to run it" : "People must fill it in to run it"),
+                switchRow({ "data-bind": "`${base}.sensitive`", checked: Boolean(input.sensitive) }, "Sensitive", "Masked on the launch form and always redacted in logs, issues, replay packs and exports."),
                 visibilityEditor(input, index),
             ]),
         ]),
@@ -3003,6 +3005,7 @@ function previewSpec(input) {
         label: input.label || "Untitled",
         type: input.type || "string",
         required: Boolean(input.required),
+        sensitive: Boolean(input.sensitive),
         help: input.help_text || "",
         placeholder: input.placeholder || "",
         choices: (input.choices || []).filter((choice) => choice && (choice.value || choice.label)).map((choice) => ({ value: String(choice.value ?? choice.label), label: choice.label || String(choice.value) })),

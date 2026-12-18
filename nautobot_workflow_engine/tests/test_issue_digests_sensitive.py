@@ -156,6 +156,7 @@ class IssueDigestTests(TestCase):
         self.assertEqual(len(mail.outbox), 1)
 
     def test_ensure_issue_schedules_tracks_settings(self):
+        User.objects.create_superuser(username="sched_admin", password="pw", email="sched@example.com")
         JobModel.objects.get_or_create(
             module_name="nautobot_workflow_engine.jobs",
             job_class_name="IssueDigestJob",
@@ -181,6 +182,16 @@ class IssueDigestTests(TestCase):
         self.assertEqual(digest_sched.crontab, "0 14 * * *")
         self.assertTrue(esc_sched.enabled)
         self.assertEqual(esc_sched.crontab, "0 * * * *")
+        # Nautobot's scheduler disables schedules without a user, so both must have an owner.
+        self.assertIsNotNone(digest_sched.user_id)
+        self.assertIsNotNone(esc_sched.user_id)
+
+        # A schedule left without a user (created before this fix) is repaired when enabled.
+        ScheduledJob.objects.filter(pk=digest_sched.pk).update(user=None)
+        issue_alerts.ensure_issue_schedules()
+        digest_sched.refresh_from_db()
+        self.assertIsNotNone(digest_sched.user_id)
+        self.assertTrue(digest_sched.enabled)
 
         # Turning off disables the rows cleanly.
         set_setting("issues_digest_enabled", False)
@@ -376,3 +387,37 @@ class WebhooksDocsTests(TestCase):
         self.assertIn("WorkflowIssue", doc)
         mkdocs = (repo_root / "mkdocs.yml").read_text(encoding="utf-8")
         self.assertIn("admin/issues_webhooks.md", mkdocs)
+
+
+class StudioSensitiveCheckboxTests(TestCase):
+    """The Workflow Builder (studio.js) shows a Sensitive switch on every input and round-trips it."""
+
+    def test_studio_builder_has_sensitive_switch_and_loads_it(self):
+        static = Path(__file__).resolve().parents[1] / "static" / "nautobot_workflow_engine" / "js" / "builder"
+        studio = (static / "studio.js").read_text(encoding="utf-8")
+        store = (static / "store.js").read_text(encoding="utf-8")
+        self.assertIn(".sensitive" + chr(96) + ", checked: Boolean(input.sensitive) }, \"Sensitive\"", studio)
+        self.assertIn("input.sensitive = Boolean(item.sensitive);", store)
+        self.assertIn('"required", "sensitive", "default"', store)
+        template = (Path(__file__).resolve().parents[1] / "templates/nautobot_workflow_engine/workflow_builder.html").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("studio.js", template)
+
+    def test_studio_payload_round_trips_sensitive(self):
+        payload = builder_from_definition(
+            normalize(
+                {
+                    "key": "sens-studio",
+                    "name": "Sensitive Studio",
+                    "inputs": [{"key": "customer_pin", "type": "string", "sensitive": True}],
+                    "actions": [],
+                }
+            )
+        )
+        self.assertTrue(payload["inputs"][0]["sensitive"])
+        # What the studio sends back after ticking/unticking the switch.
+        payload["inputs"][0]["sensitive"] = True
+        self.assertTrue(definition_from_builder(payload)["inputs"][0].get("sensitive"))
+        payload["inputs"][0]["sensitive"] = False
+        self.assertNotIn("sensitive", definition_from_builder(payload)["inputs"][0])
