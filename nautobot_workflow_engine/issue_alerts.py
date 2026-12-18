@@ -432,7 +432,7 @@ def escalate_unacknowledged_issues(*, now=None, dry_run=False, log=None):
             f"(opened {issue.created:%Y-%m-%d %H:%M UTC})."
         )
         IssueComment.objects.create(issue=issue, kind="system", body=body)
-        issue_email.notify(issue, EMAIL_EVENT_ESCALATED, detail={"hours": hours})
+        issue_email.deliver(issue.pk, EMAIL_EVENT_ESCALATED, detail={"hours": hours})
         summary["escalated"] += 1
         log(f"Escalated {issue.reference} after {hours} hour(s) unacknowledged.")
 

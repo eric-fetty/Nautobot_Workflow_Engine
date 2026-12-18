@@ -349,7 +349,7 @@ class SensitiveInputTests(TestCase):
             inputs={"customer_pin": "987654", "site_code": "ORD1"},
             reporter=self.user,
         )
-        bundle = issues.issue_bundle(issue, self.user)
+        bundle = issues.build_bundle(issue, self.user)
         self.assertEqual(bundle["inputs"]["customer_pin"], redaction.REDACTED)
         self.assertEqual(bundle["inputs"]["site_code"], "ORD1")
 
