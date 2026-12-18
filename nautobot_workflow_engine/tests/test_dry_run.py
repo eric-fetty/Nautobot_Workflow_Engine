@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.contrib.contenttypes.models import ContentType
-from django.test import TestCase
+from django.test import TestCase, TransactionTestCase
 from django.urls import reverse
 from nautobot.extras.models import ObjectChange, ScheduledJob, Tag
 from rest_framework.test import APIClient
@@ -261,8 +261,11 @@ def _object_definition(key, model, *, when=None, params=None):
     }
 
 
-class DryRunObjectProxyTestCase(TestCase):
+class DryRunObjectProxyTestCase(TransactionTestCase):
     """Preview run shows picked objects the way a real run does: attributes resolve, str() is the PK."""
+
+    # Preview renders in a worker thread with its own DB connection, which cannot see rows
+    # inside a TestCase transaction, so related objects (status, secrets_group) need committed data.
 
     def setUp(self):
         from nautobot.dcim.models import Device, DeviceType, Location, LocationType, Manufacturer
