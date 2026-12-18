@@ -1,0 +1,3 @@
+- Added daily issue digest emails (`issues_digest_enabled`, `issues_digest_hour`) and unacknowledged-issue escalation (`issues_escalate_after_hours`) via scheduled Nautobot Jobs with delivery logging and deduplication.
+- Added the author `sensitive: true` input flag in the workflow schema, builder UI, launch form (masked input), and redaction pipeline (logs, issue snapshots, bundles, replay packs, and API responses).
+- Added administrator documentation for Nautobot Webhooks and Microsoft Teams Adaptive Card notifications for `WorkflowIssue` events.

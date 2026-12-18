@@ -70,14 +70,53 @@ _TYPED_PAIR = re.compile(
 )
 
 
-def is_secret_key(name):
-    """True when a key name looks like it holds a secret."""
+def is_secret_key(name, extra_secret_keys=None):
+    """True when a key name looks like it holds a secret or is explicitly marked sensitive."""
     lowered = str(name).lower()
+    if extra_secret_keys and lowered in extra_secret_keys:
+        return True
     return any(part in lowered for part in SECRET_KEY_PARTS)
 
 
-def redact_text(text):
-    """Return ``text`` with secret-looking values replaced by ``[REDACTED]``."""
+def sensitive_input_keys(*, definition=None, workflow=None, run=None, issue=None):
+    """Return a frozenset of lowercase input keys marked ``sensitive: true``.
+
+    Checks, in order, any supplied ``definition``, ``run.definition_snapshot``,
+    ``workflow.inputs`` (or ``run.workflow`` / ``issue.workflow``). Safe when any source is missing.
+    """
+    keys = set()
+    if issue is not None:
+        if run is None:
+            run = getattr(issue, "last_run", None) or getattr(issue, "first_run", None)
+        if workflow is None:
+            workflow = getattr(issue, "workflow", None)
+    if run is not None:
+        if definition is None:
+            definition = getattr(run, "definition_snapshot", None)
+        if workflow is None:
+            workflow = getattr(run, "workflow", None)
+    if isinstance(definition, dict):
+        for item in definition.get("inputs") or ():
+            if isinstance(item, dict) and item.get("sensitive") and item.get("key"):
+                keys.add(str(item["key"]).lower())
+    if workflow is not None and getattr(workflow, "pk", None):
+        try:
+            for key in workflow.inputs.filter(sensitive=True).values_list("key", flat=True):
+                if key:
+                    keys.add(str(key).lower())
+        except Exception:  # noqa: BLE001 - unsaved or mock workflow objects
+            pass
+    return frozenset(keys)
+
+
+def _normalize_extra_keys(extra_secret_keys):
+    if not extra_secret_keys:
+        return frozenset()
+    return frozenset(str(k).strip().lower() for k in extra_secret_keys if str(k).strip())
+
+
+def redact_text(text, *, extra_secret_keys=None):
+    """Return ``text`` with secret-looking values (and any ``extra_secret_keys``) replaced by ``[REDACTED]``."""
     if not text:
         return text or ""
     result = str(text)
@@ -93,20 +132,44 @@ def redact_text(text):
         return f"{match.group('name')}{match.group('sep')}{quote}{REDACTED}{quote}"
 
     result = _TYPED_PAIR.sub(lambda m: f"{m.group('name')}{m.group('sep')}{REDACTED}", result)
-    return _PAIR.sub(_pair, result)
+    result = _PAIR.sub(_pair, result)
+
+    extras = _normalize_extra_keys(extra_secret_keys)
+    if extras:
+        alt = "|".join(re.escape(k) for k in sorted(extras, key=len, reverse=True))
+        name_pat = rf"(?<![A-Za-z0-9_.-])(?:{alt})(?![A-Za-z0-9_.-])"
+        typed = re.compile(
+            rf"(?P<name>{name_pat})(?P<sep>\s*:\s*[A-Za-z_][A-Za-z0-9_]*\s*=\s*)(?P<value>[^\s,;}}&]+)",
+            re.IGNORECASE,
+        )
+        pair = re.compile(
+            rf"""(?ix)
+            (?P<name>["']?{name_pat}["']?)
+            (?P<sep>\s*[:=](?!=)\s*)
+            (?P<value>"[^"]*"|'[^']*'|[^\s,;}}&]+)
+            """
+        )
+        result = typed.sub(lambda m: f"{m.group('name')}{m.group('sep')}{REDACTED}", result)
+        result = pair.sub(_pair, result)
+    return result
 
 
-def redact_value(value):
-    """Redact a JSON-like value: secret keys at any depth, and secret-looking text in strings."""
+def redact_value(value, *, extra_secret_keys=None):
+    """Redact a JSON-like value: secret/sensitive keys at any depth, and secret-looking text in strings."""
+    extras = _normalize_extra_keys(extra_secret_keys)
     if isinstance(value, dict):
         return {
-            key: (REDACTED if is_secret_key(key) and item not in (None, "") else redact_value(item))
+            key: (
+                REDACTED
+                if is_secret_key(key, extras) and item not in (None, "")
+                else redact_value(item, extra_secret_keys=extras)
+            )
             for key, item in value.items()
         }
     if isinstance(value, (list, tuple)):
-        return [redact_value(item) for item in value]
+        return [redact_value(item, extra_secret_keys=extras) for item in value]
     if isinstance(value, str):
-        return redact_text(value)
+        return redact_text(value, extra_secret_keys=extras)
     return value
 
 

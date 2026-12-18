@@ -60,6 +60,9 @@ _CONSTANCE_FIELD_TYPES = {
     "issues_email_enabled": bool,
     "issues_notify_cooldown_minutes": int,
     "issues_max_emails_per_hour": int,
+    "issues_digest_enabled": bool,
+    "issues_digest_hour": int,
+    "issues_escalate_after_hours": int,
 }
 
 

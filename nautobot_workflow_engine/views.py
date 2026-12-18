@@ -2757,8 +2757,11 @@ class WorkflowEngineSettingsView(AdminRequiredMixin, GenericView):
 
     def get(self, request):
         """Show every setting with its current value."""
-        # Keeps the daily cleanup schedule in step when the setting is pinned in nautobot_config.py.
+        # Keeps scheduled jobs in step when settings are pinned in nautobot_config.py.
+        from .issue_alerts import ensure_issue_schedules
+
         ensure_schedule()
+        ensure_issue_schedules()
         return self._render(request, WorkflowEngineSettingsForm())
 
     def post(self, request):
@@ -2775,6 +2778,19 @@ class WorkflowEngineSettingsView(AdminRequiredMixin, GenericView):
             apply_git_sync_interval(changed["git_sync_interval_minutes"])
         if "run_retention_enabled" in changed:
             ensure_schedule(bool(changed["run_retention_enabled"]))
+        if any(
+            key in changed
+            for key in (
+                "issues_enabled",
+                "issues_email_enabled",
+                "issues_digest_enabled",
+                "issues_digest_hour",
+                "issues_escalate_after_hours",
+            )
+        ):
+            from .issue_alerts import ensure_issue_schedules
+
+            ensure_issue_schedules()
         if changed.get("issues_enabled"):
             # The Issues permissions are created the first time the feature is turned on, unassigned.
             from .default_permissions import ensure_issue_permissions

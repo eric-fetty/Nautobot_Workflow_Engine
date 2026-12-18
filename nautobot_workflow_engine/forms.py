@@ -39,6 +39,7 @@ from .settings_helpers import (
     EMAIL_DETAIL_CHOICES,
     FILE_OVERRIDE_HELP,
     MAX_EMAILS_PER_HOUR,
+    MAX_ESCALATE_AFTER_HOURS,
     MAX_ISSUE_HOLD_DAYS,
     MAX_ISSUE_LOG_EXCERPT_LINES,
     MAX_ISSUE_REPORTS_PER_HOUR,
@@ -1008,13 +1009,22 @@ class DynamicWorkflowForm(forms.Form):
         required = False  # Always False for server-side, JavaScript will handle validation
 
         if wi.input_type == "string":
-            field = forms.CharField(label=wi.label, required=required, initial=wi.default)
+            is_sensitive = bool(getattr(wi, "sensitive", False))
+            widget = forms.PasswordInput(render_value=False) if is_sensitive else forms.TextInput()
+            field = forms.CharField(
+                label=wi.label,
+                required=required,
+                initial=None if is_sensitive else wi.default,
+                widget=widget,
+            )
             field.widget.attrs.update(
                 {
                     "class": "form-control",
                     "data-required": "true" if wi.required else "false",
                 }
             )
+            if is_sensitive:
+                field.widget.attrs["autocomplete"] = "off"
 
             # Add validators as data attribute for JavaScript
             if wi.validators:
@@ -1326,6 +1336,9 @@ class WorkflowEngineSettingsForm(BootstrapMixin, forms.Form):
     )
     issues_notify_cooldown_minutes = forms.IntegerField(min_value=0, max_value=MAX_NOTIFY_COOLDOWN_MINUTES)
     issues_max_emails_per_hour = forms.IntegerField(min_value=0, max_value=MAX_EMAILS_PER_HOUR)
+    issues_digest_enabled = forms.BooleanField(required=False)
+    issues_digest_hour = forms.IntegerField(min_value=0, max_value=23)
+    issues_escalate_after_hours = forms.IntegerField(min_value=0, max_value=MAX_ESCALATE_AFTER_HOURS)
 
     def __init__(self, *args, **kwargs):
         """Fill labels and choices from the settings, and lock what nautobot_config.py sets."""

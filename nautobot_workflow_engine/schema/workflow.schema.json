@@ -264,6 +264,18 @@
             "code": false
           }
         },
+        "sensitive": {
+          "type": "boolean",
+          "title": "Sensitive",
+          "x-ui": {
+            "label": "Sensitive (mask and redact)",
+            "help": "Mask this input on the launch form and always redact its value in logs, issues, replay packs and exports. YAML key: sensitive.",
+            "widget": "checkbox",
+            "group": "inputs",
+            "advanced": false,
+            "code": false
+          }
+        },
         "default": {
           "title": "Default",
           "description": "A scalar, list, or object, matching the input type.",

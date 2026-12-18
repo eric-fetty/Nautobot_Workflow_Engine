@@ -106,7 +106,11 @@ def build_replay_pack(issue, user, request=None):
             "from_snapshot": excerpt["from_snapshot"],
             "text": excerpt["text"],
         }
-    inputs = redaction.redact_value(issue.inputs or (issue_evidence.redacted_inputs(run) if run else {}))
+    extra_keys = redaction.sensitive_input_keys(issue=issue, run=run)
+    inputs = redaction.redact_value(
+        issue.inputs or (issue_evidence.redacted_inputs(run) if run else {}),
+        extra_secret_keys=extra_keys,
+    )
     api_url = issue.get_absolute_url(api=True)
     return {
         "replay_pack_version": REPLAY_PACK_VERSION,

@@ -17,6 +17,7 @@ _INPUT_MANAGED = {
     "label",
     "type",
     "required",
+    "sensitive",
     "default",
     "depends_on",
     "show_if",
@@ -396,6 +397,8 @@ def _input_to_raw(item, pointer, errors):
     }
     if item.get("required"):
         built["required"] = True
+    if item.get("sensitive"):
+        built["sensitive"] = True
     if item.get("default") not in (None, ""):
         built["default"] = item.get("default")
     if item.get("help_text"):
@@ -638,6 +641,7 @@ def _input_for_builder(item):
         "label": item.get("label") or item.get("key") or "",
         "type": item.get("type") or "string",
         "required": bool(item.get("required", False)),
+        "sensitive": bool(item.get("sensitive", False)),
         "default": item.get("default"),
         "depends_on": list(item.get("depends_on") or []),
         "show_if": item.get("show_if") if isinstance(item.get("show_if"), (dict, str)) else {},

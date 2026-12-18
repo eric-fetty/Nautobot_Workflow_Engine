@@ -29,6 +29,7 @@ from django.utils.functional import cached_property
 from . import redaction
 from .models import (
     EMAIL_EVENT_ASSIGNED,
+    EMAIL_EVENT_ESCALATED,
     EMAIL_EVENT_FIX_LINKED,
     EMAIL_EVENT_NEW_FAILURE,
     EMAIL_EVENT_NEW_REPORT,
@@ -77,10 +78,12 @@ SUBJECT_LABELS = {
     EMAIL_EVENT_ASSIGNED: "Assigned to you",
     EMAIL_EVENT_STATUS_CHANGED: "Now {status}",
     EMAIL_EVENT_FIX_LINKED: "Fix linked",
+    EMAIL_EVENT_ESCALATED: "Escalated (unacknowledged)",
 }
 REASONS = {
     "owner": "You get this email because you are an owner of this workflow.",
     "backup": "You get this email because you are a backup owner of this workflow and no owner has an email address.",
+    "escalation": "You get this email because you are an escalation contact for this workflow.",
     "assignee": "You get this email because the issue is assigned to you.",
     "reporter": "You get this email because you reported this issue.",
 }
@@ -236,12 +239,25 @@ def recipients(issue, event, actor=None):
         else:
             chosen.extend((user, "backup") for user in _owner_users(issue.workflow, "backup"))
             chosen.extend((user, "owner") for user in owners)
+    if event == EMAIL_EVENT_ESCALATED:
+        escalators = _owner_users(issue.workflow, "escalation")
+        if any(user.email for user in escalators):
+            chosen.extend((user, "escalation") for user in escalators)
+        else:
+            owners = _owner_users(issue.workflow, "owner")
+            if any(user.email for user in owners):
+                chosen.extend((user, "owner") for user in owners)
+            else:
+                chosen.extend((user, "backup") for user in _owner_users(issue.workflow, "backup"))
+                chosen.extend((user, "owner") for user in owners)
+            chosen.extend((user, "escalation") for user in escalators)
     if event in (
         EMAIL_EVENT_REPEAT,
         EMAIL_EVENT_REGRESSION,
         EMAIL_EVENT_ASSIGNED,
         EMAIL_EVENT_STATUS_CHANGED,
         EMAIL_EVENT_FIX_LINKED,
+        EMAIL_EVENT_ESCALATED,
     ):
         if issue.assignee is not None and issue.assignee.is_active:
             chosen.append((issue.assignee, "assignee"))
@@ -312,6 +328,11 @@ def _headline(issue, event, detail, actor):
         if issue.is_open:
             return f"{lead} The issue stays open until someone verifies the fix and resolves it."
         return lead
+    if event == EMAIL_EVENT_ESCALATED:
+        hours = detail.get("hours")
+        if hours:
+            return f"This issue has been unacknowledged for more than {hours} hour(s) and has been escalated."
+        return "This issue has been unacknowledged past the configured threshold and has been escalated."
     return ""
 
 

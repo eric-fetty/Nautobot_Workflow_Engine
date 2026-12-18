@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #1f2328; line-height: 1.5; max-width: 680px; margin: 0 auto; padding: 16px;">
+  <h2 style="margin: 0 0 8px 0; font-size: 18px;">Workflow Engine — Daily issue digest ({{ date_label }})</h2>
+  <p style="margin: 0 0 12px 0; color: #57606a;">
+    <strong>{{ open_count }}</strong> open issue{{ open_count|pluralize }}{% if new_count %} &middot; <strong>{{ new_count }}</strong> new in the last 24h{% endif %}{% if unack_count %} &middot; <strong>{{ unack_count }}</strong> unacknowledged{% endif %}{% if capped_count %} &middot; <strong>{{ capped_count }}</strong> held-back alert{{ capped_count|pluralize }}{% endif %}
+  </p>
+  {% if rows %}
+  <table style="width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 14px;">
+    <thead>
+      <tr style="border-bottom: 2px solid #d0d7de; text-align: left;">
+        <th style="padding: 6px 8px;">Issue</th>
+        <th style="padding: 6px 8px;">Workflow</th>
+        <th style="padding: 6px 8px;">Severity</th>
+        <th style="padding: 6px 8px;">Status</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}
+      <tr style="border-bottom: 1px solid #d8dee4;">
+        <td style="padding: 6px 8px;">
+          {% if full_link %}<a href="{{ row.link }}" style="color: #0969da; text-decoration: none;"><strong>{{ row.reference }}</strong></a>{% else %}<strong>{{ row.reference }}</strong>{% endif %}: {{ row.title }}{% if row.count > 1 %} <span style="color: #57606a;">({{ row.count }}x)</span>{% endif %}{% if row.is_new %} <span style="background: #ddf4ff; color: #0550ae; padding: 1px 5px; border-radius: 3px; font-size: 12px;">New</span>{% endif %}
+        </td>
+        <td style="padding: 6px 8px;">{{ row.workflow|default:"—" }}</td>
+        <td style="padding: 6px 8px;">{{ row.severity }}</td>
+        <td style="padding: 6px 8px;">{{ row.status }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% if more_count %}
+  <p style="margin: 0 0 12px 0; color: #57606a;">…and {{ more_count }} more open issue{{ more_count|pluralize }}.</p>
+  {% endif %}
+  {% endif %}
+  <p style="margin: 16px 0;">
+    {% if full_link %}<a href="{{ list_link }}" style="display: inline-block; background: #0969da; color: #ffffff; padding: 8px 14px; border-radius: 6px; text-decoration: none;">View all issues</a>{% else %}View all issues: <code>{{ list_link }}</code>{% endif %}
+  </p>
+  <p style="font-size: 12px; color: #57606a; border-top: 1px solid #d8dee4; padding-top: 10px;">
+    Log lines and inputs are never sent by email. Open an issue to see what you have access to.
+  </p>
+</body>
+</html>
