@@ -224,7 +224,9 @@ def render_digest_email(user, issues, *, capped_count=0, now=None):
         {
             "reference": item.reference,
             "title": redaction.redact_text(item.title)[:160],
-            "workflow": redaction.redact_text(item.workflow_name or (item.workflow.name if item.workflow else ""))[:120],
+            "workflow": redaction.redact_text(item.workflow_name or (item.workflow.name if item.workflow else ""))[
+                :120
+            ],
             "severity": item.get_severity_display(),
             "status": item.get_status_display(),
             "count": item.occurrence_count,
@@ -423,7 +425,9 @@ def escalate_unacknowledged_issues(*, now=None, dry_run=False, log=None):
             continue
         if dry_run:
             summary["escalated"] += 1
-            log(f"[dry-run] Would escalate {issue.reference} (unacknowledged since {issue.created:%Y-%m-%d %H:%M UTC}).")
+            log(
+                f"[dry-run] Would escalate {issue.reference} (unacknowledged since {issue.created:%Y-%m-%d %H:%M UTC})."
+            )
             continue
 
         body = (

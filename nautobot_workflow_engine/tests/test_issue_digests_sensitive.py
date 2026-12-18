@@ -76,7 +76,9 @@ class IssueDigestTests(TestCase):
         self.no_mail_owner = User.objects.create_user(username="nomail_owner", password="pw", email="")
         self.wf = Workflow.objects.create(key="digest-wf", name="Digest Workflow", enabled=True, raw_definition={})
         self.quiet_wf = Workflow.objects.create(key="quiet-wf", name="Quiet Workflow", enabled=True, raw_definition={})
-        self.nomail_wf = Workflow.objects.create(key="nomail-wf", name="NoMail Workflow", enabled=True, raw_definition={})
+        self.nomail_wf = Workflow.objects.create(
+            key="nomail-wf", name="NoMail Workflow", enabled=True, raw_definition={}
+        )
         WorkflowOwnership.objects.create(workflow=self.wf, user=self.owner, role="owner")
         WorkflowOwnership.objects.create(workflow=self.quiet_wf, user=self.empty_owner, role="owner")
         WorkflowOwnership.objects.create(workflow=self.nomail_wf, user=self.no_mail_owner, role="owner")
@@ -287,7 +289,13 @@ class SensitiveInputTests(TestCase):
                 "key": "sens-demo",
                 "name": "Sensitive Demo",
                 "inputs": [
-                    {"key": "customer_pin", "label": "Customer PIN", "type": "string", "required": True, "sensitive": True},
+                    {
+                        "key": "customer_pin",
+                        "label": "Customer PIN",
+                        "type": "string",
+                        "required": True,
+                        "sensitive": True,
+                    },
                     {"key": "site_code", "label": "Site Code", "type": "string"},
                 ],
                 "actions": [{"name": "step1", "type": "nautobot", "script": "scripts/noop.py"}],

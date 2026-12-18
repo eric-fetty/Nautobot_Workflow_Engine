@@ -4,15 +4,14 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('nautobot_workflow_engine', '0028_workflowrun_debug_rerun'),
+        ("nautobot_workflow_engine", "0028_workflowrun_debug_rerun"),
     ]
 
     operations = [
         migrations.AddField(
-            model_name='workflowinput',
-            name='sensitive',
+            model_name="workflowinput",
+            name="sensitive",
             field=models.BooleanField(default=False),
         ),
     ]
