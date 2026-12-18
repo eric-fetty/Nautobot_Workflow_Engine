@@ -279,8 +279,9 @@ def _clean_form(rows, submitted, user=None):
     cleaned = dict(form.cleaned_data)
     for row in rows:
         if not visible[row.key]:
-            # A value left over from before the input was hidden is dropped, as on the launch form.
-            cleaned[row.key] = None
+            # A value left over from before the input was hidden is dropped, and templates see ""
+            # rather than "None", as an empty input renders on the launch form.
+            cleaned[row.key] = [] if row.input_type in JSON_LIST_TYPES else ""
         elif row.key not in cleaned and row.key in submitted:
             cleaned[row.key] = submitted[row.key]
         elif row.input_type in JSON_LIST_TYPES and isinstance(cleaned.get(row.key), str):
