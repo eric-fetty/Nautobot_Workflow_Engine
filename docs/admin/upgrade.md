@@ -24,6 +24,10 @@ before changing the application version.
    icon next to **Workflow Engine** under **Apps → Installed Apps**. Keys still set under
    `PLUGINS_CONFIG` keep working and show there as locked; remove a key from
    `nautobot_config.py` to change it on the page instead.
+8. From 1.8, a run's Debug Log can be limited to people with **View debug logs**. An upgrade
+   that finds existing runs keeps it visible to everyone who can see a run; assign the
+   permission and then turn off **Show the Debug Log to everyone who can see a run**. See
+   [Debug Log and Run Records](debug_log.md).
 
 Schema changes can make a package-only rollback unsafe. Retain the backup and a
 tested restoration procedure rather than assuming an older package can use the new schema.

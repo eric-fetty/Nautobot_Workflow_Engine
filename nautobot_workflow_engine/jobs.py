@@ -10,6 +10,7 @@ from nautobot.extras.models import ScheduledJob
 from .executors import run_workflow
 from .freezes import FreezeBlocked, block_run, check_run
 from .models import WorkflowRun
+from .run_log import append_log
 from .run_retention import current_policy, run_cleanup
 from .scheduling import cancel_scheduled_run, create_scheduled_job_for_run, sync_servicenow_workflow_run
 from .servicenow import VALIDATION_PHASE_EXECUTION, VALIDATION_PHASE_SYNC, ServiceNowValidationError
@@ -96,11 +97,14 @@ class ScheduledWorkflowExecutorJob(Job):
 
                 if change_window.window_start > timezone.now() + timedelta(seconds=30):
                     create_scheduled_job_for_run(workflow_run)
-                    workflow_run.log = (
-                        f"{workflow_run.log}\nExecution deferred because the ServiceNow window moved to "
-                        f"{change_window.window_start.strftime('%Y-%m-%d %H:%M:%S')} UTC"
-                    ).strip()
-                    workflow_run.save(update_fields=["log"])
+                    append_log(
+                        workflow_run,
+                        "Execution deferred because the ServiceNow window moved to "
+                        f"{change_window.window_start.strftime('%Y-%m-%d %H:%M:%S')} UTC",
+                        tidy=True,
+                        level="INFO",
+                    )
+                    workflow_run.save(update_fields=["log", "log_index"])
                     self.logger.info(
                         f"Deferred WorkflowRun {workflow_run_id} because the ServiceNow window moved.",
                         extra={"grouping": "workflow-execution", "object": workflow_run},
@@ -161,7 +165,7 @@ class ScheduledWorkflowExecutorJob(Job):
                 workflow_run = WorkflowRun.objects.get(pk=workflow_run_id)
                 if workflow_run.status != "canceled":
                     workflow_run.status = "failed"
-                    workflow_run.log += f"\nScheduled execution failed: {e}"
+                    append_log(workflow_run, f"Scheduled execution failed: {e}", level="ERROR")
                     workflow_run.save()
                     self.logger.info(
                         f"Updated WorkflowRun {workflow_run_id} status to failed",
@@ -310,10 +314,68 @@ class WorkflowRunRetentionCleanup(Job):
         return f"{'Would delete' if dry_run else 'Deleted'} {result['removed']} workflow runs."
 
 
+class IssueDigestJob(Job):
+    """Send daily issue digest emails to workflow owners when enabled on the Settings page."""
+
+    class Meta:
+        """Job metadata."""
+
+        name = "Send Daily Workflow Issue Digest"
+        description = (
+            "Send one daily summary email per workflow owner with open/new issues and any alerts held back "
+            "by the hourly email cap. Does nothing unless daily digests are turned on."
+        )
+        has_sensitive_variables = False
+
+    dry_run = BooleanVar(
+        required=False,
+        default=False,
+        description="Log which digests would be sent without sending email.",
+    )
+
+    def run(self, dry_run=False):
+        """Build and send daily digests."""
+        from .issue_alerts import send_daily_digests
+
+        result = send_daily_digests(dry_run=bool(dry_run), log=self.logger.info)
+        verb = "Would send" if dry_run else "Sent"
+        return f"{verb} {result['sent']} daily issue digest email(s)."
+
+
+class IssueEscalationJob(Job):
+    """Escalate open workflow issues that remain unacknowledged past the configured threshold."""
+
+    class Meta:
+        """Job metadata."""
+
+        name = "Escalate Unacknowledged Workflow Issues"
+        description = (
+            "Escalate open issues still in New status past the configured hour threshold on the Settings page. "
+            "Each issue is escalated at most once."
+        )
+        has_sensitive_variables = False
+
+    dry_run = BooleanVar(
+        required=False,
+        default=False,
+        description="Log which issues would be escalated without adding comments or sending email.",
+    )
+
+    def run(self, dry_run=False):
+        """Check for unacknowledged issues and escalate them once."""
+        from .issue_alerts import escalate_unacknowledged_issues
+
+        result = escalate_unacknowledged_issues(dry_run=bool(dry_run), log=self.logger.info)
+        verb = "Would escalate" if dry_run else "Escalated"
+        return f"{verb} {result['escalated']} unacknowledged issue(s)."
+
+
 register_jobs(
     ScheduledWorkflowExecutorJob,
     OrphanedWorkflowRunCleaner,
     WorkflowRunRetentionCleanup,
+    IssueDigestJob,
+    IssueEscalationJob,
     SyncServiceNowScheduledWorkflowsJob,
     PublishWorkflowsToGit,
     WorkflowGitMaintenance,

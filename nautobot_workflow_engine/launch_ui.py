@@ -138,6 +138,7 @@ def field_spec(wi):
         "label": wi.label or wi.key,
         "type": input_type,
         "required": bool(wi.required),
+        "sensitive": bool(getattr(wi, "sensitive", False)),
         "help": wi.help_text or "",
         "placeholder": getattr(wi, "placeholder", "") or "",
         "depends_on": _depends(wi.depends_on),
@@ -503,7 +504,12 @@ def launch_context(request, workflow, form):
     config = launch_config(request, workflow, form)
     freeze = freeze_launch_state(request, workflow)
     config["freeze"] = freeze["config"]
+    from .issues import launch_known_issues, launch_reporter_notices, report_url
+
     return {
+        "report_problem_url": report_url(request.user, workflow=workflow),
+        "known_issues": launch_known_issues(request.user, workflow),
+        "reporter_notices": launch_reporter_notices(request.user, workflow),
         "freeze_banner": freeze["banner"],
         "freeze": freeze["state"],
         "workflow": workflow,

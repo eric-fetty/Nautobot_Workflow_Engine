@@ -420,6 +420,7 @@ function changeType(index, type) {
         fresh.key = input.key;
         fresh.label = input.label;
         fresh.required = input.required;
+    fresh.sensitive = Boolean(input.sensitive);
         fresh.help_text = input.help_text;
         fresh.placeholder = input.placeholder;
         fresh.default = input.default;

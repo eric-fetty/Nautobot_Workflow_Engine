@@ -1,0 +1,8 @@
+{% autoescape off %}This is a test email from the Nautobot Workflow Engine.
+
+It was sent through: {{ channel }}{% if channel == "default" %} (Nautobot's EMAIL_* settings){% endif %}
+From: {{ sender }}
+
+If you can read this, Issues & Feedback can send email this way.{% if not link_base %}
+Tip: set "Address of this Nautobot" on the Settings page so notification emails carry full links.{% endif %}
+{% endautoescape %}

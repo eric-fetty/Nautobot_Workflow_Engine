@@ -1,0 +1,10 @@
+{% load workflow_extras %}
+{% if record|nwe_can_assign_issue:request.user %}
+<form method="post" action="{% url 'plugins:nautobot_workflow_engine:workflowissue_assign_to_me' pk=record.pk %}" class="d-inline">
+    {% csrf_token %}
+    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+    <button type="submit" class="btn btn-secondary btn-sm text-nowrap" aria-label="Assign {{ record.reference }} to me">
+        <span aria-hidden="true" class="mdi mdi-account-arrow-left-outline me-1"></span>Assign to me
+    </button>
+</form>
+{% endif %}

@@ -1,0 +1,42 @@
+{% comment %}
+One-line known-issues banner and reporter notices for the workflow launch page.
+Zero output while Issues & Feedback is off (both context values are empty).
+{% endcomment %}
+{% if known_issues or reporter_notices %}
+<div class="nwe-launch-issue-banners">
+    {% if known_issues %}
+        <div class="alert d-flex align-items-center justify-content-between gap-2 flex-wrap nwe-known-issues-banner" role="status" data-nwe-known-issues-banner>
+            <div class="d-flex align-items-center gap-2">
+                <i class="mdi mdi-alert-outline" aria-hidden="true"></i>
+                <span>
+                    <strong>{% if known_issues.count == 1 %}Known issue:{% else %}Known issues:{% endif %}</strong>
+                    {{ known_issues.count }} open {% if known_issues.count == 1 %}problem{% else %}problems{% endif %} reported for this workflow.
+                </span>
+            </div>
+            {% if known_issues.url %}
+                <a href="{{ known_issues.url }}">View open issues</a>
+            {% endif %}
+        </div>
+    {% endif %}
+    {% for notice in reporter_notices %}
+        <div class="alert d-flex align-items-center justify-content-between gap-2 flex-wrap nwe-reporter-notice" role="status" data-nwe-reporter-notice>
+            <div class="d-flex align-items-center gap-2">
+                <i class="mdi mdi-check-circle-outline" aria-hidden="true"></i>
+                <span>
+                    <strong>Update on your report {{ notice.reference }}:</strong>
+                    {% if notice.resolved %}
+                        Marked resolved{% if notice.fixed_in_revision %} (fixed in revision r{{ notice.fixed_in_revision }}){% endif %}.
+                    {% elif notice.status == "fix_published" %}
+                        A fix was published in revision r{{ notice.fixed_in_revision }}.
+                    {% else %}
+                        A fix was linked in revision r{{ notice.fixed_in_revision }}.
+                    {% endif %}
+                </span>
+            </div>
+            {% if notice.url %}
+                <a href="{{ notice.url }}">Open {{ notice.reference }}</a>
+            {% endif %}
+        </div>
+    {% endfor %}
+</div>
+{% endif %}

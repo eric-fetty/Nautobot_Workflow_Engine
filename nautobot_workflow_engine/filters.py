@@ -7,7 +7,21 @@ from django.contrib.contenttypes.models import ContentType
 from nautobot.apps.filters import BaseFilterSet, NautobotFilterSet, SearchFilter, TagFilter
 
 from .freezes import STATE_CHOICES, freeze_state
-from .models import ChangeFreeze, Workflow, WorkflowRun, WorkflowRunObjectReference
+from .models import (
+    EMAIL_DELIVERY_EVENT_CHOICES,
+    EMAIL_RESULT_CHOICES,
+    ISSUE_CLOSED_STATUSES,
+    ISSUE_KIND_CHOICES,
+    ISSUE_SEVERITY_CHOICES,
+    ISSUE_STATUS_CHOICES,
+    ChangeFreeze,
+    IssueDelivery,
+    IssueEmailChannel,
+    Workflow,
+    WorkflowIssue,
+    WorkflowRun,
+    WorkflowRunObjectReference,
+)
 
 
 class WorkflowFilterSet(NautobotFilterSet):
@@ -123,3 +137,84 @@ class ChangeFreezeFilterSet(BaseFilterSet):
         wanted = set(value)
         ids = [freeze.pk for freeze in queryset if freeze_state(freeze) in wanted]
         return queryset.filter(pk__in=ids)
+
+
+class WorkflowIssueFilterSet(BaseFilterSet):
+    """Filter issues by text, workflow, status, kind, severity, people, fingerprint and activity."""
+
+    q = SearchFilter(
+        filter_predicates={
+            "title": "icontains",
+            "description": "icontains",
+            "workflow_key": "icontains",
+            "workflow_name": "icontains",
+            "step_name": "icontains",
+            "error_type": "icontains",
+        },
+    )
+    workflow = django_filters.CharFilter(field_name="workflow_key", label="Workflow (key)")
+    status = django_filters.MultipleChoiceFilter(choices=ISSUE_STATUS_CHOICES)
+    kind = django_filters.MultipleChoiceFilter(choices=ISSUE_KIND_CHOICES)
+    severity = django_filters.MultipleChoiceFilter(choices=ISSUE_SEVERITY_CHOICES)
+    reporter = django_filters.CharFilter(field_name="reporter__username", label="Reporter (username)")
+    assignee = django_filters.CharFilter(field_name="assignee__username", label="Assignee (username)")
+    is_open = django_filters.BooleanFilter(method="filter_is_open", label="Open")
+    updated_since = django_filters.IsoDateTimeFilter(
+        field_name="last_updated", lookup_expr="gte", label="Updated since"
+    )
+
+    class Meta:
+        """Meta class for WorkflowIssueFilterSet."""
+
+        model = WorkflowIssue
+        fields = ["id", "number", "fingerprint", "step_name", "error_type"]
+
+    def filter_is_open(self, queryset, name, value):  # pylint: disable=unused-argument
+        """Open means not resolved, won't fix or duplicate."""
+        if value is None:
+            return queryset
+        if value:
+            return queryset.exclude(status__in=ISSUE_CLOSED_STATUSES)
+        return queryset.filter(status__in=ISSUE_CLOSED_STATUSES)
+
+
+class IssueEmailChannelFilterSet(BaseFilterSet):
+    """Filter email channels by name, server and address."""
+
+    q = SearchFilter(
+        filter_predicates={
+            "name": "icontains",
+            "description": "icontains",
+            "host": "icontains",
+            "from_address": "icontains",
+        },
+    )
+
+    class Meta:
+        """Meta class for IssueEmailChannelFilterSet."""
+
+        model = IssueEmailChannel
+        fields = ["id", "name", "enabled", "host", "security"]
+
+
+class IssueDeliveryFilterSet(BaseFilterSet):
+    """Filter the issue email log by issue, event, result, recipient and time."""
+
+    q = SearchFilter(
+        filter_predicates={
+            "recipient": "icontains",
+            "subject": "icontains",
+            "error": "icontains",
+            "channel_name": "iexact",
+        }
+    )
+    issue = django_filters.UUIDFilter(field_name="issue_id", label="Issue (id)")
+    event = django_filters.MultipleChoiceFilter(choices=EMAIL_DELIVERY_EVENT_CHOICES)
+    result = django_filters.MultipleChoiceFilter(choices=EMAIL_RESULT_CHOICES)
+    since = django_filters.IsoDateTimeFilter(field_name="created", lookup_expr="gte", label="Since")
+
+    class Meta:
+        """Meta class for IssueDeliveryFilterSet."""
+
+        model = IssueDelivery
+        fields = ["id", "recipient", "channel_name"]

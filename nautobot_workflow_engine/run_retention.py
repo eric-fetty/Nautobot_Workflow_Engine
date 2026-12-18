@@ -139,10 +139,61 @@ def current_policy():
     )
 
 
-def eligible_runs(policy, now=None):
+def held_for_issues(now=None):
+    """Q for runs kept because an open issue points to them, or None when nothing is held.
+
+    Held: the first or latest run of an open issue, and the runs of its recent repeats. Only while
+    Issues & Feedback and "Keep runs that open issues point to" are on. Runs older than the
+    hold limit (days, 0 = no limit) are no longer held.
+    """
+    from .models import ISSUE_CLOSED_STATUSES, IssueOccurrence, WorkflowIssue
+    from .settings_helpers import open_issue_hold
+
+    on, days = open_issue_hold()
+    if not on:
+        return None
+    open_issues = WorkflowIssue.objects.exclude(status__in=ISSUE_CLOSED_STATUSES)
+    held = (
+        Q(pk__in=open_issues.filter(first_run__isnull=False).values("first_run"))
+        | Q(pk__in=open_issues.filter(last_run__isnull=False).values("last_run"))
+        | Q(pk__in=IssueOccurrence.objects.filter(issue__in=open_issues, run__isnull=False).values("run"))
+    )
+    if days:
+        held &= Q(ended_at__gte=(now or timezone.now()) - dt.timedelta(days=days))
+    return held
+
+
+def issue_records(now=None):
+    """Querysets of what the cleanup removes besides runs: ``(email log entries, closed issues)``.
+
+    Email log entries older than "Keep the issue email log" and issues closed (resolved, won't fix or
+    duplicate) longer ago than "Delete closed issues after". A setting of 0 keeps them.
+    """
+    from .models import ISSUE_CLOSED_STATUSES, IssueDelivery, WorkflowIssue
+    from .settings_helpers import issue_cleanup_days
+
+    now = now or timezone.now()
+    delivery_days, closed_days = issue_cleanup_days()
+    deliveries = (
+        IssueDelivery.objects.filter(created__lt=now - dt.timedelta(days=delivery_days))
+        if delivery_days
+        else IssueDelivery.objects.none()
+    )
+    closed = (
+        WorkflowIssue.objects.filter(status__in=ISSUE_CLOSED_STATUSES)
+        .annotate(closed_at=Coalesce("resolved_at", "last_updated"))
+        .filter(closed_at__lt=now - dt.timedelta(days=closed_days))
+        if closed_days
+        else WorkflowIssue.objects.none()
+    )
+    return deliveries, closed
+
+
+def eligible_runs(policy, now=None, *, held_only=False):
     """Runs the policy would remove now, whether or not it is enabled.
 
-    Callers decide whether to act on it; see :func:`run_cleanup`.
+    Callers decide whether to act on it; see :func:`run_cleanup`. Runs held for open issues are
+    left out; ``held_only`` returns just those instead (for the "kept for open issues" count).
     """
     statuses = [status for status in policy.statuses if status in TERMINAL_STATUSES]
     cutoff = policy.cutoff(now)
@@ -162,7 +213,15 @@ def eligible_runs(policy, now=None):
                 queryset = queryset.exclude(workflow_id=workflow_id)
             else:
                 queryset = queryset.exclude(Q(workflow_id=workflow_id) & Q(started__gte=newest[-1]))
-    return queryset
+    held = held_for_issues(now)
+    if held_only:
+        return queryset.filter(held) if held is not None else queryset.none()
+    return queryset.exclude(held) if held is not None else queryset
+
+
+def held_count(policy, now=None):
+    """How many runs the policy would otherwise remove that are kept for open issues."""
+    return eligible_runs(policy, now, held_only=True).count()
 
 
 def preview(policy=None, now=None):
@@ -180,14 +239,35 @@ def preview(policy=None, now=None):
         "oldest": span["oldest"],
         "newest": span["newest"],
         "cutoff": policy.cutoff(now),
+        "held": held_count(policy, now),
+        **_issue_record_counts(now),
     }
+
+
+def _issue_record_counts(now):
+    deliveries, closed = issue_records(now)
+    return {"deliveries": deliveries.count(), "closed_issues": closed.count()}
 
 
 def preview_text(result):
     """One plain sentence for a :func:`preview` result, for the Settings page."""
     when = f"{result['cutoff']:%Y-%m-%d}"
+    held = result.get("held") or 0
+    kept = ""
+    if held:
+        kept = f" {held} older {'run is' if held == 1 else 'runs are'} kept because open issues point to {'it' if held == 1 else 'them'}."
+    extra = []
+    if result.get("closed_issues"):
+        count = result["closed_issues"]
+        extra.append(f"{count} closed {'issue' if count == 1 else 'issues'}")
+    if result.get("deliveries"):
+        count = result["deliveries"]
+        extra.append(f"{count} email log {'entry' if count == 1 else 'entries'}")
+    if extra:
+        kept += f" Also deleted: {' and '.join(extra)}."
     if not result["total"]:
-        return f"No finished runs are older than {when}, so nothing would be deleted."
+        nothing = "no runs" if extra else "nothing"
+        return f"No finished runs are older than {when}, so {nothing} would be deleted.{kept}"
     labels = dict(TERMINAL_STATUS_CHOICES)
     parts = ", ".join(
         f"{count} {labels.get(status, status).lower()}" for status, count in sorted(result["by_status"].items())
@@ -195,7 +275,7 @@ def preview_text(result):
     noun = "run" if result["total"] == 1 else "runs"
     return (
         f"{result['total']} {noun} finished before {when} would be deleted ({parts}). "
-        f"The oldest finished {result['oldest']:%Y-%m-%d}."
+        f"The oldest finished {result['oldest']:%Y-%m-%d}.{kept}"
     )
 
 
@@ -217,6 +297,8 @@ def run_cleanup(policy=None, *, dry_run=False, trigger="scheduled", log=None, no
         log("Run history cleanup is turned off on the Settings page, so nothing was removed.")
         return result
 
+    result.update(_clean_issue_records(now, dry_run, log))
+
     if not policy.statuses:
         log("No statuses are selected for cleanup, so nothing was removed.")
         return result
@@ -224,6 +306,10 @@ def run_cleanup(policy=None, *, dry_run=False, trigger="scheduled", log=None, no
     by_status, by_workflow = Counter(), Counter()
     oldest = newest = None
     queryset = eligible_runs(policy, now)
+    held = held_count(policy, now)
+    result["held"] = held
+    if held:
+        log(f"Kept {held} runs that open issues point to.")
 
     if dry_run:
         for row in queryset.order_by().values("status", "workflow__name").annotate(total=Count("pk")):
@@ -276,6 +362,30 @@ def run_cleanup(policy=None, *, dry_run=False, trigger="scheduled", log=None, no
             policy=policy.as_dict(),
         )
     return result
+
+
+def _clean_issue_records(now, dry_run, log):
+    """Delete (or count, on a dry run) old email log entries and long-closed issues."""
+    deliveries, closed = issue_records(now)
+    if dry_run:
+        counts = {"deliveries_removed": deliveries.count(), "closed_issues_removed": closed.count()}
+    else:
+        from .models import IssueDelivery, WorkflowIssue
+
+        # Deleting by primary key, since the closed-issue queryset is annotated.
+        closed_removed = WorkflowIssue.objects.filter(pk__in=list(closed.values_list("pk", flat=True)))
+        counts = {
+            "closed_issues_removed": closed_removed.delete()[1].get(WorkflowIssue._meta.label, 0),
+            "deliveries_removed": IssueDelivery.objects.filter(pk__in=deliveries.values("pk"))
+            .delete()[1]
+            .get(IssueDelivery._meta.label, 0),
+        }
+    verb = "Would remove" if dry_run else "Removed"
+    if counts["closed_issues_removed"]:
+        log(f"{verb} {counts['closed_issues_removed']} closed issues with their comments.")
+    if counts["deliveries_removed"]:
+        log(f"{verb} {counts['deliveries_removed']} old entries from the issue email log.")
+    return counts
 
 
 def last_cleanup():

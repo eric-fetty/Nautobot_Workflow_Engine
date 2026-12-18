@@ -7,6 +7,7 @@ import logging
 
 from django.contrib.contenttypes.models import ContentType
 from django.http import Http404
+from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema
 from nautobot.extras.models import ExternalIntegration, GitRepository
 from rest_framework.exceptions import NotFound, PermissionDenied
@@ -1326,6 +1327,34 @@ class WorkflowViewSet(ViewSet):
         except ServiceError as exc:
             return _service_response(exc)
         return Response({"revision": _revision_payload(revision)})
+
+    @extend_schema(
+        request=OpenApiTypes.OBJECT, responses={200: OpenApiTypes.OBJECT, 400: DetailSerializer, 403: DetailSerializer}
+    )
+    def owners(self, request, key=None):
+        """Read or replace a workflow's owners (people or groups, role owner, backup or escalation).
+
+        Owners are metadata like tags: never written to the YAML or touched by Git sync. Owners may
+        read their workflow's Debug Logs and issues. PUT ``{"owners": [{"type": "user", "name": "jsmith",
+        "role": "owner"}, ...]}`` replaces the whole list and needs change permission on the workflow.
+        """
+        from ..owners import OwnerError, owner_rows, parse_owners, set_owners
+
+        _require(request.user, "nautobot_workflow_engine.view_workflow")
+        if request.method == "GET":
+            workflow = _visible(request.user, key, "view")
+            return Response({"owners": owner_rows(workflow)})
+        _require(request.user, "nautobot_workflow_engine.change_workflow")
+        workflow = _visible(request.user, key, "change")
+        data, failure = _load_body(request)
+        if failure is not None:
+            return failure
+        entries = data.get("owners") if isinstance(data, dict) else data
+        try:
+            parsed = parse_owners(entries)
+        except OwnerError as exc:
+            return Response({"detail": str(exc)}, status=400)
+        return Response({"owners": set_owners(workflow, parsed)})
 
     @extend_schema(request=AdoptRequestSerializer, responses={200: WorkflowSummarySerializer, 400: DetailSerializer})
     def adopt(self, request, key=None):

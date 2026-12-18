@@ -309,6 +309,7 @@ class WorkflowInput(BaseModel):
     input_type = models.CharField(max_length=50, choices=TYPE_CHOICES)
     content_type = models.ForeignKey(ContentType, null=True, blank=True, on_delete=models.SET_NULL)
     required = models.BooleanField(default=False)
+    sensitive = models.BooleanField(default=False)
     default = models.JSONField(null=True, blank=True)
     depends_on = models.JSONField(default=list, blank=True)
     filter_query = models.JSONField(null=True, blank=True)
@@ -415,6 +416,11 @@ class WorkflowRun(BaseModel):
     started = models.DateTimeField(auto_now_add=True)
     finished = models.DateTimeField(null=True, blank=True)
     log = models.TextField(blank=True)
+    log_index = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="Structured index of Debug Log entries (time, level, phase, step, run, start_line, end_line).",
+    )
     # User-facing output captured from print() calls in executed scripts
     user_log = models.TextField(blank=True)
     phase_results = models.JSONField(
@@ -472,6 +478,62 @@ class WorkflowRun(BaseModel):
         help_text="Who overrode a change freeze to start or schedule this run.",
     )
     freeze_override_reason = models.TextField(blank=True, help_text="The reason typed when overriding a freeze.")
+    # What ran (Issues & Feedback, Q19). Set when the run is created and again when it starts
+    # executing; see run_log.record_definition. Empty on runs from before 1.8.
+    revision = models.ForeignKey(
+        "nautobot_workflow_engine.WorkflowRevision",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="runs",
+        help_text="The published revision this run used.",
+    )
+    revision_number = models.PositiveIntegerField(
+        null=True, blank=True, help_text="The revision's number, kept if the revision is deleted."
+    )
+    definition_snapshot = models.JSONField(
+        null=True,
+        blank=True,
+        help_text="A copy of the workflow definition this run used, for exact replay.",
+    )
+
+    # Debug re-runs (Issues & Feedback phase 2, PR 8). Empty/False on every normal run.
+    debug_logging = models.BooleanField(
+        default=False, help_text="This run writes the verbose Debug Log (a debug re-run)."
+    )
+    rerun_of = models.ForeignKey(
+        "self",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="debug_reruns",
+        help_text="The original run this debug re-run repeats.",
+    )
+    issue = models.ForeignKey(
+        "nautobot_workflow_engine.WorkflowIssue",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="debug_reruns",
+        help_text="The issue this debug re-run was started from.",
+    )
+    approval_bypassed = models.BooleanField(
+        default=False, help_text="Approval was skipped because this is a debug re-run."
+    )
+
+    code_used = models.JSONField(
+        null=True,
+        blank=True,
+        help_text="The Git commit and the repository files and AWX jobs this run used (see code_used.py).",
+    )
+
+    def save(self, *args, **kwargs):
+        """Record the revision and definition on a new run (see ``run_log.record_definition``)."""
+        if self._state.adding and self.workflow_id and self.definition_snapshot is None:
+            from .run_log import record_definition
+
+            record_definition(self)
+        super().save(*args, **kwargs)
 
     def get_absolute_url(self, **kwargs):
         """Return URL to this workflow run detail."""
@@ -723,3 +785,442 @@ class ChangeFreeze(ChangeLoggedModel, BaseModel):
             from django.core.exceptions import ValidationError
 
             raise ValidationError(errors)
+
+
+# Issues & Feedback. The feature is off until an admin turns it on (settings key issues_enabled).
+ISSUE_KIND_PROBLEM = "problem"
+ISSUE_KIND_AUTO_FAILURE = "auto_failure"
+ISSUE_KIND_FEATURE_REQUEST = "feature_request"
+ISSUE_KIND_QUESTION = "question"
+ISSUE_KIND_CHOICES = (
+    (ISSUE_KIND_PROBLEM, "Problem"),
+    (ISSUE_KIND_AUTO_FAILURE, "Failed run"),
+    (ISSUE_KIND_FEATURE_REQUEST, "Feature request"),
+    (ISSUE_KIND_QUESTION, "Question"),
+)
+
+ISSUE_STATUS_NEW = "new"
+ISSUE_STATUS_ACKNOWLEDGED = "acknowledged"
+ISSUE_STATUS_IN_PROGRESS = "in_progress"
+ISSUE_STATUS_FIX_PUBLISHED = "fix_published"
+ISSUE_STATUS_RESOLVED = "resolved"
+ISSUE_STATUS_WONT_FIX = "wont_fix"
+ISSUE_STATUS_DUPLICATE = "duplicate"
+ISSUE_STATUS_CHOICES = (
+    (ISSUE_STATUS_NEW, "New"),
+    (ISSUE_STATUS_ACKNOWLEDGED, "Acknowledged"),
+    (ISSUE_STATUS_IN_PROGRESS, "In progress"),
+    (ISSUE_STATUS_FIX_PUBLISHED, "Fix published"),
+    (ISSUE_STATUS_RESOLVED, "Resolved"),
+    (ISSUE_STATUS_WONT_FIX, "Won't fix"),
+    (ISSUE_STATUS_DUPLICATE, "Duplicate"),
+)
+# Statuses that close an issue. Everything else is open.
+ISSUE_CLOSED_STATUSES = (ISSUE_STATUS_RESOLVED, ISSUE_STATUS_WONT_FIX, ISSUE_STATUS_DUPLICATE)
+
+ISSUE_SEVERITY_CHOICES = (
+    ("low", "Low"),
+    ("medium", "Medium"),
+    ("high", "High"),
+    ("critical", "Critical"),
+)
+
+ISSUE_LOG_SOURCE_DEBUG = "debug"
+ISSUE_LOG_SOURCE_USER = "user"
+ISSUE_LOG_SOURCE_CHOICES = (
+    ("", "None"),
+    (ISSUE_LOG_SOURCE_DEBUG, "Debug Log"),
+    (ISSUE_LOG_SOURCE_USER, "User Log"),
+)
+
+
+class WorkflowIssue(ChangeLoggedModel, BaseModel):
+    """A problem, failed run, feature request or question about a workflow, shown as WFI-<number>.
+
+    The issue keeps a pointer into its run's log (``log_source`` with a first and last line)
+    rather than a second copy of the log. ``log_excerpt_snapshot`` is a capped, redacted copy,
+    filled only when the run itself is about to be deleted. ``inputs`` are stored redacted.
+    Evidence is always captured on the server, never taken from the client.
+    Only a person sets ``resolved``; nothing resolves an issue automatically.
+    """
+
+    # Nautobot 3.3's Import Objects job offers every app model by default. Issues are reported from the app's pages and API, which capture their evidence on the server. Keep it out of bulk import.
+    is_importable_model = False
+
+    # Filled on first save; null only until then.
+    number = models.PositiveIntegerField(
+        unique=True, null=True, blank=True, editable=False, help_text="Shown as WFI-<number>."
+    )
+    kind = models.CharField(max_length=20, choices=ISSUE_KIND_CHOICES, default=ISSUE_KIND_PROBLEM)
+    status = models.CharField(max_length=20, choices=ISSUE_STATUS_CHOICES, default=ISSUE_STATUS_NEW)
+    severity = models.CharField(max_length=10, choices=ISSUE_SEVERITY_CHOICES, default="medium")
+    title = models.CharField(max_length=200)
+    description = models.TextField(blank=True)
+    expected = models.TextField(blank=True, help_text="What the reporter expected to happen.")
+    actual = models.TextField(blank=True, help_text="What happened instead.")
+    # The workflow, with name and key kept if it is deleted.
+    workflow = models.ForeignKey(Workflow, null=True, blank=True, on_delete=models.SET_NULL, related_name="issues")
+    workflow_key = models.CharField(max_length=100, blank=True)
+    workflow_name = models.CharField(max_length=200, blank=True)
+    revision_number = models.PositiveIntegerField(null=True, blank=True, help_text="The revision that ran.")
+    first_run = models.ForeignKey(
+        WorkflowRun, null=True, blank=True, on_delete=models.SET_NULL, related_name="issues_first_seen"
+    )
+    last_run = models.ForeignKey(
+        WorkflowRun, null=True, blank=True, on_delete=models.SET_NULL, related_name="issues_last_seen"
+    )
+    step_name = models.CharField(max_length=100, blank=True)
+    phase = models.CharField(max_length=20, blank=True)
+    error_type = models.CharField(max_length=200, blank=True)
+    fingerprint = models.CharField(max_length=64, blank=True, db_index=True)
+    occurrence_count = models.PositiveIntegerField(default=1)
+    first_seen = models.DateTimeField(null=True, blank=True)
+    last_seen = models.DateTimeField(null=True, blank=True)
+    reporter = models.ForeignKey(
+        dj_settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    assignee = models.ForeignKey(
+        dj_settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    duplicate_of = models.ForeignKey(
+        "self", null=True, blank=True, on_delete=models.SET_NULL, related_name="duplicates"
+    )
+    fixed_in_revision = models.PositiveIntegerField(null=True, blank=True)
+    acknowledged_at = models.DateTimeField(null=True, blank=True)
+    resolved_at = models.DateTimeField(null=True, blank=True)
+    resolved_by = models.ForeignKey(
+        dj_settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    inputs = models.JSONField(default=dict, blank=True, help_text="The run's inputs, redacted.")
+    # Pointer into the run's log. Line numbers are 1-based and inclusive.
+    log_source = models.CharField(max_length=10, choices=ISSUE_LOG_SOURCE_CHOICES, blank=True, default="")
+    log_first_line = models.PositiveIntegerField(null=True, blank=True)
+    log_last_line = models.PositiveIntegerField(null=True, blank=True)
+    log_excerpt_snapshot = models.TextField(
+        blank=True, help_text="A capped, redacted copy of the excerpt, kept only once the run is deleted."
+    )
+
+    class Meta:
+        """Newest first."""
+
+        ordering = ["-number"]
+        indexes = [models.Index(fields=["status", "workflow"], name="nwe_issue_status_wf_idx")]
+
+    def __str__(self):
+        """WFI-42: title."""
+        return f"{self.reference}: {self.title}" if self.number else self.title
+
+    @property
+    def reference(self):
+        """The human number, for example WFI-42."""
+        return f"WFI-{self.number}" if self.number else "WFI-?"
+
+    @property
+    def is_open(self):
+        """True until the issue is resolved, won't fix or a duplicate."""
+        return self.status not in ISSUE_CLOSED_STATUSES
+
+    def get_absolute_url(self, api=False):
+        """Return the issue detail page (or its REST URL)."""
+        from django.urls import reverse
+
+        if api:
+            return reverse("plugins-api:nautobot_workflow_engine-api:workflowissue-detail", kwargs={"pk": self.pk})
+        return reverse("plugins:nautobot_workflow_engine:workflowissue", kwargs={"pk": self.pk})
+
+    def save(self, *args, **kwargs):
+        """Give a new issue the next number, and keep the workflow name, key and revision."""
+        if self.workflow_id and not self.workflow_key:
+            self.workflow_key = self.workflow.key
+            self.workflow_name = self.workflow.name
+        if self.revision_number is None:
+            # The revision the run used (recorded on runs since 1.8), so the bundle names what failed.
+            run = self.last_run or self.first_run
+            if run is not None and run.revision_number:
+                self.revision_number = run.revision_number
+        if self.number:
+            return super().save(*args, **kwargs)
+        from django.db import IntegrityError, transaction
+
+        # Two reports at the same moment can pick the same number; the unique index catches it and we retry.
+        for attempt in range(5):
+            self.number = (WorkflowIssue.objects.aggregate(top=models.Max("number"))["top"] or 0) + 1
+            try:
+                with transaction.atomic():
+                    return super().save(*args, **kwargs)
+            except IntegrityError:
+                if attempt == 4:
+                    raise
+                self.number = None
+        return None
+
+
+ISSUE_COMMENT_KIND_CHOICES = (
+    ("comment", "Comment"),
+    ("status_change", "Status change"),
+    ("system", "System"),
+)
+
+
+class IssueComment(ChangeLoggedModel, BaseModel):
+    """A comment on an issue, or a record of a status change. Together they are the issue's audit trail.
+
+    ``author`` is empty for system entries. ``agent_name`` labels a comment an AI agent posted
+    through the REST API; the person whose token it used is still the author.
+    """
+
+    # Nautobot 3.3's Import Objects job offers every app model by default. Comments are added on the issue page and API. Keep it out of bulk import.
+    is_importable_model = False
+
+    issue = models.ForeignKey(WorkflowIssue, on_delete=models.CASCADE, related_name="comments")
+    author = models.ForeignKey(
+        dj_settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    kind = models.CharField(max_length=20, choices=ISSUE_COMMENT_KIND_CHOICES, default="comment")
+    agent_name = models.CharField(max_length=100, blank=True, help_text="Set when an AI agent posted it.")
+    body = models.TextField()
+
+    class Meta:
+        """Oldest first, so the timeline reads top to bottom."""
+
+        ordering = ["created"]
+
+    def __str__(self):
+        """Short summary."""
+        return f"{self.issue.reference} {self.get_kind_display().lower()}"
+
+    def get_absolute_url(self, **kwargs):
+        """Return the issue page (comments have no page of their own)."""
+        return self.issue.get_absolute_url()
+
+
+class IssueOccurrence(BaseModel):
+    """One repeat of an automatic issue's failure: which run, when, and on which revision.
+
+    Light and not change-logged, because a failing schedule can add many. Only the latest
+    ``MAX_OCCURRENCES_KEPT`` are kept per issue; ``WorkflowIssue.occurrence_count`` keeps the total.
+    The run links are what the run history cleanup checks before deleting a run.
+    """
+
+    MAX_OCCURRENCES_KEPT = 50
+
+    # Nautobot 3.3's Import Objects job offers every app model by default. Occurrences are written by the engine. Keep it out of bulk import.
+    is_importable_model = False
+
+    issue = models.ForeignKey(WorkflowIssue, on_delete=models.CASCADE, related_name="occurrences")
+    run = models.ForeignKey(
+        WorkflowRun, null=True, blank=True, on_delete=models.SET_NULL, related_name="issue_occurrences"
+    )
+    occurred_at = models.DateTimeField(db_index=True)
+    revision_number = models.PositiveIntegerField(null=True, blank=True)
+
+    class Meta:
+        """Newest first."""
+
+        ordering = ["-occurred_at"]
+
+    def __str__(self):
+        """WFI-42 at <time>."""
+        return f"{self.issue.reference} at {self.occurred_at:%Y-%m-%d %H:%M}"
+
+
+OWNER_ROLE_OWNER = "owner"
+OWNER_ROLE_CHOICES = (
+    (OWNER_ROLE_OWNER, "Owner"),
+    ("backup", "Backup"),
+    ("escalation", "Escalation"),
+)
+
+
+class WorkflowOwnership(ChangeLoggedModel, BaseModel):
+    """A person or a group who looks after a workflow. Nautobot metadata, like tags: never in the YAML.
+
+    Owners can read the Debug Log of their workflow's runs and see their workflow's issues, through
+    the managed "Workflow Engine: Workflow owners" permission that is kept in step with these rows.
+    """
+
+    # Nautobot 3.3's Import Objects job offers every app model by default. Owners are set in the builder and the REST API. Keep it out of bulk import.
+    is_importable_model = False
+
+    workflow = models.ForeignKey(Workflow, on_delete=models.CASCADE, related_name="ownerships")
+    user = models.ForeignKey(
+        dj_settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.CASCADE, related_name="+"
+    )
+    group = models.ForeignKey("auth.Group", null=True, blank=True, on_delete=models.CASCADE, related_name="+")
+    role = models.CharField(max_length=20, choices=OWNER_ROLE_CHOICES, default=OWNER_ROLE_OWNER)
+
+    class Meta:
+        """One row per person or group per workflow."""
+
+        ordering = ["workflow", "role", "pk"]
+        constraints = [
+            models.CheckConstraint(
+                check=(
+                    models.Q(user__isnull=False, group__isnull=True) | models.Q(user__isnull=True, group__isnull=False)
+                ),
+                name="nwe_owner_user_xor_group",
+            ),
+            models.UniqueConstraint(
+                fields=["workflow", "user"], condition=models.Q(user__isnull=False), name="nwe_owner_unique_user"
+            ),
+            models.UniqueConstraint(
+                fields=["workflow", "group"], condition=models.Q(group__isnull=False), name="nwe_owner_unique_group"
+            ),
+        ]
+
+    def __str__(self):
+        """Who, and their role."""
+        who = self.user.get_username() if self.user_id else f"group {self.group.name}"
+        return f"{who} ({self.get_role_display()}) of {self.workflow}"
+
+
+EMAIL_SECURITY_STARTTLS = "starttls"
+EMAIL_SECURITY_CHOICES = (
+    (EMAIL_SECURITY_STARTTLS, "STARTTLS"),
+    ("ssl", "SSL/TLS from the start"),
+    ("none", "None (plain text)"),
+)
+
+EMAIL_EVENT_NEW_REPORT = "new_report"
+EMAIL_EVENT_NEW_FAILURE = "new_failure"
+EMAIL_EVENT_REPEAT = "repeat"
+EMAIL_EVENT_REGRESSION = "regression"
+EMAIL_EVENT_ASSIGNED = "assigned"
+EMAIL_EVENT_STATUS_CHANGED = "status_changed"
+EMAIL_EVENT_FIX_LINKED = "fix_linked"
+EMAIL_EVENT_ESCALATED = "escalated"
+EMAIL_EVENT_DIGEST = "digest"
+EMAIL_EVENT_TEST = "test"
+# Events an issue can send. "test" is only for the Send test buttons; "digest" is for daily summaries.
+EMAIL_EVENT_CHOICES = (
+    (EMAIL_EVENT_NEW_REPORT, "New report"),
+    (EMAIL_EVENT_NEW_FAILURE, "New failed-run issue"),
+    (EMAIL_EVENT_REPEAT, "Failure seen 10 or 100 times"),
+    (EMAIL_EVENT_REGRESSION, "Reopened as a regression"),
+    (EMAIL_EVENT_ASSIGNED, "Assigned"),
+    (EMAIL_EVENT_STATUS_CHANGED, "Status changed"),
+    (EMAIL_EVENT_FIX_LINKED, "Fix linked"),
+    (EMAIL_EVENT_ESCALATED, "Escalated (unacknowledged)"),
+)
+EMAIL_DELIVERY_EVENT_CHOICES = (
+    *EMAIL_EVENT_CHOICES,
+    (EMAIL_EVENT_DIGEST, "Daily digest"),
+    (EMAIL_EVENT_TEST, "Test email"),
+)
+
+EMAIL_RESULT_SENT = "sent"
+EMAIL_RESULT_FAILED = "failed"
+EMAIL_RESULT_COOLDOWN = "cooldown"
+EMAIL_RESULT_CAPPED = "capped"
+EMAIL_RESULT_NO_ADDRESS = "no_address"
+EMAIL_RESULT_CHOICES = (
+    (EMAIL_RESULT_SENT, "Sent"),
+    (EMAIL_RESULT_FAILED, "Failed"),
+    (EMAIL_RESULT_COOLDOWN, "Held back: cooldown"),
+    (EMAIL_RESULT_CAPPED, "Held back: hourly limit"),
+    (EMAIL_RESULT_NO_ADDRESS, "Not sent: no email address"),
+)
+
+
+class IssueEmailChannel(ChangeLoggedModel, BaseModel):
+    """A named SMTP server for Issues & Feedback email, used instead of Nautobot's own EMAIL_* settings.
+
+    Only non-secret settings are stored here. The user name and password come from a Nautobot
+    Secrets Group (Generic access, Username and Password secrets), the same way AWX credentials do.
+    The Settings page picks which channel sends; ``events`` and ``min_severity`` narrow what it sends.
+    """
+
+    # Nautobot 3.3's Import Objects job offers every app model by default. Channels hold mail server settings that are tested from their own page. Keep it out of bulk import.
+    is_importable_model = False
+
+    name = models.CharField(max_length=100, unique=True)
+    description = models.CharField(max_length=200, blank=True)
+    enabled = models.BooleanField(default=True)
+    host = models.CharField(max_length=255, help_text="The SMTP server, for example smtp.example.com.")
+    port = models.PositiveIntegerField(default=587)
+    security = models.CharField(max_length=10, choices=EMAIL_SECURITY_CHOICES, default=EMAIL_SECURITY_STARTTLS)
+    verify_tls = models.BooleanField(
+        default=True,
+        help_text="Check the server's certificate. Turn off only for a test server with its own certificate.",
+    )
+    from_address = models.EmailField(max_length=254, help_text="The sender address, for example nautobot@example.com.")
+    secrets_group = models.ForeignKey(
+        "extras.SecretsGroup",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+        help_text="Optional. A Secrets Group with Generic Username and Password secrets for SMTP sign-in.",
+    )
+    timeout_seconds = models.PositiveSmallIntegerField(default=10)
+    events = models.JSONField(default=list, blank=True, help_text="Events this channel sends. Empty sends all of them.")
+    min_severity = models.CharField(
+        max_length=10,
+        choices=(("", "Any"), *ISSUE_SEVERITY_CHOICES),
+        blank=True,
+        default="",
+        help_text="Send only for issues at this severity or higher.",
+    )
+
+    class Meta:
+        """By name."""
+
+        ordering = ["name"]
+
+    def __str__(self):
+        """The channel's name."""
+        return self.name
+
+    def get_absolute_url(self, api=False):
+        """Return the channel page (or its REST URL)."""
+        from django.urls import reverse
+
+        if api:
+            return reverse("plugins-api:nautobot_workflow_engine-api:issueemailchannel-detail", kwargs={"pk": self.pk})
+        return reverse("plugins:nautobot_workflow_engine:issueemailchannel", kwargs={"pk": self.pk})
+
+
+class IssueDelivery(BaseModel):
+    """One email the Issues feature sent, held back or failed to send: who, why and what happened.
+
+    Not change-logged, like IssueOccurrence. Read by the hourly limit and the cooldown, and kept
+    for ``retention_issue_delivery_days`` by the run history cleanup. ``error`` is redacted and short.
+    """
+
+    # Nautobot 3.3's Import Objects job offers every app model by default. Deliveries are written by the engine. Keep it out of bulk import.
+    is_importable_model = False
+
+    issue = models.ForeignKey(
+        WorkflowIssue, null=True, blank=True, on_delete=models.CASCADE, related_name="email_deliveries"
+    )
+    created = models.DateTimeField(auto_now_add=True, db_index=True)
+    event = models.CharField(max_length=20, choices=EMAIL_DELIVERY_EVENT_CHOICES)
+    user = models.ForeignKey(
+        dj_settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    recipient = models.CharField(max_length=254, blank=True)
+    channel_name = models.CharField(max_length=100, blank=True, help_text="The channel used, or 'default'.")
+    result = models.CharField(max_length=20, choices=EMAIL_RESULT_CHOICES)
+    subject = models.CharField(max_length=200, blank=True)
+    error = models.CharField(max_length=500, blank=True)
+
+    class Meta:
+        """Newest first."""
+
+        ordering = ["-created"]
+        verbose_name_plural = "issue deliveries"
+        indexes = [models.Index(fields=["result", "created"], name="nwe_delivery_result_idx")]
+
+    def __str__(self):
+        """Event, recipient and result."""
+        who = self.recipient or (self.user.get_username() if self.user_id else "nobody")
+        return f"{self.get_event_display()} to {who}: {self.get_result_display()}"
+
+    def get_absolute_url(self, api=False):
+        """The email log, filtered to this issue (deliveries have no page of their own), or the REST URL."""
+        from django.urls import reverse
+
+        if api:
+            return reverse("plugins-api:nautobot_workflow_engine-api:issuedelivery-detail", kwargs={"pk": self.pk})
+        url = reverse("plugins:nautobot_workflow_engine:issuedelivery_list")
+        return f"{url}?issue={self.issue_id}" if self.issue_id else url

@@ -36,6 +36,7 @@ from nautobot.apps.views import (
 from nautobot.extras.models import ExternalIntegration, GitRepository
 from nautobot.extras.models import Job as JobModel
 
+from . import code_used
 from .approvals import (
     approval_stage_summary,
     nautobot_supports_approval_workflows,
@@ -57,9 +58,20 @@ from .freezes import (
     starting_soon_for,
     window_at,
 )
+from .issues import report_url
 from .launch_ui import launch_context, option_meta, related_for_meta
-from .models import GIT_STATUS_CHOICES, Workflow, WorkflowHelper, WorkflowInput, WorkflowRevision, WorkflowRun
+from .models import (
+    GIT_STATUS_CHOICES,
+    IssueDelivery,
+    IssueEmailChannel,
+    Workflow,
+    WorkflowHelper,
+    WorkflowInput,
+    WorkflowRevision,
+    WorkflowRun,
+)
 from .run_inputs import run_input_rows
+from .run_log import append_log, can_see_debug_log, current_revision, readable_log
 from .run_permissions import can_cancel, can_run
 from .run_retention import build_policy, current_policy, ensure_schedule, last_cleanup, preview, preview_text
 from .run_steps import TERMINAL_RUN_STATUSES, run_step_panel
@@ -94,7 +106,18 @@ from .services import (
     status_label,
     update_draft,
 )
-from .settings_helpers import apply_git_sync_interval, constance_key, content_type_matches, get_setting
+from .settings_helpers import (
+    EMAIL_CHANNEL_DEFAULT,
+    SETTING_GROUPS,
+    SETTINGS_TAB_SLUGS,
+    SETTINGS_TABS,
+    apply_git_sync_interval,
+    constance_key,
+    content_type_matches,
+    get_setting,
+    issue_email_channel_name,
+    issue_email_enabled,
+)
 from .tables import WorkflowRunTable, WorkflowTable
 from .timezones import timezone_choices
 
@@ -186,8 +209,42 @@ def _estimate_expected_runtime_seconds(workflow_run):
     return 600
 
 
-def _serialize_workflow_run_progress(workflow_run):
-    """Serialize a workflow run into a progress payload for polling clients."""
+def _code_used_view(user, run, with_content):
+    """``code_used.view`` plus a link to the Git repository page, for people allowed to open it."""
+    record = code_used.view(run.code_used, with_content=with_content)
+    repository = (record or {}).get("repository")
+    if repository and user is not None and user.has_perm("extras.view_gitrepository"):
+        try:
+            repository["url"] = reverse("extras:gitrepository", kwargs={"pk": repository["id"]})
+        except Exception:  # pylint: disable=broad-except
+            logger.debug("No page for Git repository %s", repository.get("id"))
+    return record
+
+
+def _code_used_progress(user, workflow_run, show, code_known):
+    """The ``code_used`` and ``code_used_html`` parts of the progress payload."""
+    if not show:
+        return {"code_used": None, "code_used_html": None}
+    summary = _code_used_view(user, workflow_run, with_content=False)
+    count = len(summary["files"]) + len(summary["awx_jobs"]) if summary else 0
+    html = None
+    if str(count) != str(code_known):
+        html = render_to_string(
+            "nautobot_workflow_engine/inc/run_code_used.html",
+            {"code": _code_used_view(user, workflow_run, with_content=True)},
+        )
+    return {"code_used": summary, "code_used_html": html}
+
+
+def _serialize_workflow_run_progress(workflow_run, user=None, code_known=None):
+    """Serialize a workflow run into a progress payload for polling clients.
+
+    The Debug Log is included only for people who may see it (``run_log.can_see_debug_log``);
+    for everyone else ``log`` is null and ``debug_log_visible`` is false. ``code_used`` (the files a run
+    loaded, without their contents) follows the same rule. ``code_used_html`` is the Code used card body,
+    sent only when the number of files the page already shows (``code_known``) is out of date.
+    """
+    show_debug_log = can_see_debug_log(user, workflow_run)
     status_badge = STATUS_BADGE_MAP.get(
         workflow_run.status,
         {"label": workflow_run.status.title(), "class": "bg-secondary", "icon": "mdi-help-circle"},
@@ -279,8 +336,10 @@ def _serialize_workflow_run_progress(workflow_run):
             isinstance(workflow_run.phase_results, dict)
             and workflow_run.phase_results.get("post", {}).get("any_failed", False)
         ),
-        "log": workflow_run.log or "",
-        "user_log": workflow_run.user_log or "",
+        "debug_log_visible": show_debug_log,
+        **_code_used_progress(user, workflow_run, show_debug_log, code_known),
+        "log": readable_log(workflow_run.log) if show_debug_log else None,
+        "user_log": readable_log(workflow_run.user_log),
         "awx_runs": awx_runs,
         "steps_html": render_to_string("nautobot_workflow_engine/inc/run_steps.html", {"panel": steps_panel}),
     }
@@ -828,20 +887,16 @@ class WorkflowRunCreateView(ObjectPermissionRequiredMixin, TemplateView):
                     # Route through a near-term ScheduledJob so Nautobot's approval pipeline applies.
                     run.scheduled_for = timezone.now()
                     run.status = "pending_approval"
-                    run.log = (
-                        f"{run.log}\nAwaiting Nautobot approval before execution...".strip()
-                        if run.log
-                        else "Awaiting Nautobot approval before execution..."
-                    )
-                    run.save(update_fields=["scheduled_for", "status", "log"])
+                    append_log(run, "Awaiting Nautobot approval before execution...", tidy=True, level="INFO")
+                    run.save(update_fields=["scheduled_for", "status", "log", "log_index"])
                     try:
                         create_approval_gated_immediate_schedule(run)
                     except Exception as exc:  # noqa: BLE001
                         logger.exception("Failed to create approval-gated schedule for run %s", run.pk)
                         run.status = "failed"
                         run.finished = timezone.now()
-                        run.log = f"{run.log}\nFailed to submit for approval: {exc}".strip()
-                        run.save(update_fields=["status", "finished", "log"])
+                        append_log(run, f"Failed to submit for approval: {exc}", tidy=True, level="ERROR")
+                        run.save(update_fields=["status", "finished", "log", "log_index"])
                         messages.error(
                             request,
                             f"Unable to submit '{wf.name}' for approval: {exc}",
@@ -868,12 +923,14 @@ class WorkflowRunCreateView(ObjectPermissionRequiredMixin, TemplateView):
             elif execution_type == "scheduled":
                 from .tasks import prepare_scheduled_workflow_task
 
-                run.log = (
-                    f"{run.log}\nPreparing scheduled workflow (running pre-actions before final scheduling)...".strip()
-                    if run.log
-                    else "Preparing scheduled workflow (running pre-actions before final scheduling)..."
+                append_log(
+                    run,
+                    "Preparing scheduled workflow (running pre-actions before final scheduling)...",
+                    tidy=True,
+                    level="INFO",
+                    phase="pre",
                 )
-                run.save(update_fields=["status", "log"])
+                run.save(update_fields=["status", "log", "log_index"])
 
                 prepare_scheduled_workflow_task.delay(run.pk)
 
@@ -1234,6 +1291,30 @@ class InputOptionsView(View):
             return _options_error(str(exc))
 
 
+def _run_log_context(user, run):
+    """The logs, revision and definition snapshot for the run page, gated like the progress JSON."""
+    show_debug_log = can_see_debug_log(user, run)
+    current = current_revision(run.workflow)
+    context = {
+        "show_debug_log": show_debug_log,
+        "user_log_text": readable_log(run.user_log),
+        "debug_log_text": readable_log(run.log) if show_debug_log else "",
+        "run_revision_number": run.revision_number,
+        "current_revision_number": current.number if current is not None else None,
+        "definition_snapshot_yaml": "",
+        "code_used": None,
+        "code_used_count": 0,
+    }
+    if show_debug_log and run.definition_snapshot:
+        # Pattern-based redaction on the YAML text: key-name rules would hide the workflow's own "key".
+        context["definition_snapshot_yaml"] = readable_log(definition_to_yaml(run.definition_snapshot))
+    if show_debug_log:
+        record = _code_used_view(user, run, with_content=True)
+        context["code_used"] = record
+        context["code_used_count"] = len(record["files"]) + len(record["awx_jobs"]) if record else 0
+    return context
+
+
 class WorkflowRunDetailView(ObjectView):
     """Detail view for individual workflow runs."""
 
@@ -1248,6 +1329,8 @@ class WorkflowRunDetailView(ObjectView):
         context["can_cancel_run"] = can_cancel(request.user, instance)
         context["input_rows"] = run_input_rows(instance, request.user)
         context["steps_panel"] = run_step_panel(instance)
+        context["report_problem_url"] = report_url(request.user, run=instance)
+        context.update(_run_log_context(request.user, instance))
         context["status_badge"] = STATUS_BADGE_MAP.get(
             instance.status,
             {"label": instance.status.title(), "class": "bg-secondary", "icon": "mdi-help-circle"},
@@ -1295,11 +1378,10 @@ class WorkflowRunCancelView(View):
             locked_run.finished = canceled_at
             locked_run.scheduled_for = None
             locked_run.scheduled_job = None
-            locked_run.log = f"{locked_run.log}\n{canceled_msg}".strip() if locked_run.log else canceled_msg
-            locked_run.user_log = (
-                f"{locked_run.user_log}\n{canceled_msg}".strip() if locked_run.user_log else canceled_msg
+            append_log(locked_run, canceled_msg, user=True, tidy=True, level="WARNING")
+            locked_run.save(
+                update_fields=["status", "finished", "scheduled_for", "scheduled_job", "log", "log_index", "user_log"]
             )
-            locked_run.save(update_fields=["status", "finished", "scheduled_for", "scheduled_job", "log", "user_log"])
 
         if scheduled_job:
             try:
@@ -1330,7 +1412,7 @@ class WorkflowRunProgressView(View):
         if not request.user.has_perm("nautobot_workflow_engine.view_workflowrun", workflow_run):
             raise Http404
 
-        return JsonResponse(_serialize_workflow_run_progress(workflow_run))
+        return JsonResponse(_serialize_workflow_run_progress(workflow_run, request.user, request.GET.get("code_n")))
 
 
 def _referenced_object_label(user, object_id, type_label):
@@ -1984,6 +2066,23 @@ def _repository_for_payload(payload, definition, user=None):
     return repository, []
 
 
+def _owner_config(user, workflow):
+    """Owners of the open workflow, who can be picked, and where to save them (saved straight away)."""
+    from .owners import owner_choices, owner_rows
+
+    if workflow is None:
+        return {"owners": [], "owner_choices": [], "owners_url": ""}
+    can_change = Workflow.objects.restrict(user, "change").filter(pk=workflow.pk).exists() and user.has_perm(
+        "nautobot_workflow_engine.change_workflow"
+    )
+    return {
+        "owners": owner_rows(workflow),
+        "owner_choices": owner_choices() if can_change else [],
+        "owners_url": reverse("plugins-api:nautobot_workflow_engine-api:workflow-owners", kwargs={"key": workflow.key}),
+        "owners_can_change": can_change,
+    }
+
+
 def _tag_choices(user):
     """Nautobot tags this user can see that are allowed on workflows. Tags stay in the database, not the YAML."""
     from nautobot.extras.models import Tag
@@ -2142,6 +2241,7 @@ def _builder_config(request, payload, workflow=None, is_edit=False):
         "yaml_apply_url": reverse("plugins-api:nautobot_workflow_engine-api:builder-yaml-apply"),
         "tag_choices": _tag_choices(user),
         **_tag_urls(user),
+        **_owner_config(user, workflow),
         "csrf_token": get_token(request),
         "create_api_url": reverse("plugins-api:nautobot_workflow_engine-api:workflow-list"),
         "draft_url": (
@@ -2555,13 +2655,72 @@ class WorkflowBuilderYamlView(ObjectPermissionRequiredMixin, View):
         return response
 
 
+EMAIL_TEST_RESULT_SESSION_KEY = "nwe_email_test_result"
+EMAIL_TEST_TO_SESSION_KEY = "nwe_email_test_to"
+
+
+def _email_delivery_status():
+    """Saved email delivery facts for the read-only Email delivery card on the Settings page."""
+    from django.conf import settings as django_settings
+
+    from .tables import DELIVERY_RESULT_BADGES
+
+    name = issue_email_channel_name() or EMAIL_CHANNEL_DEFAULT
+    channel = None
+    missing = False
+    if name != EMAIL_CHANNEL_DEFAULT:
+        channel = IssueEmailChannel.objects.filter(name=name).first()
+        missing = channel is None
+    if channel is not None:
+        sender = channel.from_address or django_settings.DEFAULT_FROM_EMAIL
+    else:
+        sender = django_settings.DEFAULT_FROM_EMAIL
+    last = IssueDelivery.objects.order_by("-created").first()
+    return {
+        "issues_on": bool(get_setting("issues_enabled", False)),
+        "notifications_on": bool(get_setting("issues_enabled", False)) and issue_email_enabled(),
+        "channel_name": name,
+        "channel": channel,
+        "channel_missing": missing,
+        "from_address": sender,
+        "last": last,
+        "last_badge": DELIVERY_RESULT_BADGES.get(last.result, ("nwe-badge-neutral", ""))[0] if last else "",
+    }
+
+
 class WorkflowEngineSettingsView(AdminRequiredMixin, GenericView):
     """The Settings page, opened from the gear next to Workflow Engine under Installed Apps."""
 
     template_name = "nautobot_workflow_engine/settings.html"
 
+    @staticmethod
+    def _tabs(form):
+        """`[{"slug", "label", "groups", "has_error", "active"}]`: the setting groups split over the page's tabs."""
+        by_title = dict(form.grouped_fields())
+        titles = dict(SETTING_GROUPS)
+        tabs = []
+        for slug, label, groups in SETTINGS_TABS:
+            cards = [(titles[group], by_title[titles[group]]) for group in groups if by_title.get(titles[group])]
+            has_error = any(field.errors for _, fields in cards for field in fields)
+            tabs.append({"slug": slug, "label": label, "groups": cards, "has_error": has_error})
+        return tabs
+
+    @staticmethod
+    def _requested_tab(request):
+        """The tab named in `?tab=` or in the form's hidden field, or "" when missing or unknown."""
+        for value in (request.GET.get("tab"), request.POST.get("settings_tab")):
+            if value in SETTINGS_TAB_SLUGS:
+                return value
+        return ""
+
     def _render(self, request, form):
         saved = current_policy()
+        tabs = self._tabs(form)
+        # A POST with a validation error opens the tab holding the first error, so the message is in view.
+        active = next((tab["slug"] for tab in tabs if tab["has_error"]), "") or self._requested_tab(request)
+        active = active or tabs[0]["slug"]
+        for tab in tabs:
+            tab["active"] = tab["slug"] == active
         last = last_cleanup()
         job = JobModel.objects.filter(
             module_name="nautobot_workflow_engine.jobs", job_class_name="WorkflowRunRetentionCleanup"
@@ -2572,18 +2731,37 @@ class WorkflowEngineSettingsView(AdminRequiredMixin, GenericView):
             {
                 "form": form,
                 "groups": form.grouped_fields(),
+                "tabs": tabs,
+                "active_tab": active,
+                "error_tab_labels": [tab["label"] for tab in tabs if tab["has_error"]],
                 "file_locked_keys": form.file_locked_keys,
                 "retention_preview": preview_text(preview(saved)),
                 "retention_preview_url": reverse("plugins:nautobot_workflow_engine:retention_preview"),
                 "retention_last": last,
                 "retention_job_url": job.get_absolute_url() if job else "",
+                "issues_list_url": reverse("plugins:nautobot_workflow_engine:workflowissue_list")
+                if get_setting("issues_enabled", False)
+                else "",
+                "email_channels_url": reverse("plugins:nautobot_workflow_engine:issueemailchannel_list")
+                if get_setting("issues_enabled", False)
+                else "",
+                "email_log_url": reverse("plugins:nautobot_workflow_engine:issuedelivery_list")
+                if get_setting("issues_enabled", False)
+                else "",
+                "email_channel_count": IssueEmailChannel.objects.count(),
+                "email_status": _email_delivery_status(),
+                "email_test_result": request.session.pop(EMAIL_TEST_RESULT_SESSION_KEY, None),
+                "email_test_to": request.session.pop(EMAIL_TEST_TO_SESSION_KEY, None),
             },
         )
 
     def get(self, request):
         """Show every setting with its current value."""
-        # Keeps the daily cleanup schedule in step when the setting is pinned in nautobot_config.py.
+        # Keeps scheduled jobs in step when settings are pinned in nautobot_config.py.
+        from .issue_alerts import ensure_issue_schedules
+
         ensure_schedule()
+        ensure_issue_schedules()
         return self._render(request, WorkflowEngineSettingsForm())
 
     def post(self, request):
@@ -2600,11 +2778,33 @@ class WorkflowEngineSettingsView(AdminRequiredMixin, GenericView):
             apply_git_sync_interval(changed["git_sync_interval_minutes"])
         if "run_retention_enabled" in changed:
             ensure_schedule(bool(changed["run_retention_enabled"]))
+        if any(
+            key in changed
+            for key in (
+                "issues_enabled",
+                "issues_email_enabled",
+                "issues_digest_enabled",
+                "issues_digest_hour",
+                "issues_escalate_after_hours",
+            )
+        ):
+            from .issue_alerts import ensure_issue_schedules
+
+            ensure_issue_schedules()
+        if changed.get("issues_enabled"):
+            # The Issues permissions are created the first time the feature is turned on, unassigned.
+            from .default_permissions import ensure_issue_permissions
+
+            ensure_issue_permissions(force=True)
         if changed:
             messages.success(request, "Settings saved.")
         else:
             messages.info(request, "Nothing changed.")
-        return redirect(reverse("plugins:nautobot_workflow_engine:config"))
+        url = reverse("plugins:nautobot_workflow_engine:config")
+        tab = self._requested_tab(request)
+        if tab and tab != SETTINGS_TAB_SLUGS[0]:
+            url = f"{url}?tab={tab}"
+        return redirect(url)
 
 
 class RunRetentionPreviewView(AdminRequiredMixin, GenericView):

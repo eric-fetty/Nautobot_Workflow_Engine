@@ -10,6 +10,7 @@ The app creates these permissions when it is installed or upgraded, under **Admi
 | --- | --- | --- |
 | Workflow Engine: Run workflows | workflow | view, run, cancel |
 | Workflow Engine: View runs | workflow run | view |
+| Workflow Engine: View debug logs | workflow run | view_debug_log |
 | Workflow Engine: Build workflows | workflow | view, add, change |
 | Workflow Engine: Publish workflows | workflow | publish |
 | Workflow Engine: Write scripts | workflow | write_script |
@@ -74,6 +75,20 @@ Without **Write scripts**, the **New script…** panel shows the generated file 
 | `nautobot_workflow_engine.override_freeze_workflow` | Run or schedule a workflow during a freeze, with a required reason saved on the run. Also needed for an edit that would take a workflow out of an active or upcoming freeze: removing a tag it matches, or changing its category. Additional action `override_freeze` on *Workflow*: this is **Override change freezes**. |
 
 Seeing a freeze's banner needs no freeze permission: anyone who can see the workflow sees the freezes that cover it. A constraint on **Override change freezes**, such as `{"category": "Networking"}`, limits which workflows someone can override. A scheduled run booked with an override is blocked if the person who booked it no longer has the permission when it fires. See [Change freezes](../admin/change_freezes.md).
+
+## Issues & Feedback
+
+These three permissions are created, unassigned, the first time an administrator turns on
+[Issues & Feedback](../admin/issues.md). The log lines on an issue also need the ready-made
+**View debug logs** permission.
+
+| Permission | What it allows |
+| --- | --- |
+| `nautobot_workflow_engine.add_workflowissue` and `view_workflowissue` with `{"reporter": "$user"}` | Report issues and see your own. This is **Report issues**. |
+| `nautobot_workflow_engine.view_workflowissue` | See every issue. This is **View issues**. |
+| `nautobot_workflow_engine.view_workflowrun` and `view_workflow` | Not issue permissions, but needed to report about a run or workflow: the **Report a problem** form only offers runs and workflows the person can view. |
+| `nautobot_workflow_engine.change_workflowissue`, `add_issuecomment` | Triage and comment. Part of **Triage issues**. |
+| `nautobot_workflow_engine.view_debug_log_workflowrun` | See a run's Debug Log, definition snapshot and code used, and the log lines on an issue. Additional action `view_debug_log` on *Workflow run*: this is **View debug logs**, a ready-made permission. See [Debug Log and Run Records](../admin/debug_log.md). |
 
 ## Repositories are not a permission
 

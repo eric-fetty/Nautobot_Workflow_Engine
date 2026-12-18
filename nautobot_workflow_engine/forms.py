@@ -18,10 +18,10 @@ from nautobot.apps.forms import (
     TagsBulkEditFormMixin,
     TimePicker,
 )
-from nautobot.extras.models import ExternalIntegration, Tag
+from nautobot.extras.models import ExternalIntegration, SecretsGroup, Tag
 
 from .freezes import PRESETS, FreezeScopeEscape, check_scope_escape, localize, zone_for
-from .models import FREEZE_KIND_CHOICES, ChangeFreeze, Workflow, WorkflowInput
+from .models import EMAIL_EVENT_CHOICES, FREEZE_KIND_CHOICES, ChangeFreeze, IssueEmailChannel, Workflow, WorkflowInput
 from .run_retention import (
     MAX_KEEP_LATEST,
     MAX_RETENTION_DAYS,
@@ -33,8 +33,18 @@ from .run_retention import (
 )
 from .servicenow import normalize_change_ticket
 from .settings_helpers import (
+    AUTO_REPORT_STATUS_CHOICES,
     DEFAULTS,
+    EMAIL_CHANNEL_DEFAULT,
+    EMAIL_DETAIL_CHOICES,
     FILE_OVERRIDE_HELP,
+    MAX_EMAILS_PER_HOUR,
+    MAX_ESCALATE_AFTER_HOURS,
+    MAX_ISSUE_HOLD_DAYS,
+    MAX_ISSUE_LOG_EXCERPT_LINES,
+    MAX_ISSUE_REPORTS_PER_HOUR,
+    MAX_NOTIFY_COOLDOWN_MINUTES,
+    MAX_RETENTION_ISSUE_DAYS,
     SETTING_GROUPS,
     SETTING_KEYS,
     SETTING_META,
@@ -999,13 +1009,22 @@ class DynamicWorkflowForm(forms.Form):
         required = False  # Always False for server-side, JavaScript will handle validation
 
         if wi.input_type == "string":
-            field = forms.CharField(label=wi.label, required=required, initial=wi.default)
+            is_sensitive = bool(getattr(wi, "sensitive", False))
+            widget = forms.PasswordInput(render_value=False) if is_sensitive else forms.TextInput()
+            field = forms.CharField(
+                label=wi.label,
+                required=required,
+                initial=None if is_sensitive else wi.default,
+                widget=widget,
+            )
             field.widget.attrs.update(
                 {
                     "class": "form-control",
                     "data-required": "true" if wi.required else "false",
                 }
             )
+            if is_sensitive:
+                field.widget.attrs["autocomplete"] = "off"
 
             # Add validators as data attribute for JavaScript
             if wi.validators:
@@ -1236,6 +1255,18 @@ def _run_history_type_choices(selected):
     return choices
 
 
+def _email_channel_choices(selected):
+    """Nautobot's own mail settings, then each email channel by name, plus a stored name no longer found."""
+    from .models import IssueEmailChannel
+
+    choices = [(EMAIL_CHANNEL_DEFAULT, "Nautobot's mail settings (EMAIL_HOST)")]
+    for name, enabled in IssueEmailChannel.objects.order_by("name").values_list("name", "enabled"):
+        choices.append((name, name if enabled else f"{name} (turned off)"))
+    if selected and selected not in {value for value, _label in choices}:
+        choices.append((selected, f"{selected} (not found)"))
+    return choices
+
+
 def _canonical_object_types(values):
     """Stored object types as ``app_label.model``; older ``app_label.<Verbose name>`` values are mapped too."""
     from django.contrib.contenttypes.models import ContentType
@@ -1276,6 +1307,8 @@ class WorkflowEngineSettingsForm(BootstrapMixin, forms.Form):
     awx_external_integration_name = forms.ChoiceField(choices=[])
     awx_poll_seconds = forms.IntegerField(min_value=1, max_value=3600)
     run_history_object_types = forms.MultipleChoiceField(required=False, choices=[], widget=StaticSelect2Multiple())
+    debug_log_visible_to_all = forms.BooleanField(required=False)
+    debug_log_default_level = forms.ChoiceField(choices=[("normal", "Normal"), ("verbose", "Verbose")])
     run_retention_enabled = forms.BooleanField(required=False)
     run_retention_age = forms.IntegerField(min_value=1, max_value=MAX_RETENTION_DAYS)
     run_retention_unit = forms.ChoiceField(choices=UNIT_CHOICES)
@@ -1283,6 +1316,29 @@ class WorkflowEngineSettingsForm(BootstrapMixin, forms.Form):
         required=False, choices=TERMINAL_STATUS_CHOICES, widget=StaticSelect2Multiple()
     )
     run_retention_keep_latest = forms.IntegerField(min_value=0, max_value=MAX_KEEP_LATEST)
+    retention_keep_open_issue_runs = forms.BooleanField(required=False)
+    retention_open_issue_hold_days = forms.IntegerField(min_value=0, max_value=MAX_ISSUE_HOLD_DAYS)
+    retention_issue_delivery_days = forms.IntegerField(min_value=0, max_value=MAX_RETENTION_ISSUE_DAYS)
+    retention_closed_issue_days = forms.IntegerField(min_value=0, max_value=MAX_RETENTION_ISSUE_DAYS)
+    issues_enabled = forms.BooleanField(required=False)
+    issues_allow_feature_requests = forms.BooleanField(required=False)
+    issues_log_excerpt_lines = forms.IntegerField(min_value=0, max_value=MAX_ISSUE_LOG_EXCERPT_LINES)
+    issues_user_reports_per_hour = forms.IntegerField(min_value=0, max_value=MAX_ISSUE_REPORTS_PER_HOUR)
+    issues_auto_report_enabled = forms.BooleanField(required=False)
+    issues_auto_report_statuses = forms.MultipleChoiceField(
+        required=False, choices=AUTO_REPORT_STATUS_CHOICES, widget=StaticSelect2Multiple()
+    )
+    issues_email_enabled = forms.BooleanField(required=False)
+    issues_email_channel = forms.ChoiceField(choices=[])
+    issues_email_detail = forms.ChoiceField(choices=EMAIL_DETAIL_CHOICES)
+    issues_email_link_base = forms.URLField(
+        required=False, max_length=255, widget=forms.URLInput(attrs={"placeholder": "https://nautobot.example.com"})
+    )
+    issues_notify_cooldown_minutes = forms.IntegerField(min_value=0, max_value=MAX_NOTIFY_COOLDOWN_MINUTES)
+    issues_max_emails_per_hour = forms.IntegerField(min_value=0, max_value=MAX_EMAILS_PER_HOUR)
+    issues_digest_enabled = forms.BooleanField(required=False)
+    issues_digest_hour = forms.IntegerField(min_value=0, max_value=23)
+    issues_escalate_after_hours = forms.IntegerField(min_value=0, max_value=MAX_ESCALATE_AFTER_HOURS)
 
     def __init__(self, *args, **kwargs):
         """Fill labels and choices from the settings, and lock what nautobot_config.py sets."""
@@ -1302,6 +1358,7 @@ class WorkflowEngineSettingsForm(BootstrapMixin, forms.Form):
         self.fields["run_history_object_types"].choices = _run_history_type_choices(
             self.initial.get("run_history_object_types")
         )
+        self.fields["issues_email_channel"].choices = _email_channel_choices(self.initial.get("issues_email_channel"))
 
         self.file_locked_keys = []
         for key, field in self.fields.items():
@@ -1316,6 +1373,22 @@ class WorkflowEngineSettingsForm(BootstrapMixin, forms.Form):
         values = {key: get_setting(key, DEFAULTS[key]) for key in SETTING_META}
         values["show_disabled"] = bool(values["show_disabled"])
         values["run_retention_enabled"] = bool(values["run_retention_enabled"])
+        values["debug_log_visible_to_all"] = bool(values["debug_log_visible_to_all"])
+        values["debug_log_default_level"] = (
+            "verbose" if str(values["debug_log_default_level"] or "").strip().lower() == "verbose" else "normal"
+        )
+        values["issues_enabled"] = bool(values["issues_enabled"])
+        values["issues_allow_feature_requests"] = bool(values["issues_allow_feature_requests"])
+        values["issues_auto_report_enabled"] = bool(values["issues_auto_report_enabled"])
+        values["retention_keep_open_issue_runs"] = bool(values["retention_keep_open_issue_runs"])
+        values["issues_email_enabled"] = bool(values["issues_email_enabled"])
+        values["issues_email_channel"] = str(values["issues_email_channel"] or EMAIL_CHANNEL_DEFAULT)
+        values["issues_email_link_base"] = str(values["issues_email_link_base"] or "")
+        values["issues_auto_report_statuses"] = [
+            value
+            for value, _label in AUTO_REPORT_STATUS_CHOICES
+            if value in (values["issues_auto_report_statuses"] or [])
+        ]
         values["run_retention_statuses"] = list(normalize_statuses(values["run_retention_statuses"]))
         values["show_add_new_item"] = _canonical_object_types(values["show_add_new_item"])
         values["run_history_object_types"] = normalize_object_type_labels(values["run_history_object_types"])
@@ -1388,6 +1461,20 @@ class WorkflowEngineSettingsForm(BootstrapMixin, forms.Form):
         """Deduplicated, lower-case ``app_label.model`` values."""
         return normalize_object_type_labels(self.cleaned_data.get("run_history_object_types"))
 
+    def clean_issues_email_link_base(self):
+        """Just scheme and host (and an optional path prefix), without a trailing slash."""
+        value = str(self.cleaned_data.get("issues_email_link_base") or "").strip().rstrip("/")
+        if value and ("?" in value or "#" in value):
+            raise forms.ValidationError(
+                "Enter the address only, without ? or #, for example https://nautobot.example.com."
+            )
+        return value
+
+    def clean_issues_auto_report_statuses(self):
+        """Only failed and partial, in a fixed order."""
+        chosen = set(self.cleaned_data.get("issues_auto_report_statuses") or [])
+        return [value for value, _label in AUTO_REPORT_STATUS_CHOICES if value in chosen]
+
     def clean_run_retention_statuses(self):
         """Only finished statuses, in a fixed order. Running, pending and scheduled runs can't be listed."""
         return list(normalize_statuses(self.cleaned_data.get("run_retention_statuses")))
@@ -1416,3 +1503,72 @@ class WorkflowEngineSettingsForm(BootstrapMixin, forms.Form):
             for key in SETTING_META
             if key not in self.file_locked_keys and self.cleaned_data[key] != current[key]
         }
+
+
+class IssueEmailChannelForm(BootstrapMixin, forms.ModelForm):
+    """Create or edit an email channel. The sign-in lives in a Secrets Group, never in this form."""
+
+    events = forms.MultipleChoiceField(
+        required=False,
+        choices=EMAIL_EVENT_CHOICES,
+        widget=StaticSelect2Multiple(),
+        help_text="Leave empty to send every kind of issue email through this channel.",
+    )
+    secrets_group = forms.ModelChoiceField(
+        queryset=SecretsGroup.objects.order_by("name"),
+        required=False,
+        widget=StaticSelect2(),
+        help_text="Optional. Needs a Generic Username and a Generic Password secret. Leave empty for a server "
+        "that doesn't ask for a sign-in.",
+    )
+    timeout_seconds = forms.IntegerField(
+        min_value=1, max_value=60, initial=10, label="Timeout (seconds)", help_text="Between 1 and 60."
+    )
+
+    class Meta:
+        """Every field on the channel."""
+
+        model = IssueEmailChannel
+        fields = (
+            "name",
+            "description",
+            "enabled",
+            "host",
+            "port",
+            "security",
+            "verify_tls",
+            "from_address",
+            "secrets_group",
+            "timeout_seconds",
+            "events",
+            "min_severity",
+        )
+        labels = {
+            "host": "SMTP server",
+            "security": "Encryption",
+            "verify_tls": "Check the server certificate",
+            "from_address": "From address",
+            "min_severity": "Lowest severity",
+        }
+        widgets = {"security": StaticSelect2(), "min_severity": StaticSelect2()}
+
+    def clean_port(self):
+        """A TCP port."""
+        port = self.cleaned_data.get("port")
+        if port is None or not 1 <= port <= 65535:
+            raise forms.ValidationError(
+                "Enter a port between 1 and 65535, for example 587 for STARTTLS or 465 for SSL."
+            )
+        return port
+
+    def clean_host(self):
+        """A host name or address, without a scheme or port."""
+        host = str(self.cleaned_data.get("host") or "").strip()
+        if not host or "://" in host or "/" in host or " " in host:
+            raise forms.ValidationError("Enter the server name only, for example smtp.example.com, and the port below.")
+        return host
+
+    def clean_events(self):
+        """Known events, in a fixed order."""
+        chosen = set(self.cleaned_data.get("events") or [])
+        return [value for value, _label in EMAIL_EVENT_CHOICES if value in chosen]

@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+
+{% block title %}Issues &amp; Feedback is off{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-lg-8 offset-lg-2">
+        <div class="card mt-3" id="nwe-issues-off">
+            <div class="card-body">
+                <h5 class="card-title">Issues &amp; Feedback is turned off</h5>
+                <p class="mb-2">
+                    When it is on, workflow users can report problems and ideas, and workflow authors and
+                    AI agents get the details they need to fix them. Nothing is sent outside Nautobot.
+                </p>
+                <a class="btn btn-primary btn-sm" href="{% url 'plugins:nautobot_workflow_engine:config' %}#nwe-settings-issues">
+                    <span aria-hidden="true" class="mdi mdi-cog-outline me-1"></span>Open Settings
+                </a>
+                <a class="btn btn-link btn-sm" href="{% url 'plugins:nautobot_workflow_engine:docs' %}">Documentation</a>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

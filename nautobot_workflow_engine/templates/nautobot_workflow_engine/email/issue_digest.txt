@@ -1,0 +1,18 @@
+{% autoescape off %}Workflow Engine — Daily issue digest ({{ date_label }})
+
+Open issues: {{ open_count }}{% if new_count %} ({{ new_count }} new in the last 24h){% endif %}{% if unack_count %} · Unacknowledged: {{ unack_count }}{% endif %}{% if capped_count %}
+Held-back alerts from the last 24h: {{ capped_count }}{% endif %}
+{% if rows %}
+{% for row in rows %}- [{{ row.reference }}] {{ row.title }}
+  Workflow: {{ row.workflow|default:"—" }} | Severity: {{ row.severity }} | Status: {{ row.status }}{% if row.count > 1 %} | Seen {{ row.count }}x{% endif %}{% if row.is_new %} | NEW{% endif %}
+  {{ row.link }}
+{% endfor %}{% if more_count %}
+...and {{ more_count }} more open issue(s).
+{% endif %}{% endif %}
+View all issues: {{ list_link }}{% if not full_link %}
+(The path is on your Nautobot. An admin can set "Address of this Nautobot" on the Workflow Engine Settings page for full links.){% endif %}
+
+Log lines and inputs are never sent by email. Open an issue to see what you have access to.
+-- 
+Nautobot Workflow Engine, Issues & Feedback
+{% endautoescape %}

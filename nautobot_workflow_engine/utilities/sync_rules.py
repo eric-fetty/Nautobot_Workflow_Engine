@@ -1,8 +1,10 @@
 """Apply a Git file to a Nautobot-managed workflow when Git is the later change."""
 
 import hashlib
+import logging
 from pathlib import Path
 
+from django.db import transaction
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 from git import Repo
@@ -22,6 +24,7 @@ from nautobot_workflow_engine.schema.normalize import normalize
 from nautobot_workflow_engine.schema.validate import validate
 from nautobot_workflow_engine.schema.yaml_io import content_hash, to_yaml
 
+logger = logging.getLogger(__name__)
 UNPUSHED = {GIT_STATUS_PENDING, GIT_STATUS_NOT_SYNCED}
 
 
@@ -35,19 +38,19 @@ def file_digest(payload):
 
 
 def commit_touch(repo_path, relative_path):
-    """Return sha, author, and committer time of the last commit that touched ``relative_path``."""
+    """Return sha, author, committer time, and message of the last commit that touched ``relative_path``."""
     try:
         repo = Repo(repo_path)
-        text = repo.git.log("-1", "--format=%H%x00%an%x00%cI", "--", relative_path)
+        text = repo.git.log("-1", "--format=%H%x00%an%x00%cI%x00%B", "--", relative_path)
     except (GitCommandError, Exception):
-        return {"sha": "", "author": "", "at": None}
+        return {"sha": "", "author": "", "at": None, "message": ""}
     if not str(text).strip():
-        return {"sha": "", "author": "", "at": None}
-    sha, author, raw_when = (str(text).split("\x00") + ["", "", ""])[:3]
+        return {"sha": "", "author": "", "at": None, "message": ""}
+    sha, author, raw_when, raw_message = (str(text).split("\x00", 3) + ["", "", "", ""])[:4]
     moment = parse_datetime(raw_when)
     if moment is not None and timezone.is_naive(moment):
         moment = timezone.make_aware(moment, timezone.utc)
-    return {"sha": sha, "author": author, "at": moment}
+    return {"sha": sha, "author": author, "at": moment, "message": raw_message.strip()}
 
 
 def consider_nautobot_file(repository, workflow, raw_bytes, parsed, job_result, relative_path):
@@ -240,6 +243,19 @@ def _record(workflow, canonical, touch, raw_bytes, relative_path, supersede, rea
     workflow.git_next_retry_at = None
     workflow.managed_by = MANAGED_BY_NAUTOBOT
     workflow.save()
+    workflow_id = workflow.pk
+    revision_id = revision.pk
+    git_comment = f"{touch.get('message') or ''}\n{reason or ''}".strip()
+
+    def _link_git_fixes():
+        try:
+            from nautobot_workflow_engine.issues import record_published_fix
+
+            record_published_fix(workflow_id, revision_id, comment=git_comment, source="git")
+        except Exception:  # noqa: BLE001 - fix linking must never break Git sync
+            logger.exception("Could not link Git-synced fixes for workflow %s revision %s", workflow_id, revision_id)
+
+    transaction.on_commit(_link_git_fixes)
 
 
 def _note_revision(workflow, note):

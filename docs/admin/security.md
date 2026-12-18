@@ -40,6 +40,24 @@ do not print secrets from scripts. Review retention and backup access under your
 organization's policies. Runs are kept until an administrator turns on the optional
 [run history cleanup](run_retention.md).
 
+## Issues & Feedback
+
+The optional [Issues & Feedback](issues.md) tracker is off by default and stores issues and
+comments in Nautobot's own database. It sends nothing to the maintainers or anyone else. Its
+only network connection is email, after an administrator turns on **Send email notifications**:
+to the SMTP server in Nautobot's `EMAIL_*` settings, or to an email channel's server with its
+sign-in read from a Nautobot Secrets Group. Emails carry the issue's reference, title, workflow,
+counts and a link, never log lines or inputs, and go only to the workflow's owners, the
+assignee and the reporter. Issue pages, exports, emails and the REST API redact secrets on the
+way out, and the log lines on an issue need the **View debug logs** permission.
+
+## Run logs
+
+Secrets are removed from both run logs as each line is written, and the Debug Log is shown only
+to superusers and people with **View debug logs** unless an administrator turns on **Show the
+Debug Log to everyone who can see a run** (on after an upgrade that already had runs). See
+[Debug Log and Run Records](debug_log.md).
+
 ## External Integrations
 
 Use HTTPS with certificate verification for external services. Grant integration
