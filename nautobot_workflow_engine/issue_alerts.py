@@ -19,7 +19,6 @@ from django.utils import timezone
 
 from . import issue_email, redaction
 from .models import (
-    COMMENT_KIND_SYSTEM,
     EMAIL_EVENT_DIGEST,
     EMAIL_EVENT_ESCALATED,
     EMAIL_RESULT_CAPPED,
@@ -387,7 +386,7 @@ def _already_escalated(issue):
     """True when ``issue`` has already been escalated once (via timeline comment or delivery log)."""
     if IssueComment.objects.filter(
         issue=issue,
-        kind=COMMENT_KIND_SYSTEM,
+        kind="system",
         body__startswith=ESCALATION_COMMENT_PREFIX,
     ).exists():
         return True
@@ -432,7 +431,7 @@ def escalate_unacknowledged_issues(*, now=None, dry_run=False, log=None):
             f"{ESCALATION_COMMENT_PREFIX} unacknowledged for more than {hours} hour(s) "
             f"(opened {issue.created:%Y-%m-%d %H:%M UTC})."
         )
-        IssueComment.objects.create(issue=issue, kind=COMMENT_KIND_SYSTEM, body=body)
+        IssueComment.objects.create(issue=issue, kind="system", body=body)
         issue_email.notify(issue, EMAIL_EVENT_ESCALATED, detail={"hours": hours})
         summary["escalated"] += 1
         log(f"Escalated {issue.reference} after {hours} hour(s) unacknowledged.")

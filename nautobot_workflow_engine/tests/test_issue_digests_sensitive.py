@@ -22,7 +22,6 @@ from nautobot_workflow_engine import (
 )
 from nautobot_workflow_engine.forms import WorkflowDynamicForm
 from nautobot_workflow_engine.models import (
-    COMMENT_KIND_SYSTEM,
     EMAIL_EVENT_DIGEST,
     EMAIL_EVENT_ESCALATED,
     EMAIL_EVENT_NEW_REPORT,
@@ -240,7 +239,7 @@ class IssueEscalationTests(TestCase):
         self.assertTrue(
             IssueComment.objects.filter(
                 issue=stale,
-                kind=COMMENT_KIND_SYSTEM,
+                kind="system",
                 body__startswith=issue_alerts.ESCALATION_COMMENT_PREFIX,
             ).exists()
         )
