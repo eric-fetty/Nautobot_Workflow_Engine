@@ -82,9 +82,12 @@ class CreateNewOptionsTestCase(TestCase):
         response = self.search("tag", "lab", [self.tag])
         self.assertEqual(self.values(response), ["__create__", str(self.tag.pk)])
         self.assertEqual(response.json()["options"][0]["label"], "Create New Tag")
+        self.assertEqual(response.json()["total_count"], 1)
 
     def test_api_search_with_no_matches_still_offers_create_new(self):
-        self.assertEqual(self.values(self.search("tag", "nothing-here", [])), ["__create__"])
+        response = self.search("tag", "nothing-here", [])
+        self.assertEqual(self.values(response), ["__create__"])
+        self.assertEqual(response.json()["total_count"], 0)
 
     def test_api_search_without_the_setting(self):
         set_create_new([])

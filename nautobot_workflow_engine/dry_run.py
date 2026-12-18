@@ -10,7 +10,7 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from jinja2 import TemplateError
 
 from .conditions import ConditionError, when_to_jinja
-from .executors import _render, get_jinja_environment
+from .executors import _render, build_object_proxy, get_jinja_environment
 from .forms import DynamicWorkflowForm
 from .models import Workflow, WorkflowInput
 
@@ -40,7 +40,7 @@ def dry_run(
     submitted = inputs if isinstance(inputs, dict) else {}
     mocks = mock_results if isinstance(mock_results, dict) else {}
     rows = _input_rows(definition)
-    form_errors, cleaned = _clean_form(rows, submitted)
+    form_errors, cleaned = _clean_form(rows, submitted, user)
     if form_errors:
         _log(definition, user)
         return {"form_errors": form_errors, "phases": [], "error": ""}
@@ -202,7 +202,44 @@ def _within(func, timeout):
     return outcome.get("value")
 
 
-def _clean_form(rows, submitted):
+def _is_visible(row, values, user=None):
+    """Return whether an input is shown, using the same rules as the launch form.
+
+    Mirrors ``DynamicWorkflowForm.clean``: a ``depends_on`` input is hidden while a dependency is
+    empty; a Jinja ``show_if`` string is hidden when it renders empty, false, none, 0, or no (or
+    fails); a ``show_if`` mapping is shown only when every controlling input matches.
+    """
+    for dep in row.depends_on or []:
+        if not values.get(dep):
+            return False
+    visible_when = row.visible_when
+    if isinstance(visible_when, str) and visible_when.strip():
+        from .executors import SafeUser
+
+        context = {"inputs": values or {}}
+        if user is not None and getattr(user, "is_authenticated", False):
+            context["user"] = SafeUser.from_user(user)
+        try:
+            rendered = _render(visible_when, context)
+        except Exception:
+            return False
+        return str(rendered or "").strip().lower() not in ("", "false", "none", "0", "no")
+    if isinstance(visible_when, dict) and visible_when:
+        for ctrl_key, ctrl_val in visible_when.items():
+            ctrl_vals = ctrl_val if isinstance(ctrl_val, list) else [ctrl_val]
+            current_value = values.get(ctrl_key)
+            if isinstance(current_value, bool):
+                current_str = str(current_value).lower()
+                satisfied = any(str(v).lower() == current_str for v in ctrl_vals)
+            else:
+                satisfied = str(current_value or "") in [str(v) for v in ctrl_vals]
+            if not satisfied:
+                return False
+        return True
+    return True
+
+
+def _clean_form(rows, submitted, user=None):
     workflow = Workflow()
     data = {}
     for row in rows:
@@ -214,14 +251,23 @@ def _clean_form(rows, submitted):
         elif value is not None:
             data[row.key] = value
     form = DynamicWorkflowForm(workflow, data, inputs=rows)
+    # Inputs hidden by show_if or depends_on are not asked for, so they are never required.
+    # Definition order puts parents before children, and a hidden input counts as empty for the
+    # inputs that depend on it, as on the launch form.
+    visible = {}
+    seen = dict(data)
     for row in rows:
-        if row.required and row.input_type != "boolean" and row.key in form.fields:
+        visible[row.key] = _is_visible(row, seen, user)
+        if not visible[row.key]:
+            seen[row.key] = None
+    for row in rows:
+        if row.required and row.input_type != "boolean" and row.key in form.fields and visible[row.key]:
             form.fields[row.key].required = True
     errors = []
     for row in rows:
         value = submitted.get(row.key, None)
         missing = value is None or value == "" or value == []
-        if row.required and missing:
+        if row.required and missing and visible[row.key]:
             errors.append({"key": row.key, "message": "This field is required."})
     if errors:
         return errors, {}
@@ -232,7 +278,11 @@ def _clean_form(rows, submitted):
         return errors, {}
     cleaned = dict(form.cleaned_data)
     for row in rows:
-        if row.key not in cleaned and row.key in submitted:
+        if not visible[row.key]:
+            # A value left over from before the input was hidden is dropped, and templates see ""
+            # rather than "None", as an empty input renders on the launch form.
+            cleaned[row.key] = [] if row.input_type in JSON_LIST_TYPES else ""
+        elif row.key not in cleaned and row.key in submitted:
             cleaned[row.key] = submitted[row.key]
         elif row.input_type in JSON_LIST_TYPES and isinstance(cleaned.get(row.key), str):
             # Steps get a list, as they do after a real launch.
@@ -291,7 +341,12 @@ def _resolve_objects(user, rows, cleaned):
                 obj = None
             if obj is None:
                 errors.append({"key": row.key, "message": "That object is not available."})
+            elif row.input_type == "object":
+                # Same view of the object a real run gives templates: attributes such as
+                # ``inputs.device.location.name`` resolve, and str() is the primary key.
+                found.append(build_object_proxy(obj, strict=True))
             else:
+                # Multi-object inputs keep the {id, name} items templates already use.
                 found.append({"id": str(obj.pk), "name": str(obj)})
         if row.input_type == "object":
             resolved[row.key] = found[0] if found else value

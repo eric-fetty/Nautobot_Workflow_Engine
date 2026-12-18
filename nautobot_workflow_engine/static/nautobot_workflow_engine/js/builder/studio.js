@@ -4039,6 +4039,8 @@ function previewValues() {
     const values = {};
     payload.inputs.forEach((input) => {
         if (!input.key) return;
+        // Hidden or waiting inputs are not posted, as on the Launch page.
+        if (!previewShown(input) || previewWaitingOn(input).length > 0) return;
         const has = Object.prototype.hasOwnProperty.call(state.preview, input.key);
         const value = has ? state.preview[input.key] : previewDefault(input);
         if (value === undefined) return;
