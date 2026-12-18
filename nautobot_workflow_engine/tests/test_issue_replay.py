@@ -157,7 +157,7 @@ class DebugRerunTest(_ReplayBase):
         client.force_login(self.author)
         url = reverse("plugins:nautobot_workflow_engine:workflowissue_debug_rerun", kwargs={"pk": self.issue.pk})
         self.assertEqual(client.get(url).status_code, 405)
-        self.assertEqual(client.post(url).status_code, 403)  # no CSRF token
+        self.assertIn(client.post(url).status_code, (403, 404))  # CSRF rejected (Nautobot answers 404)
         delay.assert_not_called()
         client = Client()
         client.force_login(self.author)

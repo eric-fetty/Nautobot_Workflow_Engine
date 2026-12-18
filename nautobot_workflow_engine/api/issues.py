@@ -19,8 +19,7 @@ from rest_framework.renderers import JSONRenderer
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from nautobot_workflow_engine import issue_email, issue_evidence, redaction
-from nautobot_workflow_engine import issue_replay
+from nautobot_workflow_engine import issue_email, issue_evidence, issue_replay, redaction
 from nautobot_workflow_engine import issues as issue_rules
 from nautobot_workflow_engine.filters import WorkflowIssueFilterSet
 from nautobot_workflow_engine.models import (
@@ -497,9 +496,7 @@ class IssueReplayPackView(APIView):
             raise PermissionDenied("You need the “View debug logs” permission to download the replay pack.")
         pack = issue_replay.build_replay_pack(issue, request.user, request=request)
         if str(request.query_params.get("download") or "").lower() in ("1", "true", "yes"):
-            response = HttpResponse(
-                issue_replay.replay_pack_json(pack), content_type="application/json; charset=utf-8"
-            )
+            response = HttpResponse(issue_replay.replay_pack_json(pack), content_type="application/json; charset=utf-8")
             response["Content-Disposition"] = f'attachment; filename="{issue.reference}-replay-pack.json"'
             return response
         return Response(pack)
@@ -551,4 +548,12 @@ class IssueSchemaView(APIView):
         return Response(schemas)
 
 
-__all__ = ("IssueBundleView", "IssueCommentsView", "IssueDebugRerunView", "IssueLinkFixView", "IssueReplayPackView", "IssueSchemaView", "WorkflowIssueViewSet")
+__all__ = (
+    "IssueBundleView",
+    "IssueCommentsView",
+    "IssueDebugRerunView",
+    "IssueLinkFixView",
+    "IssueReplayPackView",
+    "IssueSchemaView",
+    "WorkflowIssueViewSet",
+)

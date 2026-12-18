@@ -46,8 +46,6 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name="workflowrun",
             name="approval_bypassed",
-            field=models.BooleanField(
-                default=False, help_text="Approval was skipped because this is a debug re-run."
-            ),
+            field=models.BooleanField(default=False, help_text="Approval was skipped because this is a debug re-run."),
         ),
     ]

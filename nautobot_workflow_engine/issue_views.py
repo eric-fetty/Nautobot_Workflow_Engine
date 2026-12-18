@@ -482,6 +482,7 @@ class WorkflowIssueUIViewSet(  # pylint: disable=abstract-method
             else:
                 messages.info(request, f"Revision r{rev.number} is already linked to {issue.reference}.")
         return redirect(issue.get_absolute_url())
+
     @action(
         detail=True,
         methods=["get"],
