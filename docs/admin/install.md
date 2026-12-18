@@ -128,7 +128,7 @@ Groups; they are not app settings.
 | Log lines shown on an issue | `issues_log_excerpt_lines` | `200` | Lines of the run's log an issue shows to people with View debug logs. 0 is off. |
 
 The create-new-item choice passes `__create__` to the workflow. Its action code must
-handle that value; choosing it does not create an object automatically.
+handle that value; choosing it does not create an object automatically. It is offered on single-object inputs only, not on multi-object inputs.
 
 ### Workflow runs panel on object pages
 

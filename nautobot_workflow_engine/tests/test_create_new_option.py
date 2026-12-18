@@ -16,7 +16,6 @@ from nautobot_workflow_engine.dry_run import dry_run
 from nautobot_workflow_engine.launch_ui import initial_labels
 from nautobot_workflow_engine.models import Workflow, WorkflowInput, WorkflowRun
 from nautobot_workflow_engine.settings_helpers import constance_key
-from nautobot_workflow_engine.tests.test_input_options_security import grant
 
 User = get_user_model()
 
@@ -52,7 +51,11 @@ class CreateNewOptionsTestCase(TestCase):
         )
         self.tag = Tag.objects.create(name="lab-a")
         self.client.force_login(self.user)
+        self.previous_setting = list(getattr(constance_config, constance_key("show_add_new_item")) or [])
         set_create_new(["extras.tag"])
+
+    def tearDown(self):
+        set_create_new(self.previous_setting)
 
     def url(self, child):
         return reverse("plugins:nautobot_workflow_engine:input_options", kwargs={"key": "pick-tag", "child": child})
@@ -112,9 +115,9 @@ CONTACT_DEFINITION = {
     ],
     "actions": [
         {
-            "type": "script",
+            "type": "awx",
             "name": "show",
-            "with": {"creating": "{{ inputs.poc == '__create__' }}", "poc": "{{ inputs.poc }}"},
+            "template_id": 3, "extra_vars": {"creating": "{{ inputs.poc == '__create__' }}", "poc": "{{ inputs.poc }}"},
         }
     ],
 }
@@ -135,8 +138,12 @@ class CreateNewPrefillTestCase(TestCase):
             status="success",
             inputs={"poc": "__create__", "poc_name": "New Person"},
         )
+        self.previous_setting = list(getattr(constance_config, constance_key("show_add_new_item")) or [])
         set_create_new(["extras.tag"])
         self.client.force_login(self.owner)
+
+    def tearDown(self):
+        set_create_new(self.previous_setting)
         self.url = reverse("plugins:nautobot_workflow_engine:workflow_launch", kwargs={"key": self.workflow.key})
 
     def fields(self, response):

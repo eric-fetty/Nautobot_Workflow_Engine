@@ -278,7 +278,9 @@ def initial_labels(wi, value, user):
         related = related_for_meta(model)
         if related:
             queryset = queryset.select_related(*related)
-        return labels + [{"value": str(obj.pk), "label": option_label(obj), "meta": option_meta(obj)} for obj in queryset]
+        return labels + [
+            {"value": str(obj.pk), "label": option_label(obj), "meta": option_meta(obj)} for obj in queryset
+        ]
     except Exception:  # noqa: BLE001 - a bad prefill should show an empty picker, not an error page
         return labels
 
