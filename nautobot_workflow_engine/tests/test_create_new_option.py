@@ -117,7 +117,8 @@ CONTACT_DEFINITION = {
         {
             "type": "awx",
             "name": "show",
-            "template_id": 3, "extra_vars": {"creating": "{{ inputs.poc == '__create__' }}", "poc": "{{ inputs.poc }}"},
+            "template_id": 3,
+            "extra_vars": {"creating": "{{ inputs.poc == '__create__' }}", "poc": "{{ inputs.poc }}"},
         }
     ],
 }
@@ -141,10 +142,10 @@ class CreateNewPrefillTestCase(TestCase):
         self.previous_setting = list(getattr(constance_config, constance_key("show_add_new_item")) or [])
         set_create_new(["extras.tag"])
         self.client.force_login(self.owner)
+        self.url = reverse("plugins:nautobot_workflow_engine:workflow_launch", kwargs={"key": self.workflow.key})
 
     def tearDown(self):
         set_create_new(self.previous_setting)
-        self.url = reverse("plugins:nautobot_workflow_engine:workflow_launch", kwargs={"key": self.workflow.key})
 
     def fields(self, response):
         match = re.search(

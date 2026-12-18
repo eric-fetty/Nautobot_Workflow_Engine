@@ -20,15 +20,18 @@ results = []
 
 
 def check(name, ok, detail=""):
+    """Record and print one check."""
     results.append(ok)
     print(("PASS " if ok else "FAIL ") + name + (f" :: {detail}" if detail else ""))
 
 
 def options(pg, field):
+    """Return the option labels currently listed in a picker."""
     return pg.locator(f"[data-field={field}] [role=option] .nwe-combo-title").all_inner_texts()
 
 
 def open_picker(pg, field):
+    """Open a picker and wait for its options."""
     pg.click(f"[data-field={field}] .nwe-combo")
     pg.wait_for_selector(f"[data-field={field}] [role=option]", timeout=10000)
     pg.wait_for_timeout(400)
@@ -88,9 +91,17 @@ with sync_playwright() as p:
             # so the server-side search path is covered by the Django tests instead.
             print(f"SKIP options API search {label}: {data.get('error')}")
             continue
-        check(f"options API search {label} starts with Create New Tag", first.get("value") == "__create__", data.get("options"))
+        check(
+            f"options API search {label} starts with Create New Tag",
+            first.get("value") == "__create__",
+            data.get("options"),
+        )
     data = pg.request.get(f"{P}/workflows/{KEY}/inputs/tags/options/").json()
-    check("multi-object picker does not offer __create__", all(o["value"] != "__create__" for o in data.get("options", [])), data.get("options"))
+    check(
+        "multi-object picker does not offer __create__",
+        all(o["value"] != "__create__" for o in data.get("options", [])),
+        data.get("options"),
+    )
 
     open_picker(pg, "tags")
     rows = options(pg, "tags")
@@ -132,7 +143,9 @@ with sync_playwright() as p:
     match = re.search(r'<script id="nwe-launch-config" type="application/json">(.*?)</script>', html, re.S)
     fields = {f["key"]: f for f in json.loads(match.group(1))["fields"]} if match else {}
     tag = fields.get("tag_exists", {})
-    check("validation re-render re-shows the launch form", match is not None and response.status == 200, response.status)
+    check(
+        "validation re-render re-shows the launch form", match is not None and response.status == 200, response.status
+    )
     check("validation re-render keeps __create__", tag.get("value") == "__create__", tag.get("value"))
     check(
         "validation re-render keeps the Create New Tag label",
