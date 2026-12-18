@@ -399,9 +399,9 @@ class StudioSensitiveCheckboxTests(TestCase):
         self.assertIn(".sensitive" + chr(96) + '", checked: Boolean(input.sensitive) }, "Sensitive"', studio)
         self.assertIn("input.sensitive = Boolean(item.sensitive);", store)
         self.assertIn('"required", "sensitive", "default"', store)
-        template = (Path(__file__).resolve().parents[1] / "templates/nautobot_workflow_engine/workflow_builder.html").read_text(
-            encoding="utf-8"
-        )
+        template = (
+            Path(__file__).resolve().parents[1] / "templates/nautobot_workflow_engine/workflow_builder.html"
+        ).read_text(encoding="utf-8")
         self.assertIn("studio.js", template)
 
     def test_studio_payload_round_trips_sensitive(self):
