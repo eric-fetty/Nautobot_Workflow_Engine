@@ -344,6 +344,7 @@ def _apply_definition(
             input_type=ip["type"],
             content_type=ct,
             required=ip.get("required", False),
+            sensitive=bool(ip.get("sensitive", False)),
             default=ip.get("default"),
             depends_on=ip.get("depends_on", []),
             filter_query=ip.get("filter", {}).get("query") if isinstance(ip.get("filter"), dict) else None,

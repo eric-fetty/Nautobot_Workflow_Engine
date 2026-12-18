@@ -184,7 +184,10 @@ class WorkflowIssueSerializer(ValidatedModelSerializer):
 
     def get_inputs(self, obj):
         """Inputs, redacted again on output."""
-        return redaction.redact_value(obj.inputs or {})
+        return redaction.redact_value(
+            obj.inputs or {},
+            extra_secret_keys=redaction.sensitive_input_keys(issue=obj),
+        )
 
     def get_bundle_url(self, obj):
         """The agent-ready bundle for this issue."""

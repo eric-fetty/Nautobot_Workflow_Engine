@@ -138,6 +138,7 @@ def field_spec(wi):
         "label": wi.label or wi.key,
         "type": input_type,
         "required": bool(wi.required),
+        "sensitive": bool(getattr(wi, "sensitive", False)),
         "help": wi.help_text or "",
         "placeholder": getattr(wi, "placeholder", "") or "",
         "depends_on": _depends(wi.depends_on),

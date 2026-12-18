@@ -172,7 +172,8 @@ def error_type_from_log(log_text, first, last):
 def redacted_inputs(run):
     """The run's inputs with secrets hidden, cut to ``MAX_INPUTS_BYTES``."""
     source = run.inputs if isinstance(run.inputs, dict) else {}
-    cleaned = redaction.redact_value(source)
+    extra_keys = redaction.sensitive_input_keys(run=run)
+    cleaned = redaction.redact_value(source, extra_secret_keys=extra_keys)
     if len(json.dumps(cleaned, default=str)) <= MAX_INPUTS_BYTES:
         return cleaned
     kept, size = {}, 0

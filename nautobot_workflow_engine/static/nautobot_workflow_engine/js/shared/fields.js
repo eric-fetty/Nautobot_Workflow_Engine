@@ -75,7 +75,8 @@ function textControl(spec, ctx, id, numeric) {
     const input = h("input", {
         id,
         class: `form-control${numeric ? " nwe-number" : ""}`,
-        type: numeric ? "number" : "text",
+        type: numeric ? "number" : spec.sensitive ? "password" : "text",
+        autocomplete: !numeric && spec.sensitive ? "off" : null,
         inputmode: numeric ? "numeric" : null,
         step: numeric ? "1" : null,
         min: numeric && spec.min_value != null ? spec.min_value : null,

@@ -309,6 +309,7 @@ class WorkflowInput(BaseModel):
     input_type = models.CharField(max_length=50, choices=TYPE_CHOICES)
     content_type = models.ForeignKey(ContentType, null=True, blank=True, on_delete=models.SET_NULL)
     required = models.BooleanField(default=False)
+    sensitive = models.BooleanField(default=False)
     default = models.JSONField(null=True, blank=True)
     depends_on = models.JSONField(default=list, blank=True)
     filter_query = models.JSONField(null=True, blank=True)
@@ -1087,8 +1088,10 @@ EMAIL_EVENT_REGRESSION = "regression"
 EMAIL_EVENT_ASSIGNED = "assigned"
 EMAIL_EVENT_STATUS_CHANGED = "status_changed"
 EMAIL_EVENT_FIX_LINKED = "fix_linked"
+EMAIL_EVENT_ESCALATED = "escalated"
+EMAIL_EVENT_DIGEST = "digest"
 EMAIL_EVENT_TEST = "test"
-# Events an issue can send. "test" is only for the Send test buttons.
+# Events an issue can send. "test" is only for the Send test buttons; "digest" is for daily summaries.
 EMAIL_EVENT_CHOICES = (
     (EMAIL_EVENT_NEW_REPORT, "New report"),
     (EMAIL_EVENT_NEW_FAILURE, "New failed-run issue"),
@@ -1097,8 +1100,13 @@ EMAIL_EVENT_CHOICES = (
     (EMAIL_EVENT_ASSIGNED, "Assigned"),
     (EMAIL_EVENT_STATUS_CHANGED, "Status changed"),
     (EMAIL_EVENT_FIX_LINKED, "Fix linked"),
+    (EMAIL_EVENT_ESCALATED, "Escalated (unacknowledged)"),
 )
-EMAIL_DELIVERY_EVENT_CHOICES = (*EMAIL_EVENT_CHOICES, (EMAIL_EVENT_TEST, "Test email"))
+EMAIL_DELIVERY_EVENT_CHOICES = (
+    *EMAIL_EVENT_CHOICES,
+    (EMAIL_EVENT_DIGEST, "Daily digest"),
+    (EMAIL_EVENT_TEST, "Test email"),
+)
 
 EMAIL_RESULT_SENT = "sent"
 EMAIL_RESULT_FAILED = "failed"

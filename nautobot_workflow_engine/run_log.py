@@ -19,6 +19,7 @@ or earlier turn it on in migration 0022, so nothing changes until an admin decid
 import copy
 import logging
 import re
+from contextlib import suppress
 from datetime import timezone as dt_timezone
 
 from django.utils import timezone
@@ -117,7 +118,8 @@ def append_log(
     Only changes the instance; the caller saves. tidy drops the leading blank line when the
     log was empty. Returns the redacted message text.
     """
-    clean = redaction.redact_text("" if text is None else str(text))
+    extra_keys = _run_sensitive_keys(run)
+    clean = redaction.redact_text("" if text is None else str(text), extra_secret_keys=extra_keys)
     if debug:
         run_id = str(run.pk) if getattr(run, "pk", None) else ""
         formatted, meta = format_log_entry(
@@ -139,9 +141,20 @@ def append_log(
     return clean
 
 
+def _run_sensitive_keys(run):
+    """Return cached sensitive input keys for ``run`` without repeated DB lookups."""
+    cached = getattr(run, "_sensitive_input_keys", None)
+    if cached is not None:
+        return cached
+    keys = redaction.sensitive_input_keys(run=run)
+    with suppress(Exception):
+        run._sensitive_input_keys = keys
+    return keys
+
+
 def append_user_output(run, chunk):
     """Add raw script output (print()) to the User Log as it streams, with secrets redacted."""
-    clean = redaction.redact_text("" if chunk is None else str(chunk))
+    clean = redaction.redact_text("" if chunk is None else str(chunk), extra_secret_keys=_run_sensitive_keys(run))
     run.user_log = (run.user_log or "") + clean
     return clean
 

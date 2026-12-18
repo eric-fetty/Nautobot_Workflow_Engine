@@ -1219,7 +1219,15 @@ def _run_workflow_body(workflow_run) -> WorkflowRun:
     # from the Debug Log (Q17); verbose mode (or a debug re-run) records it redacted at DEBUG.
     enhanced_inputs = _build_enhanced_inputs_context(workflow_run.workflow, workflow_run.inputs)
     if is_verbose_debug_log(workflow_run):
-        lines = [f"  {key}: {type(val).__name__} = {val!r}" for key, val in enhanced_inputs.items()]
+        from . import redaction
+
+        sensitive_keys = redaction.sensitive_input_keys(run=workflow_run)
+        lines = [
+            f"  {key}: {type(val).__name__} = {redaction.REDACTED!r}"
+            if redaction.is_secret_key(key, sensitive_keys) and val not in (None, "")
+            else f"  {key}: {type(val).__name__} = {val!r}"
+            for key, val in enhanced_inputs.items()
+        ]
         append_log(
             workflow_run,
             "Verbose inputs context:\n" + ("\n".join(lines) if lines else "  (none)"),

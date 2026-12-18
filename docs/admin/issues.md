@@ -241,7 +241,10 @@ appear when you do). Issues & Feedback must be on too.
 | Email detail | `issues_email_detail` | Summary | **Summary**: reference, title, workflow, kind, severity, status, count and a link. **Full** adds the description, revision, failing step and, for people allowed to read the run's Debug Log, the exception class. |
 | Address of this Nautobot | `issues_email_link_base` | Empty | For example `https://nautobot.example.com`. Emails then carry a full link to the issue; left empty they give the path only. |
 | Quiet time per issue (minutes) | `issues_notify_cooldown_minutes` | 60 | After an email about an issue, the same kind of email about it isn't sent to the same person again for this long. 0 turns it off; at most a week. |
-| Most emails per hour | `issues_max_emails_per_hour` | 30 | A limit for the whole feature. Emails over it are held back and listed in the email log, not sent later. 0 means no limit. Test emails don't count. |
+| Most emails per hour | `issues_max_emails_per_hour` | 30 | A limit for the whole feature. Emails over it are held back, listed in the email log, and rolled into the daily digest when enabled. 0 means no limit. Test emails don't count. |
+| Send a daily issue digest | `issues_digest_enabled` | Off | When on, a daily scheduled Job sends one summary email per workflow owner with open/new issues and any alerts held back by the hourly limit. Owners with no open issues are skipped. |
+| Daily digest hour (0–23) | `issues_digest_hour` | 8 | Hour of the day (24-hour clock in Nautobot's server time) when the daily digest Job runs. |
+| Escalate unacknowledged issues after (hours) | `issues_escalate_after_hours` | 0 (off) | When greater than 0, an hourly scheduled Job escalates open issues still in **New** status past this threshold once, logging a timeline entry and notifying escalation contacts (or owners/backups). |
 
 **Log lines and inputs are never emailed**, whatever the detail setting. Every field is redacted
 again on the way out. Emails are plain text with a minimal HTML part.
@@ -257,10 +260,27 @@ again on the way out. Emails are plain text with a minimal HTML part.
 | Assigned | The new assignee |
 | Status changed | The reporter and the assignee |
 | Fix linked | The reporter and the assignee |
+| Escalated (unacknowledged) | The workflow's escalation contacts (or owners, then backups) and the assignee |
+| Daily digest | Workflow owners (or backups when no owner has an email address) and assignees with open issues |
 
 - **Owners** are the workflow's [owners](#workflow-owners) with the role **Owner**, including
   members of owner groups. **Backups** get the owners' emails only when no owner has an email
-  address. The **Escalation** role gets nothing yet.
+  address. **Escalation** contacts receive unacknowledged-issue escalations (falling back to
+  owners, then backups).
+
+### Chat notifications (Microsoft Teams & Webhooks)
+
+Chat notifications use Nautobot's built-in Webhooks on the `WorkflowIssue` model rather than a
+custom webhook channel. See [Webhooks and Microsoft Teams](issues_webhooks.md) for the ready-to-paste
+Microsoft Teams Adaptive Card template and event mapping.
+
+### Sensitive workflow inputs (`sensitive: true`)
+
+Workflow authors can mark any input `sensitive: true` in YAML or in the Workflow Builder (**Sensitive
+(mask and redact)**). Sensitive inputs are masked on the launch form (`type="password"` for text
+inputs) and are always redacted to `[REDACTED]` in run logs, issue snapshots, JSON/Markdown bundles,
+replay packs, and REST API responses — even when the input key name does not match a built-in secret
+keyword.
 - The person who made the change never gets an email about it (you aren't told that you
   assigned an issue to someone).
 - People without an email address in Nautobot get nothing; the email log records them as

@@ -135,6 +135,9 @@ DEFAULTS = {
     "issues_email_link_base": "",
     "issues_notify_cooldown_minutes": 60,
     "issues_max_emails_per_hour": 30,
+    "issues_digest_enabled": False,
+    "issues_digest_hour": 8,
+    "issues_escalate_after_hours": 0,
 }
 
 # Label, help text and the group each setting is shown in on the Settings page.
@@ -332,7 +335,24 @@ SETTING_META = {
     "issues_max_emails_per_hour": (
         "Most emails per hour",
         "A limit for the whole feature, so a storm of failures can't flood anyone's inbox. Emails over it are "
-        "held back and listed in the email log. 0 means no limit.",
+        "held back and rolled into the daily digest when enabled. 0 means no limit.",
+        "email",
+    ),
+    "issues_digest_enabled": (
+        "Send a daily issue digest",
+        "Off by default. Sends one daily summary email per workflow owner with open and new issues plus any "
+        "alerts held back by the hourly limit. Skips owners with no open issues.",
+        "email",
+    ),
+    "issues_digest_hour": (
+        "Daily digest hour (0–23)",
+        "Hour of the day (24-hour clock in Nautobot's server time) when the daily digest job runs. Default is 8.",
+        "email",
+    ),
+    "issues_escalate_after_hours": (
+        "Escalate unacknowledged issues after (hours)",
+        "0 turns escalation off. When set, open issues still in New status after this many hours are escalated "
+        "once to the workflow's escalation contacts (falling back to owners, then backups).",
         "email",
     ),
 }
@@ -473,7 +493,8 @@ def auto_report_enabled():
 EMAIL_DETAIL_CHOICES = (("summary", "Summary"), ("full", "Full"))
 EMAIL_CHANNEL_DEFAULT = "default"
 MAX_NOTIFY_COOLDOWN_MINUTES = 10080
-MAX_EMAILS_PER_HOUR = 10000
+MAX_EMAILS_PER_HOUR = 1000
+MAX_ESCALATE_AFTER_HOURS = 7200
 MAX_RETENTION_ISSUE_DAYS = 3660
 
 
@@ -513,6 +534,26 @@ def issue_notify_cooldown_minutes():
 def issue_max_emails_per_hour():
     """Emails the whole feature may send per hour; 0 means no limit."""
     return _bounded_int("issues_max_emails_per_hour", 0, MAX_EMAILS_PER_HOUR)
+
+
+def issue_digest_enabled():
+    """True when Issues & Feedback, email notifications, and daily digests are all on."""
+    return issue_email_enabled() and bool(get_setting("issues_digest_enabled", False))
+
+
+def issue_digest_hour():
+    """Hour of day (0..23) when the daily digest job runs."""
+    return _bounded_int("issues_digest_hour", 0, 23)
+
+
+def issue_escalate_after_hours():
+    """Hours before an unacknowledged issue is escalated; 0 turns escalation off."""
+    return _bounded_int("issues_escalate_after_hours", 0, MAX_ESCALATE_AFTER_HOURS)
+
+
+def issue_escalation_enabled():
+    """True when Issues & Feedback is on and an escalation threshold is configured."""
+    return issues_enabled() and issue_escalate_after_hours() > 0
 
 
 def issue_cleanup_days():

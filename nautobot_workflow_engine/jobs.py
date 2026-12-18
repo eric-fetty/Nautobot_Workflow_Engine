@@ -314,10 +314,68 @@ class WorkflowRunRetentionCleanup(Job):
         return f"{'Would delete' if dry_run else 'Deleted'} {result['removed']} workflow runs."
 
 
+class IssueDigestJob(Job):
+    """Send daily issue digest emails to workflow owners when enabled on the Settings page."""
+
+    class Meta:
+        """Job metadata."""
+
+        name = "Send Daily Workflow Issue Digest"
+        description = (
+            "Send one daily summary email per workflow owner with open/new issues and any alerts held back "
+            "by the hourly email cap. Does nothing unless daily digests are turned on."
+        )
+        has_sensitive_variables = False
+
+    dry_run = BooleanVar(
+        required=False,
+        default=False,
+        description="Log which digests would be sent without sending email.",
+    )
+
+    def run(self, dry_run=False):
+        """Build and send daily digests."""
+        from .issue_alerts import send_daily_digests
+
+        result = send_daily_digests(dry_run=bool(dry_run), log=self.logger.info)
+        verb = "Would send" if dry_run else "Sent"
+        return f"{verb} {result['sent']} daily issue digest email(s)."
+
+
+class IssueEscalationJob(Job):
+    """Escalate open workflow issues that remain unacknowledged past the configured threshold."""
+
+    class Meta:
+        """Job metadata."""
+
+        name = "Escalate Unacknowledged Workflow Issues"
+        description = (
+            "Escalate open issues still in New status past the configured hour threshold on the Settings page. "
+            "Each issue is escalated at most once."
+        )
+        has_sensitive_variables = False
+
+    dry_run = BooleanVar(
+        required=False,
+        default=False,
+        description="Log which issues would be escalated without adding comments or sending email.",
+    )
+
+    def run(self, dry_run=False):
+        """Check for unacknowledged issues and escalate them once."""
+        from .issue_alerts import escalate_unacknowledged_issues
+
+        result = escalate_unacknowledged_issues(dry_run=bool(dry_run), log=self.logger.info)
+        verb = "Would escalate" if dry_run else "Escalated"
+        return f"{verb} {result['escalated']} unacknowledged issue(s)."
+
+
 register_jobs(
     ScheduledWorkflowExecutorJob,
     OrphanedWorkflowRunCleaner,
     WorkflowRunRetentionCleanup,
+    IssueDigestJob,
+    IssueEscalationJob,
     SyncServiceNowScheduledWorkflowsJob,
     PublishWorkflowsToGit,
     WorkflowGitMaintenance,

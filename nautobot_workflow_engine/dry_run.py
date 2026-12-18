@@ -305,6 +305,7 @@ def _input_rows(definition):
             label=item.get("label") or item.get("key") or "Field",
             input_type=item.get("type") or "string",
             required=bool(item.get("required")),
+            sensitive=bool(item.get("sensitive")),
             default=item.get("default"),
             depends_on=item.get("depends_on") or [],
             choices=item.get("choices") if isinstance(item.get("choices"), list) else None,

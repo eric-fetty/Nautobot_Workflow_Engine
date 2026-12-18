@@ -424,9 +424,15 @@ function renderInputEditor(input, index, { labels, payload, config, errorFor, re
             ),
             h(
                 "div",
-                { class: "form-check mb-3" },
+                { class: "form-check mb-2" },
                 h("input", { class: "form-check-input", type: "checkbox", id: `field-input-${index}-required`, "data-bind": `${prefix}.required`, checked: input.required, disabled: readOnly || undefined }),
                 h("label", { class: "form-check-label", for: `field-input-${index}-required` }, labels.input.required.label, labels.input.required.help ? h("span", { class: "text-muted fw-normal", text: " ⓘ", title: labels.input.required.help }) : null)
+            ),
+            h(
+                "div",
+                { class: "form-check mb-3" },
+                h("input", { class: "form-check-input", type: "checkbox", id: `field-input-${index}-sensitive`, "data-bind": `${prefix}.sensitive`, checked: Boolean(input.sensitive), disabled: readOnly || undefined }),
+                h("label", { class: "form-check-label", for: `field-input-${index}-sensitive` }, labels.input.sensitive.label, labels.input.sensitive.help ? h("span", { class: "text-muted fw-normal", text: " ⓘ", title: labels.input.sensitive.help }) : null)
             ),
             renderDefault(input, index, labels, readOnly),
             field(labels.input.help_text.label, labels.input.help_text.help, h("input", { class: "form-control", id: `field-input-${index}-help`, "data-bind": `${prefix}.help_text`, value: input.help_text, disabled: readOnly || undefined }), { id: `field-input-${index}-help` }),

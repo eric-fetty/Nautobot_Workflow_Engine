@@ -165,6 +165,8 @@
                             <h6 class="border-bottom pb-2 mb-3">Notifications</h6>
                             {% elif fields.0.name == "issues_email_enabled" and field.name == "issues_notify_cooldown_minutes" %}
                             <h6 class="border-bottom pb-2 mb-3 mt-4 nwe-email-detail-heading">Flood control</h6>
+                            {% elif fields.0.name == "issues_email_enabled" and field.name == "issues_digest_enabled" %}
+                            <h6 class="border-bottom pb-2 mb-3 mt-4 nwe-email-detail-heading">Digests &amp; escalation</h6>
                             {% endif %}
                             {% render_field field %}
                         {% endfor %}

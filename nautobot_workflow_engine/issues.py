@@ -637,7 +637,10 @@ def build_bundle(issue, user, request=None):
             else None
         ),
         "failing_step": _failing_step(issue, run),
-        "inputs": redaction.redact_value(issue.inputs or {}),
+        "inputs": redaction.redact_value(
+            issue.inputs or {},
+            extra_secret_keys=redaction.sensitive_input_keys(issue=issue),
+        ),
         "log_excerpt": log_block,
         "log_excerpt_hidden_reason": None if excerpt["shown"] else excerpt["reason"],
         "reporter_note": {
