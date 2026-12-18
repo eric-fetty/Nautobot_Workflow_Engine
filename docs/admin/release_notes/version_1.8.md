@@ -24,6 +24,14 @@ Version 1.8 is a feature release. It adds **Issues & Feedback**, an optional in-
 <!-- towncrier release notes start -->
 
 
+## v1.8.1 (2026-12-18)
+
+### Fixed
+
+- #68 - Restored the **Create new** choice (`show_add_new_item`) for single-object inputs on the Launch form. The picker lists **Create New <Model>** first and keeps it while searching, including when no existing object matches. The options API search also puts it first when the search returns no matches, and prefill, Run Again and validation re-renders keep its label so `show_if` fields stay visible. Builder Preview Run keeps `__create__` as text. Multi-object inputs do not offer it.
+- #69 - The Visual Builder Launch form preview now offers **Create New <Model>** on single-object inputs, and applies `show_if` and `depends_on` like the Launch page, both when it first draws and after every change.
+- #70 - Builder **Preview run** now shows picked single objects with the same `ObjectProxy` real runs use, so templates can read ORM attributes such as `inputs.contact.email`, and a bare object renders its primary key. The proxy refuses private names, the sandbox's denied names and methods that change data. Preview run no longer requires inputs hidden by `show_if` or `depends_on`, leaves hidden or waiting inputs out of its payload, and clears hidden inputs to an empty string (an empty list for list inputs). The object picker no longer says "No ... available" when the list is empty but still offers **Create New**, and the options API search counts matches before adding **Create New**.
+
 ## v1.8.0 (2026-12-18)
 
 ### Added
