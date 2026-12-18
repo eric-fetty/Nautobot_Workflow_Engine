@@ -396,7 +396,7 @@ class StudioSensitiveCheckboxTests(TestCase):
         static = Path(__file__).resolve().parents[1] / "static" / "nautobot_workflow_engine" / "js" / "builder"
         studio = (static / "studio.js").read_text(encoding="utf-8")
         store = (static / "store.js").read_text(encoding="utf-8")
-        self.assertIn(".sensitive" + chr(96) + ", checked: Boolean(input.sensitive) }, \"Sensitive\"", studio)
+        self.assertIn(".sensitive" + chr(96) + '", checked: Boolean(input.sensitive) }, "Sensitive"', studio)
         self.assertIn("input.sensitive = Boolean(item.sensitive);", store)
         self.assertIn('"required", "sensitive", "default"', store)
         template = (Path(__file__).resolve().parents[1] / "templates/nautobot_workflow_engine/workflow_builder.html").read_text(
