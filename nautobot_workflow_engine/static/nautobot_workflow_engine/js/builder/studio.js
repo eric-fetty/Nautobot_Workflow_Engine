@@ -1181,7 +1181,7 @@ function inputEditor(input, index) {
             input.type === "listdict" ? h("div", { class: "nwe-span" }, [tableEditor(input, index)]) : null,
             h("div", { class: "nwe-span nwe-behav" }, [
                 switchRow({ "data-bind": `${base}.required`, checked: input.required }, "Required", object ? "People must pick one to run it" : "People must fill it in to run it"),
-                switchRow({ "data-bind": "`${base}.sensitive`", checked: Boolean(input.sensitive) }, "Sensitive", "Masked on the launch form and always redacted in logs, issues, replay packs and exports."),
+                switchRow({ "data-bind": `${base}.sensitive`, checked: Boolean(input.sensitive) }, "Sensitive", "Masked on the launch form and always redacted in logs, issues, replay packs and exports."),
                 visibilityEditor(input, index),
             ]),
         ]),
