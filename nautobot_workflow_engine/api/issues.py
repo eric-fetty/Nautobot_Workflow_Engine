@@ -20,6 +20,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from nautobot_workflow_engine import issue_email, issue_evidence, redaction
+from nautobot_workflow_engine import issue_replay
 from nautobot_workflow_engine import issues as issue_rules
 from nautobot_workflow_engine.filters import WorkflowIssueFilterSet
 from nautobot_workflow_engine.models import (
@@ -480,6 +481,58 @@ class IssueLinkFixView(APIView):
         return Response(WorkflowIssueSerializer(issue, context={"request": request}).data)
 
 
+class IssueReplayPackView(APIView):
+    """GET the replay pack of one issue (JSON). With download=1 it is sent as a file."""
+
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(
+        parameters=[OpenApiParameter("download", OpenApiTypes.BOOL, description="1 to download as a file")],
+        responses={200: OpenApiTypes.OBJECT},
+    )
+    def get(self, request, pk):
+        """The workflow revision and definition, redacted inputs, log excerpt, traceback, expected and actual."""
+        issue = _visible_issue(request, pk)
+        if not issue_replay.can_see_replay_pack(issue, request.user):
+            raise PermissionDenied("You need the “View debug logs” permission to download the replay pack.")
+        pack = issue_replay.build_replay_pack(issue, request.user, request=request)
+        if str(request.query_params.get("download") or "").lower() in ("1", "true", "yes"):
+            response = HttpResponse(
+                issue_replay.replay_pack_json(pack), content_type="application/json; charset=utf-8"
+            )
+            response["Content-Disposition"] = f'attachment; filename="{issue.reference}-replay-pack.json"'
+            return response
+        return Response(pack)
+
+
+class IssueDebugRerunView(APIView):
+    """POST starts a real debug re-run of the issue's workflow with the original inputs."""
+
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(request=None, responses={201: OpenApiTypes.OBJECT})
+    def post(self, request, pk):
+        """Checks the run permission, View debug logs and the change freeze; skips approval."""
+        issue = _visible_issue(request, pk)
+        try:
+            run = issue_replay.start_debug_rerun(issue, request.user)
+        except issue_replay.DebugRerunError as exc:
+            return Response({"detail": exc.message}, status=exc.status)
+        return Response(
+            {
+                "run": str(run.pk),
+                "status": run.status,
+                "url": request.build_absolute_uri(run.get_absolute_url()),
+                "issue": issue.reference,
+                "rerun_of": str(run.rerun_of_id) if run.rerun_of_id else None,
+                "revision": run.revision_number,
+                "debug_logging": run.debug_logging,
+                "approval_bypassed": run.approval_bypassed,
+            },
+            status=status.HTTP_201_CREATED,
+        )
+
+
 class IssueSchemaView(APIView):
     """JSON Schema of the bundle and of the report, triage and comment bodies."""
 
@@ -498,4 +551,4 @@ class IssueSchemaView(APIView):
         return Response(schemas)
 
 
-__all__ = ("IssueBundleView", "IssueCommentsView", "IssueLinkFixView", "IssueSchemaView", "WorkflowIssueViewSet")
+__all__ = ("IssueBundleView", "IssueCommentsView", "IssueDebugRerunView", "IssueLinkFixView", "IssueReplayPackView", "IssueSchemaView", "WorkflowIssueViewSet")

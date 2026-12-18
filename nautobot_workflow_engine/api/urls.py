@@ -5,7 +5,7 @@ from nautobot.apps.api import OrderedDefaultRouter
 
 from .email import IssueDeliveryViewSet, IssueEmailChannelTestView, IssueEmailChannelViewSet
 from .freezes import ChangeFreezePreviewView, ChangeFreezeStatusView, ChangeFreezeViewSet
-from .issues import IssueBundleView, IssueCommentsView, IssueLinkFixView, IssueSchemaView, WorkflowIssueViewSet
+from .issues import IssueBundleView, IssueDebugRerunView, IssueReplayPackView, IssueCommentsView, IssueLinkFixView, IssueSchemaView, WorkflowIssueViewSet
 from .run_code import RunCodeUsedView
 from .run_log import RunLogView
 from .views import (
@@ -59,6 +59,8 @@ urlpatterns = [
     path("issues/<uuid:pk>/bundle/", IssueBundleView.as_view(), name="workflowissue-bundle"),
     path("issues/<uuid:pk>/comments/", IssueCommentsView.as_view(), name="workflowissue-comments"),
     path("issues/<uuid:pk>/link-fix/", IssueLinkFixView.as_view(), name="workflowissue-link-fix"),
+    path("issues/<uuid:pk>/replay-pack/", IssueReplayPackView.as_view(), name="workflowissue-replay-pack"),
+    path("issues/<uuid:pk>/debug-rerun/", IssueDebugRerunView.as_view(), name="workflowissue-debug-rerun"),
     path("email-channels/<uuid:pk>/test/", IssueEmailChannelTestView.as_view(), name="issueemailchannel-test"),
     path("runs/<uuid:pk>/code-used/", RunCodeUsedView.as_view(), name="workflowrun-code-used"),
     path("runs/<uuid:pk>/log/", RunLogView.as_view(), name="workflowrun-log"),

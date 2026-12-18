@@ -10,7 +10,7 @@ from django import forms
 from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.http import Http404, HttpResponseNotAllowed
+from django.http import Http404, HttpResponse, HttpResponseNotAllowed
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
@@ -26,7 +26,7 @@ from nautobot.apps.views import (
 )
 from rest_framework.decorators import action
 
-from . import issue_evidence, redaction
+from . import issue_evidence, issue_replay, redaction
 from . import issues as issue_rules
 from .filters import WorkflowIssueFilterSet
 from .models import (
@@ -397,6 +397,10 @@ class WorkflowIssueUIViewSet(  # pylint: disable=abstract-method
                 "issue_fixed_revision_obj": fixed_rev,
                 "issue_reporter_notice": issue_rules.issue_reporter_notice(instance),
                 "issue_emails": _email_summary(request.user, instance),
+                "issue_can_replay_pack": issue_replay.can_see_replay_pack(instance, request.user),
+                "issue_debug_rerun_blocker": issue_replay.debug_rerun_blocker(instance, request.user),
+                "issue_debug_reruns": instance.debug_reruns.select_related("requested_by").order_by("-started")[:10],
+                "issue_approval_required": bool(getattr(instance.workflow, "approval_required", False)),
             }
         )
         return context
@@ -478,3 +482,41 @@ class WorkflowIssueUIViewSet(  # pylint: disable=abstract-method
             else:
                 messages.info(request, f"Revision r{rev.number} is already linked to {issue.reference}.")
         return redirect(issue.get_absolute_url())
+    @action(
+        detail=True,
+        methods=["get"],
+        url_path="replay-pack",
+        url_name="replay_pack",
+        custom_view_base_action="view",
+    )
+    def replay_pack(self, request, pk=None):
+        """Download the issue's replay pack as a JSON file."""
+        issue = get_object_or_404(WorkflowIssue.objects.restrict(request.user, "view"), pk=pk)
+        if not issue_replay.can_see_replay_pack(issue, request.user):
+            messages.error(request, "You need the “View debug logs” permission to download the replay pack.")
+            return redirect(issue.get_absolute_url())
+        pack = issue_replay.build_replay_pack(issue, request.user, request=request)
+        response = HttpResponse(issue_replay.replay_pack_json(pack), content_type="application/json; charset=utf-8")
+        response["Content-Disposition"] = f'attachment; filename="{issue.reference}-replay-pack.json"'
+        return response
+
+    @action(
+        detail=True,
+        methods=["get", "post"],
+        url_path="debug-rerun",
+        url_name="debug_rerun",
+        custom_view_base_action="view",
+    )
+    def debug_rerun(self, request, pk=None):
+        """Start a real debug re-run from the issue page (POST only), then open the new run."""
+        issue = get_object_or_404(WorkflowIssue.objects.restrict(request.user, "view"), pk=pk)
+        if request.method != "POST":
+            return HttpResponseNotAllowed(["POST"])
+        try:
+            run = issue_replay.start_debug_rerun(issue, request.user)
+        except issue_replay.DebugRerunError as exc:
+            messages.error(request, exc.message)
+            return redirect(issue.get_absolute_url())
+        note = " Approval was skipped for this debug re-run." if run.approval_bypassed else ""
+        messages.success(request, f"Started debug re-run of {issue.reference} with verbose Debug Log.{note}")
+        return redirect(run.get_absolute_url())
