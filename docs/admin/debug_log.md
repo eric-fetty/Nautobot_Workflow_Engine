@@ -47,16 +47,46 @@ logs are redacted again when they are shown.
 Redaction is pattern-based. It can't recognise a secret printed on its own with no name next to
 it, so scripts should still never print secrets.
 
-## What normal runs log
+## Structured log lines and log detail
 
-Normal runs keep the Debug Log short:
+Every Debug Log entry starts with a fixed, readable prefix containing the UTC ISO timestamp,
+level (`DEBUG`, `INFO`, `WARNING`, or `ERROR`), phase and step (`[phase/step]`), and run ID:
 
-- No **Enhanced inputs context** dump of every input at the start. The **Workflow Inputs**
-  panel on the run page shows what was entered.
-- No **Results** line with the full return value of every step. The **Steps** panel shows each
-  step's result. A step that fails still gets a line saying how it ended and why, and a step
-  that raises still logs its traceback.
-- The line for a script step names its parameters instead of printing their values.
+```text
+2026-12-17T18:30:00Z INFO [main/backup] run=3f2a… | [main] Starting action 'backup' (awx)
+```
+
+Multi-line messages such as Python tracebacks keep their continuation lines readable underneath
+the prefixed first line. Alongside the text, each run stores a compact `WorkflowRun.log_index`
+list recording `time`, `level`, `phase`, `step`, `run`, `start_line`, and `end_line` for each
+entry so issue log excerpts and the filtered log API can pull exact lines for a failing step or
+level. Existing logs from older runs are never rewritten; readers fall back cleanly when
+`log_index` is empty.
+
+### Default Debug Log detail (`debug_log_default_level`)
+
+The **Default Debug Log detail** setting (in **Runs** on the [Settings page](install.md#settings-page),
+key `debug_log_default_level`, lockable in `nautobot_config.py`) controls how much detail regular
+runs record:
+
+- **Normal** (default): keeps the Debug Log short. Omits the verbose inputs dump at run start and
+  full per-step result dumps. Failures, error reasons, and tracebacks are always logged.
+- **Verbose**: logs redacted `Verbose inputs context` at run start and full redacted step results
+  at `DEBUG` level on every run.
+
+### Filtered run log REST API
+
+People with `view_workflowrun` plus **View debug logs**, workflow ownership, or when
+`debug_log_visible_to_all` is enabled can fetch structured, redacted log entries and lines at:
+
+```text
+GET /api/plugins/workflow-engine/runs/<run id>/log/?step=&level=&from=&to=
+```
+
+- `step`: filter to entries for an exact step name.
+- `level`: filter by `DEBUG`, `INFO`, `WARNING`, or `ERROR` (case-insensitive, comma-separated).
+- `from` / `to`: 1-indexed inclusive line range. Works on both structured runs and legacy runs
+  with an empty `log_index`.
 
 ## Revision and definition snapshot
 

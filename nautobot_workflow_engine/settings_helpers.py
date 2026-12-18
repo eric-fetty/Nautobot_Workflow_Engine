@@ -113,6 +113,7 @@ DEFAULTS = {
     "awx_poll_seconds": 5,
     "run_history_object_types": list(DEFAULT_RUN_HISTORY_OBJECT_TYPES),
     "debug_log_visible_to_all": False,
+    "debug_log_default_level": "normal",
     "run_retention_enabled": False,
     "run_retention_age": 365,
     "run_retention_unit": "days",
@@ -211,6 +212,12 @@ SETTING_META = {
         "Off on new installs: only superusers and people with the “View debug logs” permission see a run's "
         "Debug Log. Everyone still sees the User Log. Upgrades from 1.7 or earlier start with this on, so nothing "
         "changes until you decide.",
+        "runs",
+    ),
+    "debug_log_default_level": (
+        "Default Debug Log detail",
+        "Normal omits the verbose inputs dump and full step results on regular runs (failures and tracebacks "
+        "are always kept). Verbose logs full redacted inputs and step results on every run.",
         "runs",
     ),
     "run_retention_enabled": (

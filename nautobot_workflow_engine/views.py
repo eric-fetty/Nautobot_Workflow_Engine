@@ -887,16 +887,16 @@ class WorkflowRunCreateView(ObjectPermissionRequiredMixin, TemplateView):
                     # Route through a near-term ScheduledJob so Nautobot's approval pipeline applies.
                     run.scheduled_for = timezone.now()
                     run.status = "pending_approval"
-                    append_log(run, "Awaiting Nautobot approval before execution...", tidy=True)
-                    run.save(update_fields=["scheduled_for", "status", "log"])
+                    append_log(run, "Awaiting Nautobot approval before execution...", tidy=True, level="INFO")
+                    run.save(update_fields=["scheduled_for", "status", "log", "log_index"])
                     try:
                         create_approval_gated_immediate_schedule(run)
                     except Exception as exc:  # noqa: BLE001
                         logger.exception("Failed to create approval-gated schedule for run %s", run.pk)
                         run.status = "failed"
                         run.finished = timezone.now()
-                        append_log(run, f"Failed to submit for approval: {exc}", tidy=True)
-                        run.save(update_fields=["status", "finished", "log"])
+                        append_log(run, f"Failed to submit for approval: {exc}", tidy=True, level="ERROR")
+                        run.save(update_fields=["status", "finished", "log", "log_index"])
                         messages.error(
                             request,
                             f"Unable to submit '{wf.name}' for approval: {exc}",
@@ -924,9 +924,13 @@ class WorkflowRunCreateView(ObjectPermissionRequiredMixin, TemplateView):
                 from .tasks import prepare_scheduled_workflow_task
 
                 append_log(
-                    run, "Preparing scheduled workflow (running pre-actions before final scheduling)...", tidy=True
+                    run,
+                    "Preparing scheduled workflow (running pre-actions before final scheduling)...",
+                    tidy=True,
+                    level="INFO",
+                    phase="pre",
                 )
-                run.save(update_fields=["status", "log"])
+                run.save(update_fields=["status", "log", "log_index"])
 
                 prepare_scheduled_workflow_task.delay(run.pk)
 
@@ -1374,8 +1378,10 @@ class WorkflowRunCancelView(View):
             locked_run.finished = canceled_at
             locked_run.scheduled_for = None
             locked_run.scheduled_job = None
-            append_log(locked_run, canceled_msg, user=True, tidy=True)
-            locked_run.save(update_fields=["status", "finished", "scheduled_for", "scheduled_job", "log", "user_log"])
+            append_log(locked_run, canceled_msg, user=True, tidy=True, level="WARNING")
+            locked_run.save(
+                update_fields=["status", "finished", "scheduled_for", "scheduled_job", "log", "log_index", "user_log"]
+            )
 
         if scheduled_job:
             try:

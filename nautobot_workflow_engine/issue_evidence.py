@@ -23,7 +23,7 @@ from datetime import timedelta
 
 from django.utils import timezone
 
-from . import redaction
+from . import redaction, run_log
 from .models import ISSUE_LOG_SOURCE_DEBUG, WorkflowIssue
 from .settings_helpers import issue_log_excerpt_lines, issue_reports_per_hour
 
@@ -74,42 +74,87 @@ def failing_step(run):
     return None
 
 
-def log_range(log_text, limit, phase="", step=""):
-    """The 1-based, inclusive ``(first, last)`` lines of the log that explain a failure, or None.
+def _range_from_index(total_lines, limit, phase, step, log_index):
+    """Use structured WorkflowRun.log_index entries to pinpoint the exact line range for a failure."""
+    if not isinstance(log_index, list) or not log_index:
+        return None
+    valid = []
+    for entry in log_index:
+        if not isinstance(entry, dict):
+            continue
+        try:
+            start = max(1, int(entry.get("start_line") or 0))
+            end = min(total_lines, int(entry.get("end_line") or 0))
+        except (TypeError, ValueError):
+            continue
+        if 1 <= start <= end <= total_lines:
+            valid.append((entry, start, end))
+    if not valid:
+        return None
+    if step:
+        matches = [
+            idx
+            for idx, (e, _s, _e) in enumerate(valid)
+            if e.get("step") == step and (not phase or e.get("phase") == phase)
+        ]
+        if not matches and phase:
+            matches = [idx for idx, (e, _s, _e) in enumerate(valid) if e.get("step") == step]
+        if matches:
+            last_idx = matches[-1]
+            first_idx = last_idx
+            while first_idx > 0 and valid[first_idx - 1][0].get("step") == step:
+                if phase and valid[first_idx - 1][0].get("phase") not in (phase, ""):
+                    break
+                first_idx -= 1
+            block_start = valid[first_idx][1]
+            block_end = valid[last_idx][2]
+            return max(block_start, block_end - limit + 1), block_end
+    else:
+        for entry, start, end in reversed(valid):
+            if str(entry.get("level") or "").upper() == "ERROR":
+                return max(start, end - limit + 1), end
+    return None
 
-    For a failed step: from the last "Starting action" line for it through the end of its output
-    (its traceback), up to the next step's start. For a run that failed without a step failure:
-    the last "ERROR:" block to the end of the log. Lines before are added until ``limit`` lines
-    are covered; a block longer than ``limit`` keeps its end, where the failure is.
+
+def log_range(log_text, limit, phase="", step="", log_index=None):
+    """The 1-based, inclusive (first, last) lines of the log that explain a failure, or None.
+
+    When log_index is populated, returns the exact lines for the failing step/phase (or the last
+    ERROR entry when no step failed), capped to limit. Falls back to the text-based heuristic for
+    older unstructured runs (log_index empty).
     """
     lines = (log_text or "").splitlines()
     if not lines or limit <= 0:
         return None
+    indexed = _range_from_index(len(lines), limit, phase, step, log_index)
+    if indexed is not None:
+        return indexed
+    stripped = [run_log.strip_log_prefix(line) for line in lines]
     start = None
     if step:
         name = re.escape(step)
         # A step that failed before it started (its "when" condition raised) has no "Starting action" line.
         for pattern in (rf"^\[{re.escape(phase)}\] Starting action '{name}'", rf"Action '{name}' failed"):
-            for index in range(len(lines) - 1, -1, -1):
-                if re.search(pattern, lines[index]):
+            for index in range(len(stripped) - 1, -1, -1):
+                if re.search(pattern, stripped[index]):
                     start = index
                     break
             if start is not None:
                 break
     if start is not None:
-        end = len(lines) - 1
-        for index in range(start + 1, len(lines)):
-            if re.match(r"^\[[a-z]+\] Starting action '", lines[index]):
+        end = len(stripped) - 1
+        for index in range(start + 1, len(stripped)):
+            if re.match(r"^\[[a-z]+\] Starting action '", stripped[index]):
                 end = index - 1
                 break
     else:
-        for index in range(len(lines) - 1, -1, -1):
-            if lines[index].startswith("ERROR:"):
+        for index in range(len(stripped) - 1, -1, -1):
+            if stripped[index].startswith("ERROR:"):
                 start = index
                 break
         if start is None:
             return None
-        end = len(lines) - 1
+        end = len(stripped) - 1
     last = end + 1
     return max(1, last - limit + 1), last
 
@@ -155,7 +200,13 @@ def capture(run, reporter):
     if step is not None:
         fields["phase"], fields["step_name"] = step[0], step[1][:100]
     limit = issue_log_excerpt_lines()
-    found = log_range(run.log, limit, phase=fields.get("phase", ""), step=fields.get("step_name", ""))
+    found = log_range(
+        run.log,
+        limit,
+        phase=fields.get("phase", ""),
+        step=fields.get("step_name", ""),
+        log_index=getattr(run, "log_index", None),
+    )
     if found is not None:
         fields["log_source"] = ISSUE_LOG_SOURCE_DEBUG
         fields["log_first_line"], fields["log_last_line"] = found

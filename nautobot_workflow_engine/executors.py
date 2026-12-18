@@ -25,7 +25,7 @@ from nautobot.extras.models import ExternalIntegration, SecretsGroupAssociation
 
 from . import code_used
 from .models import AwxRun, WorkflowRun
-from .run_log import append_log, append_user_output, record_definition
+from .run_log import append_log, append_user_output, is_verbose_debug_log, record_definition
 from .settings_helpers import get_setting
 
 logger = logging.getLogger(__name__)
@@ -845,7 +845,7 @@ def _build_enhanced_inputs_context(workflow, inputs):
     return enhanced_inputs
 
 
-def _wait_for_awx_completion(awx_run, workflow_run, max_wait_seconds=3600):
+def _wait_for_awx_completion(awx_run, workflow_run, max_wait_seconds=3600, *, phase="", step=""):
     """Wait for AWX job to complete and return final status with artifacts."""
     poll_seconds = int(get_setting("awx_poll_seconds", 5) or 5)
     waited = 0
@@ -855,7 +855,18 @@ def _wait_for_awx_completion(awx_run, workflow_run, max_wait_seconds=3600):
         awx_run.refresh_from_db()
 
         if awx_run.status in {"successful", "failed", "error", "canceled"}:
-            append_log(workflow_run, f"AWX job {awx_run.job_id} completed with status: {awx_run.status}")
+            status_level = (
+                "ERROR"
+                if awx_run.status in {"failed", "error"}
+                else ("WARNING" if awx_run.status == "canceled" else "INFO")
+            )
+            append_log(
+                workflow_run,
+                f"AWX job {awx_run.job_id} completed with status: {awx_run.status}",
+                level=status_level,
+                phase=phase,
+                step=step,
+            )
 
             # Extract artifacts from raw payload
             artifacts = None
@@ -869,10 +880,22 @@ def _wait_for_awx_completion(awx_run, workflow_run, max_wait_seconds=3600):
         waited += poll_seconds
 
         if waited % 60 == 0:  # Log every minute
-            append_log(workflow_run, f"Still waiting for AWX job {awx_run.job_id} (waited {waited}s)...")
+            append_log(
+                workflow_run,
+                f"Still waiting for AWX job {awx_run.job_id} (waited {waited}s)...",
+                level="DEBUG",
+                phase=phase,
+                step=step,
+            )
             workflow_run.save()
 
-    append_log(workflow_run, f"Timeout waiting for AWX job {awx_run.job_id} after {max_wait_seconds}s")
+    append_log(
+        workflow_run,
+        f"Timeout waiting for AWX job {awx_run.job_id} after {max_wait_seconds}s",
+        level="ERROR",
+        phase=phase,
+        step=step,
+    )
     workflow_run.save()
     return "timeout", None
 
@@ -974,10 +997,18 @@ def _run_action_with_context(action, ctx, workflow_run):
     if action.action_type == "awx":
         params = _render(action.awx_extra_vars or {}, ctx, repo=repo)
         awx_run = _run_awx_action(action, params, workflow_run)
-        append_log(workflow_run, f"Action '{action.name}' launched AWX job {awx_run.job_id}, waiting for completion...")
-        workflow_run.save(update_fields=["log"])
+        append_log(
+            workflow_run,
+            f"Action '{action.name}' launched AWX job {awx_run.job_id}, waiting for completion...",
+            level="INFO",
+            phase=getattr(action, "phase", ""),
+            step=getattr(action, "name", ""),
+        )
+        workflow_run.save(update_fields=["log", "log_index"])
 
-        final_status, artifacts = _wait_for_awx_completion(awx_run, workflow_run)
+        final_status, artifacts = _wait_for_awx_completion(
+            awx_run, workflow_run, phase=getattr(action, "phase", ""), step=action.name
+        )
         if final_status == "successful":
             return _make_json_safe({"status": "success", "return_value": artifacts})
 
@@ -1024,8 +1055,9 @@ def _execute_phase_actions(workflow_run, ctx, phase, fail_fast=False):
 
     actions = workflow_run.workflow.actions.filter(phase=phase).order_by("order", "id")
 
-    append_log(workflow_run, f"[{phase}] Executing {actions.count()} action(s)")
-    workflow_run.save(update_fields=["log"])
+    verbose = is_verbose_debug_log(workflow_run)
+    append_log(workflow_run, f"[{phase}] Executing {actions.count()} action(s)", level="INFO", phase=phase)
+    workflow_run.save(update_fields=["log", "log_index"])
     for action in actions:
         cond = (action.when or "").strip() or "true"
         try:
@@ -1033,8 +1065,14 @@ def _execute_phase_actions(workflow_run, ctx, phase, fail_fast=False):
         except Exception as exc:
             any_failed = True
             result = {"status": "failed", "return_value": None, "error": str(exc), "error_type": type(exc).__name__}
-            append_log(workflow_run, f"[{phase}] Action '{action.name}' failed while evaluating when: {exc}")
-            workflow_run.save(update_fields=["log"])
+            append_log(
+                workflow_run,
+                f"[{phase}] Action '{action.name}' failed while evaluating when: {exc}",
+                level="ERROR",
+                phase=phase,
+                step=getattr(action, "name", ""),
+            )
+            workflow_run.save(update_fields=["log", "log_index"])
             ctx["results"][action.name] = result
             ctx["last"] = {"name": action.name, **result}
             phase_results[action.name] = result
@@ -1044,8 +1082,14 @@ def _execute_phase_actions(workflow_run, ctx, phase, fail_fast=False):
             continue
         should = str(rendered_when).lower() in ("true", "1", "yes", "on", "y")
         if not should:
-            append_log(workflow_run, f"[{phase}] Skipped action '{action.name}' (when={cond!r} → False)")
-            workflow_run.save(update_fields=["log"])
+            append_log(
+                workflow_run,
+                f"[{phase}] Skipped action '{action.name}' (when={cond!r} → False)",
+                level="INFO",
+                phase=phase,
+                step=getattr(action, "name", ""),
+            )
+            workflow_run.save(update_fields=["log", "log_index"])
             result = {"status": "skipped", "return_value": None}
             # Later conditions can test results.<name>.status == "skipped".
             ctx["results"][action.name] = result
@@ -1054,23 +1098,49 @@ def _execute_phase_actions(workflow_run, ctx, phase, fail_fast=False):
             continue
 
         _record_step_progress(workflow_run, phase, phase_results, any_failed, current=action.name)
-        append_log(workflow_run, f"[{phase}] Starting action '{action.name}' ({action.action_type})")
-        workflow_run.save(update_fields=["log"])
+        append_log(
+            workflow_run,
+            f"[{phase}] Starting action '{action.name}' ({action.action_type})",
+            level="INFO",
+            phase=phase,
+            step=getattr(action, "name", ""),
+        )
+        workflow_run.save(update_fields=["log", "log_index"])
 
         try:
             result = _run_action_with_context(action, ctx, workflow_run)
+            if verbose:
+                append_log(
+                    workflow_run,
+                    f"[{phase}] Action '{action.name}' results: {json.dumps(result, default=str)}",
+                    level="DEBUG",
+                    phase=phase,
+                    step=getattr(action, "name", ""),
+                )
+                workflow_run.save(update_fields=["log", "log_index"])
             if result.get("status") != "success":
                 any_failed = True
-                # Normal runs no longer log every step's full results (Q17); the Steps panel has them.
-                # A failure still says why.
+                # Normal runs omit full step results (Q17); a failure always says why.
                 reason = f": {result['error']}" if result.get("error") else ""
-                append_log(workflow_run, f"[{phase}] Action '{action.name}' ended {result.get('status')}{reason}")
-                workflow_run.save(update_fields=["log"])
+                append_log(
+                    workflow_run,
+                    f"[{phase}] Action '{action.name}' ended {result.get('status')}{reason}",
+                    level="ERROR",
+                    phase=phase,
+                    step=getattr(action, "name", ""),
+                )
+                workflow_run.save(update_fields=["log", "log_index"])
         except Exception as exc:
             any_failed = True
             result = {"status": "failed", "return_value": None, "error": str(exc), "error_type": type(exc).__name__}
-            append_log(workflow_run, f"[{phase}] Action '{action.name}' failed: {exc}\n{traceback.format_exc()}")
-            workflow_run.save(update_fields=["log"])
+            append_log(
+                workflow_run,
+                f"[{phase}] Action '{action.name}' failed: {exc}\n{traceback.format_exc()}",
+                level="ERROR",
+                phase=phase,
+                step=getattr(action, "name", ""),
+            )
+            workflow_run.save(update_fields=["log", "log_index"])
 
         ctx["results"][action.name] = result
         ctx["last"] = {"name": action.name, **result}
@@ -1109,7 +1179,7 @@ def run_pre_actions_for_scheduled_run(workflow_run):
     }
 
     workflow_run.phase_results = phase_results
-    workflow_run.save(update_fields=["phase_results", "log", "user_log", "code_used"])
+    workflow_run.save(update_fields=["phase_results", "log", "log_index", "user_log", "code_used"])
 
     if summary["any_failed"]:
         raise RuntimeError("Pre-actions failed; scheduled workflow execution was not created.")
@@ -1134,6 +1204,7 @@ def _run_workflow_body(workflow_run) -> WorkflowRun:
         append_log(
             workflow_run,
             f"ERROR: Cannot execute disabled workflow '{workflow_run.workflow.name}' (key: {workflow_run.workflow.key})",
+            level="ERROR",
         )
         workflow_run.finished = timezone.now()
         workflow_run.save()
@@ -1144,9 +1215,18 @@ def _run_workflow_body(workflow_run) -> WorkflowRun:
     code_used.start(workflow_run)
     workflow_run.save(update_fields=["revision", "revision_number", "definition_snapshot", "code_used"])
 
-    # Build enhanced inputs context with object properties. Normal runs no longer dump every
-    # input into the Debug Log (Q17); the Inputs panel on the run page shows them.
+    # Build enhanced inputs context with object properties. Normal runs omit the inputs dump
+    # from the Debug Log (Q17); verbose mode (or a debug re-run) records it redacted at DEBUG.
     enhanced_inputs = _build_enhanced_inputs_context(workflow_run.workflow, workflow_run.inputs)
+    if is_verbose_debug_log(workflow_run):
+        lines = [f"  {key}: {type(val).__name__} = {val!r}" for key, val in enhanced_inputs.items()]
+        append_log(
+            workflow_run,
+            "Verbose inputs context:\n" + ("\n".join(lines) if lines else "  (none)"),
+            level="DEBUG",
+            phase="inputs",
+        )
+        workflow_run.save(update_fields=["log", "log_index"])
 
     phase_results = _get_phase_results(workflow_run)
     ctx = _build_execution_context(workflow_run, enhanced_inputs, phase_results)
@@ -1163,10 +1243,15 @@ def _run_workflow_body(workflow_run) -> WorkflowRun:
             }
             if pre_summary["any_failed"]:
                 workflow_run.status = "failed"
-                append_log(workflow_run, "Pre-actions failed; main workflow actions were not executed.")
+                append_log(
+                    workflow_run,
+                    "Pre-actions failed; main workflow actions were not executed.",
+                    level="ERROR",
+                    phase="pre",
+                )
                 workflow_run.finished = timezone.now()
                 workflow_run.phase_results = phase_results
-                workflow_run.save(update_fields=["status", "finished", "log", "phase_results"])
+                workflow_run.save(update_fields=["status", "finished", "log", "log_index", "phase_results"])
                 return workflow_run
 
         main_summary = _execute_phase_actions(workflow_run, ctx, phase="main", fail_fast=False)
@@ -1188,20 +1273,25 @@ def _run_workflow_body(workflow_run) -> WorkflowRun:
 
         workflow_run.status = "success" if not main_summary["any_failed"] else "failed"
         if post_summary["any_failed"]:
-            append_log(workflow_run, "Warning: one or more post-actions failed (non-blocking).")
+            append_log(
+                workflow_run,
+                "Warning: one or more post-actions failed (non-blocking).",
+                level="WARNING",
+                phase="post",
+            )
             append_log(workflow_run, "Warning: one or more post-actions failed.", debug=False, user=True)
 
         workflow_run.finished = timezone.now()
         workflow_run.phase_results = phase_results
-        workflow_run.save(update_fields=["status", "finished", "log", "user_log", "phase_results"])
+        workflow_run.save(update_fields=["status", "finished", "log", "log_index", "user_log", "phase_results"])
         return workflow_run
 
     except Exception as exc:
         workflow_run.status = "failed"
-        append_log(workflow_run, f"ERROR: {exc}\n{traceback.format_exc()}")
+        append_log(workflow_run, f"ERROR: {exc}\n{traceback.format_exc()}", level="ERROR")
         workflow_run.finished = timezone.now()
         workflow_run.phase_results = phase_results
-        workflow_run.save(update_fields=["status", "finished", "log", "phase_results"])
+        workflow_run.save(update_fields=["status", "finished", "log", "log_index", "phase_results"])
         return workflow_run
 
 
@@ -1283,6 +1373,9 @@ def _run_nautobot_script_body(action, params, run, repo, seen):
             f"[loader] Unable to create spec for {module_name} at {file_path}"
             f"\n[loader] package root: {pkg_root}"
             f"\n[loader] tree:\n{_debug_tree(pkg_root)}",
+            level="ERROR",
+            phase=getattr(action, "phase", ""),
+            step=getattr(action, "name", ""),
         )
         raise RuntimeError(f"Unable to load spec for {module_name} at {file_path}")
 
@@ -1297,6 +1390,9 @@ def _run_nautobot_script_body(action, params, run, repo, seen):
             f"\n[loader] package root: {pkg_root}"
             f"\n[loader] tree:\n{_debug_tree(pkg_root)}"
             f"\n{traceback.format_exc()}",
+            level="ERROR",
+            phase=getattr(action, "phase", ""),
+            step=getattr(action, "name", ""),
         )
         raise
 
@@ -1339,7 +1435,13 @@ def _run_nautobot_script_body(action, params, run, repo, seen):
             try:
                 self.workflow_run.save(update_fields=["user_log"])
             except Exception as exc:
-                append_log(self.workflow_run, f"Failed to stream WorkflowRun.user_log: {exc}")
+                append_log(
+                    self.workflow_run,
+                    f"Failed to stream WorkflowRun.user_log: {exc}",
+                    level="WARNING",
+                    phase=getattr(action, "phase", ""),
+                    step=getattr(action, "name", ""),
+                )
             self._last_flush = time.monotonic()
 
     live_writer = _LiveUserLogWriter(run)
@@ -1353,7 +1455,13 @@ def _run_nautobot_script_body(action, params, run, repo, seen):
 
     # Parameter names only: their values are inputs, which normal runs no longer dump (Q17).
     names = ", ".join(sorted(str(name) for name in params)) if isinstance(params, Mapping) else ""
-    append_log(run, f"Executed {module_name}.run() with parameters: {names or 'none'}")
+    append_log(
+        run,
+        f"Executed {module_name}.run() with parameters: {names or 'none'}",
+        level="INFO",
+        phase=getattr(action, "phase", ""),
+        step=getattr(action, "name", ""),
+    )
     return ret
 
 
@@ -1415,7 +1523,13 @@ def _run_awx_action(action, extra_vars, run):
     poll_awx_job.delay(awx_run.pk)
 
     code_used.note_awx(run, action, job_id, action.awx_template_id, job_url)
-    append_log(run, f"Launched AWX template {action.awx_template_id} as job {job_id}")
+    append_log(
+        run,
+        f"Launched AWX template {action.awx_template_id} as job {job_id}",
+        level="INFO",
+        phase=getattr(action, "phase", ""),
+        step=getattr(action, "name", ""),
+    )
     append_log(run, f"Ansible playbook '{action.name}' has been launched (Job ID: {job_id})", debug=False, user=True)
-    run.save(update_fields=["log", "user_log", "code_used"])
+    run.save(update_fields=["log", "log_index", "user_log", "code_used"])
     return awx_run  # Return the AwxRun object for monitoring

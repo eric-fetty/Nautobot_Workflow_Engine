@@ -616,10 +616,18 @@ def stamp_override(workflow_run, decision, user, save=True):
     workflow_run.freeze_override_by = user
     workflow_run.freeze_override_reason = decision.reason
     line = f"Change freeze \u201c{workflow_run.freeze_name}\u201d overridden by {user}: {decision.reason}"
-    append_log(workflow_run, line, user=True, tidy=True)
+    append_log(workflow_run, line, user=True, tidy=True, level="WARNING")
     if save:
         workflow_run.save(
-            update_fields=["freeze", "freeze_name", "freeze_override_by", "freeze_override_reason", "log", "user_log"]
+            update_fields=[
+                "freeze",
+                "freeze_name",
+                "freeze_override_by",
+                "freeze_override_reason",
+                "log",
+                "log_index",
+                "user_log",
+            ]
         )
 
 
@@ -638,8 +646,10 @@ def block_run(workflow_run, decision, when="when it was due to start"):
     workflow_run.freeze = freeze
     workflow_run.freeze_name = freeze.name[:100] if freeze is not None else ""
     workflow_run.scheduled_job = None
-    append_log(workflow_run, line, user=True, tidy=True)
-    workflow_run.save(update_fields=["status", "finished", "freeze", "freeze_name", "scheduled_job", "log", "user_log"])
+    append_log(workflow_run, line, user=True, tidy=True, level="WARNING")
+    workflow_run.save(
+        update_fields=["status", "finished", "freeze", "freeze_name", "scheduled_job", "log", "log_index", "user_log"]
+    )
 
 
 # ---------- scope escape ----------

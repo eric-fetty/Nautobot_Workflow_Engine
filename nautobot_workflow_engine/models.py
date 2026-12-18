@@ -415,6 +415,11 @@ class WorkflowRun(BaseModel):
     started = models.DateTimeField(auto_now_add=True)
     finished = models.DateTimeField(null=True, blank=True)
     log = models.TextField(blank=True)
+    log_index = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="Structured index of Debug Log entries (time, level, phase, step, run, start_line, end_line).",
+    )
     # User-facing output captured from print() calls in executed scripts
     user_log = models.TextField(blank=True)
     phase_results = models.JSONField(

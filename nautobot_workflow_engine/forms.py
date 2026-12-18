@@ -1298,6 +1298,7 @@ class WorkflowEngineSettingsForm(BootstrapMixin, forms.Form):
     awx_poll_seconds = forms.IntegerField(min_value=1, max_value=3600)
     run_history_object_types = forms.MultipleChoiceField(required=False, choices=[], widget=StaticSelect2Multiple())
     debug_log_visible_to_all = forms.BooleanField(required=False)
+    debug_log_default_level = forms.ChoiceField(choices=[("normal", "Normal"), ("verbose", "Verbose")])
     run_retention_enabled = forms.BooleanField(required=False)
     run_retention_age = forms.IntegerField(min_value=1, max_value=MAX_RETENTION_DAYS)
     run_retention_unit = forms.ChoiceField(choices=UNIT_CHOICES)
@@ -1360,6 +1361,9 @@ class WorkflowEngineSettingsForm(BootstrapMixin, forms.Form):
         values["show_disabled"] = bool(values["show_disabled"])
         values["run_retention_enabled"] = bool(values["run_retention_enabled"])
         values["debug_log_visible_to_all"] = bool(values["debug_log_visible_to_all"])
+        values["debug_log_default_level"] = (
+            "verbose" if str(values["debug_log_default_level"] or "").strip().lower() == "verbose" else "normal"
+        )
         values["issues_enabled"] = bool(values["issues_enabled"])
         values["issues_allow_feature_requests"] = bool(values["issues_allow_feature_requests"])
         values["issues_auto_report_enabled"] = bool(values["issues_auto_report_enabled"])
