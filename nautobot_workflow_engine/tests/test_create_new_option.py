@@ -200,3 +200,41 @@ class CreateNewPreviewRunTestCase(TestCase):
     def test_unknown_object_is_still_reported(self):
         result = dry_run(CONTACT_DEFINITION, {"poc": "not-an-id"}, {}, self.user)
         self.assertEqual([error["key"] for error in result["form_errors"]], ["poc"])
+
+
+class CreateNewBuilderPreviewTestCase(TestCase):
+    """The builder's Launch form preview learns which models offer "Create New <Model>"."""
+
+    def setUp(self):
+        self.user = User.objects.create(username="builder-create", is_superuser=True)
+        self.client.force_login(self.user)
+        self.previous_setting = list(getattr(constance_config, constance_key("show_add_new_item")) or [])
+        self.url = reverse("plugins:nautobot_workflow_engine:workflow_builder_create")
+
+    def tearDown(self):
+        set_create_new(self.previous_setting)
+
+    def config(self):
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 200)
+        match = re.search(
+            r'<script id="workflow-builder-config" type="application/json">(.*?)</script>',
+            response.content.decode(),
+            re.S,
+        )
+        self.assertIsNotNone(match)
+        return json.loads(match.group(1))
+
+    def test_configured_models_are_listed_with_their_label(self):
+        set_create_new(["extras.contact", "extras.tag"])
+        models = self.config()["create_new_models"]
+        self.assertEqual(models.get("extras.tag"), "Create New Tag")
+        self.assertEqual(models.get("extras.contact"), "Create New Contact")
+
+    def test_nothing_listed_when_the_setting_is_empty(self):
+        set_create_new([])
+        self.assertEqual(self.config()["create_new_models"], {})
+
+    def test_unconfigured_model_is_not_listed(self):
+        set_create_new(["extras.tag"])
+        self.assertNotIn("dcim.device", self.config()["create_new_models"])
