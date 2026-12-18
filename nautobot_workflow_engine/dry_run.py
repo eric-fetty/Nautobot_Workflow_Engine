@@ -252,7 +252,14 @@ def _clean_form(rows, submitted, user=None):
             data[row.key] = value
     form = DynamicWorkflowForm(workflow, data, inputs=rows)
     # Inputs hidden by show_if or depends_on are not asked for, so they are never required.
-    visible = {row.key: _is_visible(row, data, user) for row in rows}
+    # Definition order puts parents before children, and a hidden input counts as empty for the
+    # inputs that depend on it, as on the launch form.
+    visible = {}
+    seen = dict(data)
+    for row in rows:
+        visible[row.key] = _is_visible(row, seen, user)
+        if not visible[row.key]:
+            seen[row.key] = None
     for row in rows:
         if row.required and row.input_type != "boolean" and row.key in form.fields and visible[row.key]:
             form.fields[row.key].required = True
@@ -271,7 +278,10 @@ def _clean_form(rows, submitted, user=None):
         return errors, {}
     cleaned = dict(form.cleaned_data)
     for row in rows:
-        if row.key not in cleaned and row.key in submitted:
+        if not visible[row.key]:
+            # A value left over from before the input was hidden is dropped, as on the launch form.
+            cleaned[row.key] = None
+        elif row.key not in cleaned and row.key in submitted:
             cleaned[row.key] = submitted[row.key]
         elif row.input_type in JSON_LIST_TYPES and isinstance(cleaned.get(row.key), str):
             # Steps get a list, as they do after a real launch.

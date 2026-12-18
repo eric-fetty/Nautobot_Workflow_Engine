@@ -495,9 +495,17 @@ class DryRunShowIfRequiredTestCase(TestCase):
         grant(self.user, ["view"], Contact)
         self.contact = Contact.objects.create(name="Show If Contact", email="showif@example.invalid")
 
+    def _cleaned(self, inputs):
+        from nautobot_workflow_engine.dry_run import _clean_form, _input_rows
+
+        errors, cleaned = _clean_form(_input_rows(SHOW_IF_DEFINITION), inputs, self.user)
+        self.assertEqual(errors, [])
+        return cleaned
+
     def test_hidden_required_inputs_do_not_block_preview(self):
         result = dry_run(SHOW_IF_DEFINITION, {"poc_exists": str(self.contact.pk)}, {}, self.user)
         self.assertEqual(result["form_errors"], [])
+        self.assertIsNone(self._cleaned({"poc_exists": str(self.contact.pk)})["poc_name"])
         self.assertEqual(result["phases"][1]["steps"][0]["params"], {"who": str(self.contact.pk)})
 
     def test_hidden_required_inputs_with_blank_values_do_not_block_preview(self):
@@ -518,6 +526,37 @@ class DryRunShowIfRequiredTestCase(TestCase):
         inputs = {"poc_exists": "__create__", "poc_name": "New Person", "reason": "New hire"}
         result = dry_run(SHOW_IF_DEFINITION, inputs, {}, self.user)
         self.assertEqual(result["form_errors"], [])
+        self.assertEqual(self._cleaned(inputs)["poc_name"], "New Person")
+
+    def test_switching_back_to_an_existing_object_clears_hidden_values(self):
+        stale = {
+            "poc_exists": str(self.contact.pk),
+            "poc_name": "Left over",
+            "poc_email": "left@example.invalid",
+            "reason": "Left over",
+        }
+        result = dry_run(SHOW_IF_DEFINITION, stale, {}, self.user)
+        self.assertEqual(result["form_errors"], [])
+        cleaned = self._cleaned(stale)
+        self.assertIsNone(cleaned["poc_name"])
+        self.assertIsNone(cleaned["poc_email"])
+        self.assertIsNone(cleaned["reason"])
+
+    def test_child_of_a_hidden_input_is_hidden_too(self):
+        from nautobot_workflow_engine.dry_run import _clean_form, _input_rows
+
+        definition = json.loads(json.dumps(SHOW_IF_DEFINITION))
+        definition["inputs"].append(
+            {"key": "detail", "label": "Detail", "type": "string", "required": True, "depends_on": ["poc_name"]}
+        )
+        rows = _input_rows(definition)
+        errors, cleaned = _clean_form(rows, {"poc_exists": str(self.contact.pk), "poc_name": "Left over"}, self.user)
+        self.assertEqual(errors, [])
+        self.assertIsNone(cleaned["detail"])
+        errors, _ = _clean_form(
+            rows, {"poc_exists": "__create__", "poc_name": "New Person", "reason": "New hire"}, self.user
+        )
+        self.assertEqual([error["key"] for error in errors], ["detail"])
         self.assertEqual(result["phases"][1]["steps"][0]["params"], {"who": "new"})
 
     def test_jinja_show_if_error_hides_the_input_like_the_launch_form(self):
