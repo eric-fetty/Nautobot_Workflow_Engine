@@ -20,7 +20,7 @@ from nautobot_workflow_engine import (
     redaction,
     run_log,
 )
-from nautobot_workflow_engine.forms import WorkflowDynamicForm
+from nautobot_workflow_engine.forms import DynamicWorkflowForm
 from nautobot_workflow_engine.models import (
     EMAIL_EVENT_DIGEST,
     EMAIL_EVENT_ESCALATED,
@@ -308,7 +308,7 @@ class SensitiveInputTests(TestCase):
         self.assertTrue(spec["sensitive"])
         self.assertFalse(launch_ui.field_spec(self.plain_wi)["sensitive"])
 
-        form = WorkflowDynamicForm(workflow=self.wf)
+        form = DynamicWorkflowForm(workflow=self.wf)
         self.assertEqual(form.fields["customer_pin"].widget.input_type, "password")
         self.assertEqual(form.fields["site_code"].widget.input_type, "text")
 

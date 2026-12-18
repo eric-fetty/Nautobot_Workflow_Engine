@@ -30,6 +30,7 @@ Unknown keys are kept. `enabled` is operational state and is not part of the Git
 | `label` | string | Label |  | Text shown beside the field on the launch form. YAML key: label. |
 | `type` | `string`, `integer`, `boolean`, `choice`, `multichoice`, `object`, `multiobject`, `list`, `listdict` | Field type |  | Text, whole number, yes/no, pick one, pick many, Nautobot object, list of text, or table. YAML key: type. |
 | `required` | boolean | Required |  | The person launching the workflow must fill this in. YAML key: required. |
+| `sensitive` | boolean | Sensitive (mask and redact) |  | Mask this input on the launch form and always redact its value in logs, issues, replay packs and exports. YAML key: sensitive. |
 | `default` |  | Default |  | A scalar, list, or object, matching the input type. |
 | `help_text` | string | Help text |  | Shown under the field on the launch form. YAML key: help_text. |
 | `placeholder` | string | Placeholder |  | Grey hint inside the empty field. YAML key: placeholder. |
