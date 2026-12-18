@@ -59,7 +59,7 @@ from .freezes import (
     window_at,
 )
 from .issues import report_url
-from .launch_ui import launch_context, option_meta, related_for_meta
+from .launch_ui import create_new_option, launch_context, option_meta, related_for_meta
 from .models import (
     GIT_STATUS_CHOICES,
     IssueDelivery,
@@ -113,7 +113,6 @@ from .settings_helpers import (
     SETTINGS_TABS,
     apply_git_sync_interval,
     constance_key,
-    content_type_matches,
     get_setting,
     issue_email_channel_name,
     issue_email_enabled,
@@ -1152,6 +1151,11 @@ class InputOptionsView(View):
                 )
                 data.append({"value": str(obj.pk), "label": display_name, "meta": option_meta(obj)})
 
+            # Keep "Create New XXX" first, also when the search matched nothing.
+            create_new = create_new_option(wi)
+            if create_new is not None and int(params["offset"] or 0) == 0:
+                data.insert(0, create_new)
+
             response_data = {
                 "options": data,
                 "total_count": len(data),
@@ -1230,8 +1234,9 @@ class InputOptionsView(View):
             data.append({"value": str(obj.pk), "label": display_name, "meta": option_meta(obj)})
 
         # Check if we're supposed to prepend a "Create New XXX" to the dropdown
-        if content_type_matches(wi.content_type, get_setting("show_add_new_item", [])):
-            data.insert(0, {"value": "__create__", "label": f"Create New {wi.content_type.name.title()}"})
+        create_new = create_new_option(wi)
+        if create_new is not None:
+            data.insert(0, create_new)
 
         response_data = {
             "options": data,

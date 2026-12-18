@@ -198,6 +198,35 @@ def _parse_json(raw, fallback):
     return value
 
 
+CREATE_NEW = "__create__"
+
+
+def create_new_label(content_type):
+    """Label of the "Create new" choice for an object type, e.g. ``Create New Contact``."""
+    return f"Create New {content_type.name.title()}"
+
+
+def offers_create_new(wi):
+    """True when a single-object input's picker starts with "Create New <Model>".
+
+    The setting (Settings -> General -> Offer "Create new" for) applies to single ``object``
+    inputs only: a multi-object picker selects a set of existing objects, and "create new"
+    has no meaning inside that set.
+    """
+    from .settings_helpers import content_type_matches, get_setting
+
+    if wi.input_type != "object" or wi.content_type is None:
+        return False
+    return content_type_matches(wi.content_type, get_setting("show_add_new_item", []))
+
+
+def create_new_option(wi):
+    """The ``{"value": "__create__", "label": ...}`` option for ``wi``, or None."""
+    if not offers_create_new(wi):
+        return None
+    return {"value": CREATE_NEW, "label": create_new_label(wi.content_type)}
+
+
 def submitted_value(wi, form):
     """Return the value to show for one input: what was posted, a prefill, or the default."""
     key = wi.key
@@ -236,17 +265,24 @@ def initial_labels(wi, value, user):
     ids = [str(item.get("id") if isinstance(item, dict) else item) for item in ids if item not in (None, "")]
     if not ids:
         return []
+    # "__create__" is not a primary key: looking it up would fail UUID validation and lose the label.
+    labels = []
+    if CREATE_NEW in ids and wi.input_type == "object":
+        labels.append({"value": CREATE_NEW, "label": create_new_label(wi.content_type), "meta": ""})
+    ids = [item for item in ids if item != CREATE_NEW]
     model = wi.content_type.model_class()
-    if model is None:
-        return []
+    if not ids or model is None:
+        return labels
     try:
         queryset = model.objects.restrict(user, "view").filter(pk__in=ids)
         related = related_for_meta(model)
         if related:
             queryset = queryset.select_related(*related)
-        return [{"value": str(obj.pk), "label": option_label(obj), "meta": option_meta(obj)} for obj in queryset]
+        return labels + [
+            {"value": str(obj.pk), "label": option_label(obj), "meta": option_meta(obj)} for obj in queryset
+        ]
     except Exception:  # noqa: BLE001 - a bad prefill should show an empty picker, not an error page
-        return []
+        return labels
 
 
 def _input_labels(definition):
