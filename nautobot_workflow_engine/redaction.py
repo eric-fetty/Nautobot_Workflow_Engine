@@ -12,6 +12,7 @@ deliberately broad, since a false positive only hides a value.
   looks secret.
 """
 
+from contextlib import suppress
 import re
 
 REDACTED = "[REDACTED]"
@@ -100,12 +101,10 @@ def sensitive_input_keys(*, definition=None, workflow=None, run=None, issue=None
             if isinstance(item, dict) and item.get("sensitive") and item.get("key"):
                 keys.add(str(item["key"]).lower())
     if workflow is not None and getattr(workflow, "pk", None):
-        try:
+        with suppress(Exception):
             for key in workflow.inputs.filter(sensitive=True).values_list("key", flat=True):
                 if key:
                     keys.add(str(key).lower())
-        except Exception:  # noqa: BLE001 - unsaved or mock workflow objects
-            pass
     return frozenset(keys)
 
 

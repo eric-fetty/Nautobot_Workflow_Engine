@@ -18,6 +18,7 @@ or earlier turn it on in migration 0022, so nothing changes until an admin decid
 
 import copy
 import logging
+from contextlib import suppress
 import re
 from datetime import timezone as dt_timezone
 
@@ -146,10 +147,8 @@ def _run_sensitive_keys(run):
     if cached is not None:
         return cached
     keys = redaction.sensitive_input_keys(run=run)
-    try:
+    with suppress(Exception):
         run._sensitive_input_keys = keys
-    except Exception:  # noqa: BLE001 - immutable or slotted mocks
-        pass
     return keys
 
 

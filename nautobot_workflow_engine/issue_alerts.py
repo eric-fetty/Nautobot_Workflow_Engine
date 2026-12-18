@@ -7,8 +7,9 @@ Scheduled Nautobot Jobs (``IssueDigestJob`` and ``IssueEscalationJob``) call the
 ``ensure_issue_schedules`` keeps their ``ScheduledJob`` rows in step with the Settings page.
 """
 
-import logging
+from contextlib import suppress
 from datetime import timedelta
+import logging
 
 from django.core.exceptions import ValidationError
 from django.core.mail import EmailMultiAlternatives
@@ -374,10 +375,8 @@ def send_daily_digests(*, now=None, dry_run=False, log=None):
                 logger.warning("Daily issue digest to %s failed: %s", address, err)
     finally:
         if connection is not None:
-            try:
+            with suppress(Exception):
                 connection.close()
-            except Exception:  # noqa: BLE001 - closing a broken SMTP socket should not raise
-                pass
 
     return summary
 
