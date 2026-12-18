@@ -440,3 +440,93 @@ class DryRunObjectProxyTestCase(TransactionTestCase):
                 proxy.objects
             with self.assertRaises(AttributeError):
                 proxy._original_obj_proxy_probe
+
+
+SHOW_IF_DEFINITION = {
+    "key": "preview-show-if",
+    "name": "Preview show if",
+    "inputs": [
+        {
+            "key": "poc_exists",
+            "label": "Point of contact",
+            "type": "object",
+            "model": "extras.contact",
+            "required": True,
+        },
+        {
+            "key": "poc_name",
+            "label": "New contact name",
+            "type": "string",
+            "required": True,
+            "show_if": {"poc_exists": "__create__"},
+        },
+        {
+            "key": "poc_email",
+            "label": "New contact email",
+            "type": "string",
+            "show_if": "{{ inputs.poc_exists == '__create__' }}",
+        },
+        {
+            "key": "reason",
+            "label": "Reason",
+            "type": "string",
+            "required": True,
+            "show_if": "{{ inputs.poc_exists == '__create__' }}",
+        },
+    ],
+    "actions": [
+        {
+            "type": "script",
+            "name": "record",
+            "with": {"who": "{{ 'new' if inputs.poc_exists == '__create__' else inputs.poc_exists }}"},
+        }
+    ],
+}
+
+
+class DryRunShowIfRequiredTestCase(TestCase):
+    """Preview run does not require inputs that show_if hides, and still requires them when shown."""
+
+    def setUp(self):
+        from nautobot.extras.models import Contact
+
+        self.user = User.objects.create(username="dry-runner-show-if")
+        grant(self.user, ["view", "add", "change"], Workflow)
+        grant(self.user, ["view"], Contact)
+        self.contact = Contact.objects.create(name="Show If Contact", email="showif@example.invalid")
+
+    def test_hidden_required_inputs_do_not_block_preview(self):
+        result = dry_run(SHOW_IF_DEFINITION, {"poc_exists": str(self.contact.pk)}, {}, self.user)
+        self.assertEqual(result["form_errors"], [])
+        self.assertEqual(result["phases"][1]["steps"][0]["params"], {"who": str(self.contact.pk)})
+
+    def test_hidden_required_inputs_with_blank_values_do_not_block_preview(self):
+        inputs = {"poc_exists": str(self.contact.pk), "poc_name": "", "reason": ""}
+        result = dry_run(SHOW_IF_DEFINITION, inputs, {}, self.user)
+        self.assertEqual(result["form_errors"], [])
+
+    def test_visible_required_inputs_still_error_when_blank(self):
+        result = dry_run(SHOW_IF_DEFINITION, {"poc_exists": "__create__"}, {}, self.user)
+        self.assertEqual(result["phases"], [])
+        self.assertEqual(
+            sorted(error["key"] for error in result["form_errors"]),
+            ["poc_name", "reason"],
+        )
+        self.assertTrue(all(error["message"] == "This field is required." for error in result["form_errors"]))
+
+    def test_visible_required_inputs_pass_when_filled(self):
+        inputs = {"poc_exists": "__create__", "poc_name": "New Person", "reason": "New hire"}
+        result = dry_run(SHOW_IF_DEFINITION, inputs, {}, self.user)
+        self.assertEqual(result["form_errors"], [])
+        self.assertEqual(result["phases"][1]["steps"][0]["params"], {"who": "new"})
+
+    def test_jinja_show_if_error_hides_the_input_like_the_launch_form(self):
+        from nautobot_workflow_engine.dry_run import _input_rows, _is_visible
+
+        definition = json.loads(json.dumps(SHOW_IF_DEFINITION))
+        definition["inputs"][3]["show_if"] = "{{ inputs.missing_input }}"
+        rows = {row.key: row for row in _input_rows(definition)}
+        self.assertFalse(_is_visible(rows["reason"], {"poc_exists": "__create__"}))
+        self.assertFalse(_is_visible(rows["poc_name"], {"poc_exists": str(self.contact.pk)}))
+        self.assertTrue(_is_visible(rows["poc_name"], {"poc_exists": "__create__"}))
+        self.assertTrue(_is_visible(rows["poc_exists"], {}))

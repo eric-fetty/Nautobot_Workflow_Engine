@@ -40,7 +40,7 @@ def dry_run(
     submitted = inputs if isinstance(inputs, dict) else {}
     mocks = mock_results if isinstance(mock_results, dict) else {}
     rows = _input_rows(definition)
-    form_errors, cleaned = _clean_form(rows, submitted)
+    form_errors, cleaned = _clean_form(rows, submitted, user)
     if form_errors:
         _log(definition, user)
         return {"form_errors": form_errors, "phases": [], "error": ""}
@@ -202,7 +202,44 @@ def _within(func, timeout):
     return outcome.get("value")
 
 
-def _clean_form(rows, submitted):
+def _is_visible(row, values, user=None):
+    """Return whether an input is shown, using the same rules as the launch form.
+
+    Mirrors ``DynamicWorkflowForm.clean``: a ``depends_on`` input is hidden while a dependency is
+    empty; a Jinja ``show_if`` string is hidden when it renders empty, false, none, 0, or no (or
+    fails); a ``show_if`` mapping is shown only when every controlling input matches.
+    """
+    for dep in row.depends_on or []:
+        if not values.get(dep):
+            return False
+    visible_when = row.visible_when
+    if isinstance(visible_when, str) and visible_when.strip():
+        from .executors import SafeUser
+
+        context = {"inputs": values or {}}
+        if user is not None and getattr(user, "is_authenticated", False):
+            context["user"] = SafeUser.from_user(user)
+        try:
+            rendered = _render(visible_when, context)
+        except Exception:
+            return False
+        return str(rendered or "").strip().lower() not in ("", "false", "none", "0", "no")
+    if isinstance(visible_when, dict) and visible_when:
+        for ctrl_key, ctrl_val in visible_when.items():
+            ctrl_vals = ctrl_val if isinstance(ctrl_val, list) else [ctrl_val]
+            current_value = values.get(ctrl_key)
+            if isinstance(current_value, bool):
+                current_str = str(current_value).lower()
+                satisfied = any(str(v).lower() == current_str for v in ctrl_vals)
+            else:
+                satisfied = str(current_value or "") in [str(v) for v in ctrl_vals]
+            if not satisfied:
+                return False
+        return True
+    return True
+
+
+def _clean_form(rows, submitted, user=None):
     workflow = Workflow()
     data = {}
     for row in rows:
@@ -214,14 +251,16 @@ def _clean_form(rows, submitted):
         elif value is not None:
             data[row.key] = value
     form = DynamicWorkflowForm(workflow, data, inputs=rows)
+    # Inputs hidden by show_if or depends_on are not asked for, so they are never required.
+    visible = {row.key: _is_visible(row, data, user) for row in rows}
     for row in rows:
-        if row.required and row.input_type != "boolean" and row.key in form.fields:
+        if row.required and row.input_type != "boolean" and row.key in form.fields and visible[row.key]:
             form.fields[row.key].required = True
     errors = []
     for row in rows:
         value = submitted.get(row.key, None)
         missing = value is None or value == "" or value == []
-        if row.required and missing:
+        if row.required and missing and visible[row.key]:
             errors.append({"key": row.key, "message": "This field is required."})
     if errors:
         return errors, {}
