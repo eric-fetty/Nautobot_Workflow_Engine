@@ -38,7 +38,7 @@ from nautobot_workflow_engine.models import (
     WorkflowOwnership,
     WorkflowRun,
 )
-from nautobot_workflow_engine.schema.builder_payload import builder_payload_from_definition, definition_from_builder
+from nautobot_workflow_engine.schema.builder_payload import builder_from_definition, definition_from_builder
 from nautobot_workflow_engine.schema.normalize import normalize
 from nautobot_workflow_engine.schema.validate import validate
 from nautobot_workflow_engine.settings_helpers import set_setting
@@ -294,7 +294,7 @@ class SensitiveInputTests(TestCase):
             }
         )
         self.assertEqual(validate(definition), [])
-        payload = builder_payload_from_definition(definition)
+        payload = builder_from_definition(definition)
         self.assertTrue(payload["inputs"][0]["sensitive"])
         self.assertFalse(payload["inputs"][1]["sensitive"])
         rebuilt = definition_from_builder(payload)
