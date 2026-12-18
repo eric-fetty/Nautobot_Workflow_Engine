@@ -5,6 +5,7 @@ import time
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
+from django.contrib.contenttypes.models import ContentType
 from django.test import TestCase
 from django.urls import reverse
 from nautobot.extras.models import ObjectChange, ScheduledJob, Tag
@@ -12,7 +13,7 @@ from rest_framework.test import APIClient
 
 from nautobot_workflow_engine.dry_run import dry_run
 from nautobot_workflow_engine.forms import DynamicWorkflowForm
-from nautobot_workflow_engine.models import Workflow, WorkflowInput, WorkflowRun
+from nautobot_workflow_engine.models import IssueEmailChannel, Workflow, WorkflowInput, WorkflowRun
 from nautobot_workflow_engine.tests.test_builder_views import grant
 
 User = get_user_model()
@@ -246,3 +247,193 @@ class DryRunListInputsTestCase(TestCase):
         result = dry_run(LIST_DEFINITION, {"tags": ["not-an-id"]}, {}, self.user)
         self.assertEqual(result["phases"], [])
         self.assertEqual([error["key"] for error in result["form_errors"]], ["tags"])
+
+
+def _object_definition(key, model, *, when=None, params=None):
+    action = {"type": "script", "name": "apply", "with": params or {}}
+    if when is not None:
+        action["when"] = when
+    return {
+        "key": f"preview-{key}",
+        "name": f"Preview {key}",
+        "inputs": [{"key": key, "label": key.title(), "type": "object", "model": model, "required": True}],
+        "actions": [action],
+    }
+
+
+class DryRunObjectProxyTestCase(TestCase):
+    """Preview run shows picked objects the way a real run does: attributes resolve, str() is the PK."""
+
+    def setUp(self):
+        from nautobot.dcim.models import Device, DeviceType, Location, LocationType, Manufacturer
+        from nautobot.extras.models import Contact, Role, Status
+        from nautobot.ipam.models import Namespace, Prefix
+
+        self.user = User.objects.create(username="dry-runner-objects")
+        grant(self.user, ["view", "add", "change"], Workflow)
+        for model in (Device, Location, Prefix, Contact, Tag):
+            grant(self.user, ["view"], model)
+        active, _ = Status.objects.get_or_create(name="Active")
+        active.content_types.add(*ContentType.objects.get_for_models(Device, Location, Prefix).values())
+        location_type = LocationType.objects.create(name="Proxy Site")
+        location_type.content_types.add(ContentType.objects.get_for_model(Device))
+        location = Location.objects.create(name="Proxy Lab", location_type=location_type, status=active)
+        manufacturer = Manufacturer.objects.create(name="Proxy Vendor")
+        device_type = DeviceType.objects.create(manufacturer=manufacturer, model="PX-1")
+        role = Role.objects.create(name="Proxy Leaf")
+        role.content_types.add(ContentType.objects.get_for_model(Device))
+        self.device = Device.objects.create(
+            name="leaf-px-01", device_type=device_type, role=role, location=location, status=active
+        )
+        self.prefix = Prefix.objects.create(
+            prefix="10.88.0.0/24", namespace=Namespace.objects.get_or_create(name="Global")[0], status=active
+        )
+        self.contact = Contact.objects.create(name="Proxy Contact", email="proxy@example.invalid")
+
+    def _step(self, definition, inputs, user=None):
+        result = dry_run(definition, inputs, {}, user or self.user)
+        self.assertEqual(result["form_errors"], [])
+        return result["phases"][1]["steps"][0]
+
+    def test_contact_email_resolves_in_with_and_when(self):
+        definition = _object_definition(
+            "contact",
+            "extras.contact",
+            when="{{ inputs.contact.email == 'proxy@example.invalid' }}",
+            params={"email": "{{ inputs.contact.email }}", "name": "{{ inputs.contact.name }}"},
+        )
+        step = self._step(definition, {"contact": str(self.contact.pk)})
+        self.assertEqual(step["error"], "")
+        self.assertTrue(step["will_run"])
+        self.assertEqual(step["params"], {"email": "proxy@example.invalid", "name": "Proxy Contact"})
+
+    def test_prefix_attributes_resolve(self):
+        definition = _object_definition(
+            "prefix",
+            "ipam.prefix",
+            params={
+                "prefix": "{{ inputs.prefix.prefix }}",
+                "netmask": "{{ inputs.prefix.prefix.netmask }}",
+                "length": "{{ inputs.prefix.prefix.prefixlen }}",
+            },
+        )
+        step = self._step(definition, {"prefix": str(self.prefix.pk)})
+        self.assertEqual(step["error"], "")
+        self.assertEqual(step["params"], {"prefix": "10.88.0.0/24", "netmask": "255.255.255.0", "length": "24"})
+
+    def test_device_related_attributes_resolve_in_when(self):
+        definition = _object_definition(
+            "device",
+            "dcim.device",
+            when="{{ inputs.device.status.name == 'Active' and inputs.device.location.name == 'Proxy Lab' }}",
+            params={"slug": "{{ inputs.device.location.name }}", "status": "{{ inputs.device.status.name }}"},
+        )
+        step = self._step(definition, {"device": str(self.device.pk)})
+        self.assertEqual(step["error"], "")
+        self.assertTrue(step["will_run"])
+        self.assertEqual(step["params"], {"slug": "Proxy Lab", "status": "Active"})
+
+    def test_bare_object_renders_primary_key(self):
+        definition = _object_definition(
+            "device",
+            "dcim.device",
+            params={"device": "{{ inputs.device }}", "id": "{{ inputs.device.id }}"},
+        )
+        step = self._step(definition, {"device": str(self.device.pk)})
+        self.assertEqual(step["params"]["device"], str(self.device.pk))
+        self.assertEqual(step["params"]["id"], str(self.device.pk))
+        json.dumps(step["params"])
+
+    def test_misspelled_attribute_fails_under_strict_undefined(self):
+        definition = _object_definition("device", "dcim.device", params={"name": "{{ inputs.device.nmae }}"})
+        step = self._step(definition, {"device": str(self.device.pk)})
+        self.assertFalse(step["will_run"])
+        lowered = step["error"].lower()
+        self.assertTrue("undefined" in lowered or "no attribute" in lowered, step["error"])
+
+    def test_misspelled_attribute_in_when_fails(self):
+        definition = _object_definition("device", "dcim.device", when="{{ inputs.device.nmae }}")
+        step = self._step(definition, {"device": str(self.device.pk)})
+        self.assertFalse(step["will_run"])
+        self.assertTrue(step["error"], step)
+
+    def test_sandbox_blocks_private_denied_and_mutating_attributes(self):
+        blocked = [
+            "inputs.device._original_obj",
+            "inputs.device._meta",
+            "inputs.device._pk",
+            "inputs.device.save()",
+            "inputs.device.delete()",
+            "inputs.device.objects",
+            "inputs.device.objects.all()",
+        ]
+        for expression in blocked:
+            with self.subTest(expression=expression):
+                definition = _object_definition("device", "dcim.device", params={"x": "{{ " + expression + " }}"})
+                step = self._step(definition, {"device": str(self.device.pk)})
+                self.assertTrue(step["error"], f"{expression} rendered {step['params']!r}")
+                self.assertNotIn("leaf-px-01", json.dumps(step["params"]))
+        self.device.refresh_from_db()
+        self.assertEqual(self.device.name, "leaf-px-01")
+
+    def test_sandbox_blocks_bracket_lookups_too(self):
+        for expression in ["inputs.device['_original_obj']", "inputs.device['objects']", "inputs.device['save']()"]:
+            with self.subTest(expression=expression):
+                definition = _object_definition("device", "dcim.device", params={"x": "{{ " + expression + " }}"})
+                step = self._step(definition, {"device": str(self.device.pk)})
+                self.assertTrue(step["error"], f"{expression} rendered {step['params']!r}")
+
+    def test_sandbox_blocks_sensitive_related_models(self):
+        from nautobot.extras.models import SecretsGroup
+
+        channel = IssueEmailChannel.objects.create(
+            name="proxy-mail",
+            host="smtp.example.invalid",
+            from_address="noreply@example.invalid",
+            secrets_group=SecretsGroup.objects.create(name="proxy-secrets"),
+        )
+        grant(self.user, ["view"], IssueEmailChannel)
+        for expression in ("inputs.channel.secrets_group.name", "inputs.channel.secrets_group.secrets.all()"):
+            with self.subTest(expression=expression):
+                definition = _object_definition(
+                    "channel", "nautobot_workflow_engine.issueemailchannel", params={"x": "{{ " + expression + " }}"}
+                )
+                step = self._step(definition, {"channel": str(channel.pk)})
+                self.assertTrue(step["error"], f"{expression} rendered {step['params']!r}")
+                self.assertNotIn("proxy-secrets", json.dumps(step["params"]))
+
+    def test_view_permission_is_still_enforced(self):
+        other = User.objects.create(username="dry-runner-no-device-view")
+        grant(other, ["view", "add", "change"], Workflow)
+        definition = _object_definition("device", "dcim.device", params={"name": "{{ inputs.device.name }}"})
+        result = dry_run(definition, {"device": str(self.device.pk)}, {}, other)
+        self.assertEqual([error["key"] for error in result["form_errors"]], ["device"])
+        self.assertEqual(result["phases"], [])
+
+    def test_create_new_choice_is_kept_as_text(self):
+        definition = _object_definition("contact", "extras.contact", params={"choice": "{{ inputs.contact }}"})
+        step = self._step(definition, {"contact": "__create__"})
+        self.assertEqual(step["params"], {"choice": "__create__"})
+
+    def test_runtime_proxy_is_unchanged_and_preview_proxy_is_strict(self):
+        from nautobot_workflow_engine.executors import ObjectProxy, build_object_proxy
+
+        runtime = build_object_proxy(self.device)
+        self.assertIsInstance(runtime, ObjectProxy)
+        self.assertEqual(runtime["id"], self.device.pk)
+        self.assertEqual(str(runtime), str(self.device.pk))
+        self.assertIsNone(runtime.nmae)
+        self.assertIsNone(runtime["nmae"])
+        self.assertEqual(runtime.status.name, "Active")
+
+        preview = build_object_proxy(self.device, strict=True)
+        self.assertEqual(preview["id"], str(self.device.pk))
+        with self.assertRaises(AttributeError):
+            preview.nmae
+        with self.assertRaises(KeyError):
+            preview["nmae"]
+        for proxy in (runtime, preview):
+            with self.assertRaises(AttributeError):
+                proxy.objects
+            with self.assertRaises(AttributeError):
+                proxy._original_obj_proxy_probe

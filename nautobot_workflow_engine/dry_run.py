@@ -10,7 +10,7 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from jinja2 import TemplateError
 
 from .conditions import ConditionError, when_to_jinja
-from .executors import _render, get_jinja_environment
+from .executors import _render, build_object_proxy, get_jinja_environment
 from .forms import DynamicWorkflowForm
 from .models import Workflow, WorkflowInput
 
@@ -291,7 +291,12 @@ def _resolve_objects(user, rows, cleaned):
                 obj = None
             if obj is None:
                 errors.append({"key": row.key, "message": "That object is not available."})
+            elif row.input_type == "object":
+                # Same view of the object a real run gives templates: attributes such as
+                # ``inputs.device.location.name`` resolve, and str() is the primary key.
+                found.append(build_object_proxy(obj, strict=True))
             else:
+                # Multi-object inputs keep the {id, name} items templates already use.
                 found.append({"id": str(obj.pk), "name": str(obj)})
         if row.input_type == "object":
             resolved[row.key] = found[0] if found else value
