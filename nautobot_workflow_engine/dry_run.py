@@ -20,6 +20,7 @@ TRUTHY = {"true", "1", "yes", "on", "y"}
 DEFAULT_TIMEOUT = 5
 DEFAULT_OUTPUT_CAP = 1_000_000
 PHASES = (("pre", "pre_actions"), ("main", "actions"), ("post", "post_actions"))
+CREATE_NEW = "__create__"
 # The launch form posts these as one JSON text value, so the preview sends lists the same way.
 JSON_LIST_TYPES = ("list", "listdict", "multichoice", "multiobject")
 
@@ -280,6 +281,10 @@ def _resolve_objects(user, rows, cleaned):
         keys = value if isinstance(value, list) else [value]
         found = []
         for key in keys:
+            if row.input_type == "object" and key == CREATE_NEW:
+                # "Create New <Model>": not a database object; Jinja sees the string "__create__".
+                found.append(CREATE_NEW)
+                continue
             try:
                 obj = queryset.filter(pk=key).first()
             except (DjangoValidationError, TypeError, ValueError):
