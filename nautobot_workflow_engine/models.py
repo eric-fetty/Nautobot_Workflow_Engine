@@ -496,6 +496,30 @@ class WorkflowRun(BaseModel):
         help_text="A copy of the workflow definition this run used, for exact replay.",
     )
 
+    # Debug re-runs (Issues & Feedback phase 2, PR 8). Empty/False on every normal run.
+    debug_logging = models.BooleanField(
+        default=False, help_text="This run writes the verbose Debug Log (a debug re-run)."
+    )
+    rerun_of = models.ForeignKey(
+        "self",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="debug_reruns",
+        help_text="The original run this debug re-run repeats.",
+    )
+    issue = models.ForeignKey(
+        "nautobot_workflow_engine.WorkflowIssue",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="debug_reruns",
+        help_text="The issue this debug re-run was started from.",
+    )
+    approval_bypassed = models.BooleanField(
+        default=False, help_text="Approval was skipped because this is a debug re-run."
+    )
+
     code_used = models.JSONField(
         null=True,
         blank=True,

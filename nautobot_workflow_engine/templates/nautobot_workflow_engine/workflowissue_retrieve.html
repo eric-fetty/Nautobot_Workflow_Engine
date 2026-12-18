@@ -17,6 +17,23 @@
             <span aria-hidden="true" class="mdi mdi-code-json me-1"></span>Copy as JSON
         </button>
     </div>
+    {% if issue_can_replay_pack %}
+    <a class="btn btn-secondary" id="nwe-issue-replay-pack"
+       href="{% url 'plugins:nautobot_workflow_engine:workflowissue_replay_pack' pk=object.pk %}"
+       title="Download the workflow revision, redacted inputs, log excerpt and traceback as JSON">
+        <span aria-hidden="true" class="mdi mdi-download-outline me-1"></span>Download replay pack
+    </a>
+    {% endif %}
+    {% if not issue_debug_rerun_blocker %}
+    <form method="post" action="{% url 'plugins:nautobot_workflow_engine:workflowissue_debug_rerun' pk=object.pk %}" class="d-inline"
+          onsubmit="return confirm('Start a real debug re-run of {{ object.reference }}? The workflow runs again with the original inputs and repeats its side effects.{% if issue_approval_required %} Approval is skipped.{% endif %} It is blocked during a change freeze.');">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-secondary" id="nwe-issue-debug-rerun"
+                title="Run the workflow again with the original inputs and verbose Debug Log. Skips approval; respects the change freeze.">
+            <span aria-hidden="true" class="mdi mdi-bug-play-outline me-1"></span>Re-run with debug logging
+        </button>
+    </form>
+    {% endif %}
     {% if issue_can_assign_to_me %}
     <form method="post" action="{% url 'plugins:nautobot_workflow_engine:workflowissue_assign_to_me' pk=object.pk %}" class="d-inline">
         {% csrf_token %}
@@ -142,6 +159,19 @@
         <div class="card-body text-body-secondary">{{ issue_excerpt.reason }}</div>
     {% endif %}
 </div>
+{% if issue_debug_reruns %}
+<div class="card mb-3" id="nwe-issue-debug-reruns">
+    <div class="card-header"><strong>Debug re-runs</strong></div>
+    <ul class="list-group list-group-flush">
+        {% for rerun in issue_debug_reruns %}
+        <li class="list-group-item">
+            <a href="{{ rerun.get_absolute_url }}">Debug re-run {{ rerun.started|date:"Y-m-d H:i" }}</a>
+            <span class="text-body-secondary">&middot; {{ rerun.get_status_display }}{% if rerun.revision_number %} &middot; r{{ rerun.revision_number }}{% endif %}{% if rerun.requested_by %} &middot; {{ rerun.requested_by }}{% endif %}{% if rerun.approval_bypassed %} &middot; approval skipped{% endif %}</span>
+        </li>
+        {% endfor %}
+    </ul>
+</div>
+{% endif %}
 <div class="card mb-3" id="nwe-issue-timeline">
     <div class="card-header">
         <h2 class="h6 mb-0 d-inline"><strong>Activity</strong></h2>

@@ -68,6 +68,15 @@
     </header>
 
     {# ---------- Heads-up banners ---------- #}
+    {% if object.debug_logging %}
+    <div class="alert alert-info d-flex gap-3 align-items-start" role="status" id="nwe-run-debug-rerun">
+        <span aria-hidden="true" class="mdi mdi-bug-play-outline fs-4"></span>
+        <div>
+            <div class="fw-semibold">Debug re-run{% if object.issue %} of <a href="{{ object.issue.get_absolute_url }}">{{ object.issue.reference }}</a>{% endif %}{% if object.rerun_of %}, repeating <a href="{{ object.rerun_of.get_absolute_url }}">run {{ object.rerun_of.started|date:"Y-m-d H:i" }}</a>{% endif %}</div>
+            <div class="small">This run writes the verbose Debug Log.{% if object.approval_bypassed %} Approval was skipped for this debug re-run.{% endif %}</div>
+        </div>
+    </div>
+    {% endif %}
     <div id="post-action-warning"
          class="alert alert-warning"
          role="alert"
