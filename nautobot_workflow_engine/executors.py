@@ -20,6 +20,8 @@ import requests
 from django.core.serializers.json import DjangoJSONEncoder
 from django.utils import timezone
 from jinja2 import StrictUndefined, Undefined
+from jinja2.exceptions import SecurityError
+from jinja2.runtime import Context
 from jinja2.sandbox import ImmutableSandboxedEnvironment
 from nautobot.extras.choices import SecretsGroupAccessTypeChoices, SecretsGroupSecretTypeChoices
 from nautobot.extras.models import ExternalIntegration, SecretsGroupAssociation
@@ -660,8 +662,339 @@ def _limited_range(*args):
     return values
 
 
+# Django ORM internals a template never needs. Reaching one of these is how template injection
+# escalates from reading data to running SQL, so neither the objects nor anything that hands
+# one back is exposed.
+_DANGEROUS_TYPE_PATHS = (
+    ("django.db.models.sql.query", "Query"),
+    ("django.db.models.sql.compiler", "SQLCompiler"),
+    ("django.db.backends.base.base", "BaseDatabaseWrapper"),
+    ("django.db.backends.utils", "CursorWrapper"),
+    ("django.db.models.options", "Options"),
+    ("django.apps.registry", "Apps"),
+    ("django.db.utils", "ConnectionHandler"),
+    ("django.db.models.query", "RawQuerySet"),
+    ("django.apps.config", "AppConfig"),
+)
+_dangerous_types_cache = None
+
+# Read and navigation methods a template may call on a manager or queryset.
+_QUERYSET_SAFE_ATTRS = frozenset(
+    {
+        "aggregate",
+        "alias",
+        "all",
+        "annotate",
+        "contains",
+        "count",
+        "dates",
+        "datetimes",
+        "defer",
+        "difference",
+        "distinct",
+        "earliest",
+        "exclude",
+        "exists",
+        "explain",
+        "filter",
+        "first",
+        "get",
+        "intersection",
+        "iterator",
+        "last",
+        "latest",
+        "none",
+        "only",
+        "order_by",
+        "ordered",
+        "prefetch_related",
+        "reverse",
+        "select_related",
+        "union",
+        "values",
+        "values_list",
+    }
+)
+_queryset_stock_attrs_cache = None
+
+# Methods that change data, refused on any manager or queryset even if not marked alters_data.
+_QUERYSET_WRITE_ATTRS = frozenset(
+    {
+        "add",
+        "set",
+        "remove",
+        "clear",
+        "create",
+        "delete",
+        "update",
+        "save",
+        "get_or_create",
+        "update_or_create",
+        "bulk_create",
+        "bulk_update",
+    }
+)
+
+# ContentType methods that return another model's unrestricted manager or objects.
+_CONTENT_TYPE_PIVOT_ATTRS = frozenset({"model_class", "get_object_for_this_type", "get_all_objects_for_this_type"})
+
+# Projection methods that select every column when called without field names.
+_BARE_PROJECTION_ATTRS = frozenset({"values", "values_list"})
+
+# Methods whose positional string arguments are lookup paths (filters, ordering, projections).
+_LOOKUP_PATH_METHODS = frozenset(
+    {
+        "aggregate",
+        "alias",
+        "annotate",
+        "dates",
+        "datetimes",
+        "defer",
+        "distinct",
+        "earliest",
+        "filter",
+        "exclude",
+        "get",
+        "latest",
+        "only",
+        "order_by",
+        "values",
+        "values_list",
+    }
+)
+
+# Secret-bearing fields that their models do not declare in sensitive_fields.
+_EXTRA_SENSITIVE_FIELDS = {
+    "extras.secret": ("parameters",),
+    "extras.webhook": ("secret",),
+    "sessions.session": ("session_key", "session_data"),
+    "social_django.association": ("secret",),
+    "social_django.partial": ("token",),
+}
+# Used when a model does not declare sensitive_fields (older platform versions).
+_FALLBACK_SENSITIVE_FIELDS = {
+    "users.user": ("password",),
+    "users.token": ("key",),
+}
+_sensitive_names_cache = {}
+
+_LOOKUP_SEP = "__"
+_USER_IDENTITY_ATTRS = frozenset({"pk", "username", "email", "first_name", "last_name", "get_full_name"})
+_MAX_EXPRESSION_DEPTH = 32
+
+
+def _dangerous_types():
+    """Return ORM and interpreter types that templates must not reach."""
+    global _dangerous_types_cache
+    if _dangerous_types_cache is None:
+        import importlib
+        from types import ModuleType
+
+        found = [ModuleType]
+        for module_name, class_name in _DANGEROUS_TYPE_PATHS:
+            try:
+                found.append(getattr(importlib.import_module(module_name), class_name))
+            except (ImportError, AttributeError):
+                continue
+        _dangerous_types_cache = tuple(found)
+    return _dangerous_types_cache
+
+
+def _queryset_stock_attrs():
+    """Return every attribute name defined by Django's stock manager and queryset classes."""
+    global _queryset_stock_attrs_cache
+    if _queryset_stock_attrs_cache is None:
+        from django.db.models import Manager, QuerySet
+        from django.db.models.manager import BaseManager
+
+        _queryset_stock_attrs_cache = frozenset(dir(QuerySet)) | frozenset(dir(BaseManager)) | frozenset(dir(Manager))
+    return _queryset_stock_attrs_cache
+
+
+def _sensitive_field_names(model):
+    """Return the field names of ``model`` whose values a template must never read or probe."""
+    label = model._meta.label_lower
+    cached = _sensitive_names_cache.get(label)
+    if cached is not None:
+        return cached
+    declared = tuple(getattr(model, "sensitive_fields", ()) or ())
+    if not declared:
+        declared = _FALLBACK_SENSITIVE_FIELDS.get(label, ())
+    names = frozenset(declared) | frozenset(_EXTRA_SENSITIVE_FIELDS.get(label, ()))
+    _sensitive_names_cache[label] = names
+    return names
+
+
+def _check_lookup_path(model, lookup_path):
+    """Raise ``SecurityError`` when a lookup path reads or tests a sensitive field.
+
+    Walks ``a__b__c`` from ``model`` across relations. Filtering counts too: a prefix or pattern
+    lookup answers whether a row matches, which is enough to rebuild a value character by character.
+    """
+    from django.core.exceptions import FieldDoesNotExist
+    from jinja2.exceptions import SecurityError
+
+    if not isinstance(lookup_path, str) or model is None:
+        return
+    opts = model._meta
+    for part in lookup_path.lstrip("-").split(_LOOKUP_SEP):
+        if opts is None:
+            return
+        name = opts.pk.name if part == "pk" else part
+        try:
+            field = opts.get_field(name)
+        except (FieldDoesNotExist, AttributeError):
+            # A lookup or transform such as ``startswith``, or an unknown name Django will reject.
+            return
+        owner = getattr(field, "model", None) or opts.model
+        if name in _sensitive_field_names(owner):
+            raise SecurityError(f"{owner._meta.label}.{name} is a sensitive field and cannot be used in a template.")
+        related_model = getattr(field, "related_model", None)
+        opts = related_model._meta if related_model is not None else None
+
+
+def _check_expression(model, value, depth=0):
+    """Raise ``SecurityError`` when an expression, or a string naming a field, uses a sensitive field."""
+    from django.db.models import Q
+
+    if depth > _MAX_EXPRESSION_DEPTH or model is None:
+        return
+    if isinstance(value, str):
+        _check_lookup_path(model, value)
+        return
+    if isinstance(value, Q):
+        for child in value.children:
+            if isinstance(child, Q):
+                _check_expression(model, child, depth + 1)
+            elif isinstance(child, tuple) and child:
+                _check_lookup_path(model, child[0])
+                if len(child) > 1:
+                    _check_expression(model, child[1], depth + 1)
+        return
+    name = getattr(value, "name", None)
+    if isinstance(name, str) and type(value).__name__ in ("F", "OuterRef", "ResolvedOuterRef"):
+        _check_lookup_path(model, name)
+    sources = getattr(value, "get_source_expressions", None)
+    if callable(sources):
+        for source in sources():
+            if source is not None:
+                _check_expression(model, source, depth + 1)
+
+
+def _projection_model(owner):
+    """Return the model a manager or queryset yields rows of, or ``None``."""
+    from django.db.models import QuerySet
+    from django.db.models.manager import BaseManager
+
+    if isinstance(owner, QuerySet):
+        return owner.model
+    if isinstance(owner, BaseManager):
+        try:
+            return owner.get_queryset().model
+        except Exception:  # noqa: BLE001 - the call itself will raise the same error
+            return getattr(owner, "model", None)
+    return None
+
+
+def _check_queryset_call(func, args, kwargs):
+    """Check a manager or queryset method call for sensitive lookup paths."""
+    name = getattr(func, "__name__", "")
+    model = _projection_model(getattr(func, "__self__", None))
+    if model is None:
+        return
+    if name in _LOOKUP_PATH_METHODS:
+        for arg in args:
+            _check_expression(model, arg)
+    if name in ("filter", "exclude", "get"):
+        for key in kwargs:
+            _check_lookup_path(model, key)
+    for value in kwargs.values():
+        _check_expression(model, value)
+
+
+def _narrow_bare_projection(func, args):
+    """Name the non-sensitive columns when ``values()`` or ``values_list()`` is called with no fields.
+
+    A projection without field names returns every column as plain dicts or tuples, which no
+    attribute check can see afterwards.
+    """
+    if getattr(func, "__name__", "") not in _BARE_PROJECTION_ATTRS:
+        return args
+    if any(isinstance(arg, str) for arg in args):
+        return args
+    model = _projection_model(getattr(func, "__self__", None))
+    if model is None:
+        return args
+    sensitive = _sensitive_field_names(model)
+    if not sensitive:
+        return args
+    return tuple(field.name for field in model._meta.concrete_fields if field.name not in sensitive)
+
+
+def _check_read_by_name(func, args, kwargs):
+    """Refuse methods that read a field by name when that field, or the method itself, is sensitive."""
+    from jinja2.exceptions import SecurityError
+
+    name = getattr(func, "__name__", "")
+    owner = getattr(func, "__self__", None)
+    if name in ("get_sensitive_field", "with_sensitive_fields"):
+        raise SecurityError(f"{name}() opts in to sensitive field values and cannot be called from a template.")
+    if name == "serializable_value" and owner is not None:
+        field_name = args[0] if args else kwargs.get("field_name")
+        model = type(owner)
+        if isinstance(field_name, str) and hasattr(model, "_meta") and field_name in _sensitive_field_names(model):
+            raise SecurityError(f"{model._meta.label}.{field_name} is a sensitive field.")
+
+
+def _unwrap_proxy(obj):
+    """Return the model instance behind an ``ObjectProxy``, or ``obj`` itself."""
+    if isinstance(obj, ObjectProxy):
+        return obj._original_obj
+    return obj
+
+
+def _deny_sensitive_attribute(obj, attribute):
+    """Raise ``SecurityError`` when ``attribute`` names a sensitive field of the model ``obj``."""
+    from django.db.models import Model, QuerySet
+    from django.db.models.manager import BaseManager
+    from jinja2.exceptions import SecurityError
+
+    if not isinstance(attribute, str):
+        return
+    target = _unwrap_proxy(obj)
+    if attribute in ("get_sensitive_field", "with_sensitive_fields") and isinstance(
+        target, (Model, BaseManager, QuerySet)
+    ):
+        raise SecurityError(f"{attribute}() opts in to sensitive field values and cannot be used in a template.")
+    if isinstance(target, Model) and attribute in _sensitive_field_names(type(target)):
+        raise SecurityError(f"{type(target)._meta.label}.{attribute} is a sensitive field.")
+
+
+class WorkflowSandboxedContext(Context):
+    """Template context that checks every call, including calls made through ``Context.call`` directly."""
+
+    # Double-underscore names mirror Jinja's Context.call so a proxied keyword cannot collide.
+    def call(__self, __obj, *args, **kwargs):  # noqa: B902 - mirrors Jinja's signature
+        """Refuse unsafe calls and queryset calls that read or probe a sensitive field."""
+        environment = __self.environment
+        if getattr(environment, "sandboxed", False) and not environment.is_safe_callable(__obj):
+            raise SecurityError(f"{__obj!r} is not safely callable")
+        _check_read_by_name(__obj, args, kwargs)
+        _check_queryset_call(__obj, args, kwargs)
+        args = _narrow_bare_projection(__obj, args)
+        return super().call(__obj, *args, **kwargs)
+
+
 class WorkflowSandboxedEnvironment(ImmutableSandboxedEnvironment):
-    """Jinja environment that blocks attribute escapes and secret-bearing models."""
+    """Jinja environment that blocks attribute escapes, secret-bearing models, and sensitive fields.
+
+    Besides private attributes and secret-bearing models, it refuses reads and queryset lookups
+    of fields that hold credentials (password hashes, API token keys, secret parameters), including
+    lookups that reach those fields through related objects, and it keeps Django ORM internals
+    out of templates. Real runs and Preview run both render with this environment.
+    """
+
+    context_class = WorkflowSandboxedContext
 
     def __init__(self, *args, **kwargs):
         """Build the sandbox and install the capped range global."""
@@ -670,14 +1003,48 @@ class WorkflowSandboxedEnvironment(ImmutableSandboxedEnvironment):
         self.globals["range"] = _limited_range
 
     def is_safe_attribute(self, obj, attr, value):
-        """Reject private attributes, secrets, and every attribute of sensitive models."""
+        """Reject private attributes, secrets, sensitive models, and ORM internals."""
+        from django.contrib.contenttypes.models import ContentType
+        from django.db.models import Model, QuerySet
+        from django.db.models.manager import BaseManager
+
         if attr.startswith("_") or attr in _DENIED_ATTRIBUTES:
             return False
         if attr == "key" and _is_token(obj):
             return False
         if _is_sensitive_object(obj):
             return False
+        dangerous = _dangerous_types()
+        if isinstance(obj, dangerous) or isinstance(value, dangerous):
+            return False
+        if isinstance(obj, type) and issubclass(obj, Model):
+            return False
+        if isinstance(value, type) and issubclass(value, Model):
+            return False
+        if isinstance(obj, ContentType) and attr in _CONTENT_TYPE_PIVOT_ATTRS:
+            return False
+        if isinstance(obj, (BaseManager, QuerySet)):
+            if attr in _QUERYSET_WRITE_ATTRS:
+                return False
+            if attr in _queryset_stock_attrs() and attr not in _QUERYSET_SAFE_ATTRS:
+                return False
         return super().is_safe_attribute(obj, attr, value)
+
+    def is_safe_callable(self, obj):
+        """Refuse callables owned by ORM internals."""
+        if not super().is_safe_callable(obj):
+            return False
+        return not isinstance(getattr(obj, "__self__", None), _dangerous_types())
+
+    def getattr(self, obj, attribute):
+        """Refuse a sensitive field before Jinja resolves it (also covers the ``attr`` filter)."""
+        _deny_sensitive_attribute(obj, attribute)
+        return super().getattr(obj, attribute)
+
+    def getitem(self, obj, argument):
+        """Refuse a sensitive field reached by subscript (also covers ``map(attribute=...)``)."""
+        _deny_sensitive_attribute(obj, argument)
+        return super().getitem(obj, argument)
 
 
 class SafeUser(dict):
@@ -788,6 +1155,29 @@ def _alters_data(value):
     return bool(getattr(value, "alters_data", False))
 
 
+def _proxy_hides(original, name):
+    """Return True when ``name`` must stay hidden because the wrapped object holds secrets.
+
+    Jinja checks ``is_safe_attribute`` on the proxy, not on the wrapped object, so a picked user,
+    token, or secret would otherwise expose every attribute that is not on the denied list.
+    """
+    if isinstance(name, str) and hasattr(type(original), "_meta"):
+        if name in _sensitive_field_names(type(original)):
+            return True
+    if _is_user(original):
+        # A picked user shows the same identity fields as the ``user`` context variable.
+        return name not in _USER_IDENTITY_ATTRS
+    return _is_sensitive_object(original)
+
+
+def _is_user(obj):
+    """Return True when ``obj`` is a user account."""
+    for model in _sensitive_models():
+        if model._meta.label_lower == "users.user" and isinstance(obj, model):
+            return True
+    return False
+
+
 def _proxy_blocks(original, name):
     """Return True when a template must not reach ``name`` on the wrapped object.
 
@@ -835,6 +1225,9 @@ class ObjectProxy(dict):
             raise AttributeError(name)
         if name in self:
             return self[name]
+        _deny_sensitive_attribute(self._original_obj, name)
+        if _proxy_hides(self._original_obj, name):
+            raise AttributeError(name)
         if hasattr(self._original_obj, name):
             value = getattr(self._original_obj, name)
             if not _alters_data(value):
@@ -850,7 +1243,7 @@ class ObjectProxy(dict):
             return super().__getitem__(key)
         except KeyError:
             pass
-        if not _proxy_blocks(self._original_obj, key):
+        if not _proxy_blocks(self._original_obj, key) and not _proxy_hides(self._original_obj, key):
             try:
                 return self.__getattr__(key)
             except AttributeError:

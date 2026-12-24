@@ -6,7 +6,10 @@ Workflow scripts, helper modules, and custom Jinja filters execute Python in the
 Nautobot environment. Scripts and filters are trusted code that was reviewed in Git.
 Jinja templates in `when`, `with`, `extra_vars`, choice lists, and filter queries
 render in a sandbox that blocks private attributes, secret-bearing models, and
-methods that change data. Restrict who can build workflows and who can publish,
+methods that change data. The sandbox also refuses to read credential fields such as
+password hashes, API token keys, and secret parameters, and refuses queryset lookups,
+filters, ordering, and projections that reach those fields through related objects.
+The same sandbox is used by workflow runs and by the builder's Preview run. Restrict who can build workflows and who can publish,
 and review Git changes before use.
 Individual actions may have access beyond the permissions of the person launching
 the workflow, depending on the script and integration credentials.
