@@ -135,14 +135,18 @@
     "pre_actions": {
       "type": "array",
       "items": {
-        "oneOf": [
-          {
-            "$ref": "#/$defs/action"
-          },
-          {
-            "$ref": "#/$defs/action_block"
-          }
-        ]
+        "if": {
+          "type": "object",
+          "required": [
+            "block"
+          ]
+        },
+        "then": {
+          "$ref": "#/$defs/action_block"
+        },
+        "else": {
+          "$ref": "#/$defs/action"
+        }
       },
       "title": "Pre-actions",
       "x-aliases": [
@@ -162,14 +166,18 @@
     "actions": {
       "type": "array",
       "items": {
-        "oneOf": [
-          {
-            "$ref": "#/$defs/action"
-          },
-          {
-            "$ref": "#/$defs/action_block"
-          }
-        ]
+        "if": {
+          "type": "object",
+          "required": [
+            "block"
+          ]
+        },
+        "then": {
+          "$ref": "#/$defs/action_block"
+        },
+        "else": {
+          "$ref": "#/$defs/action"
+        }
       },
       "title": "Actions",
       "x-aliases": [
@@ -188,14 +196,18 @@
     "post_actions": {
       "type": "array",
       "items": {
-        "oneOf": [
-          {
-            "$ref": "#/$defs/action"
-          },
-          {
-            "$ref": "#/$defs/action_block"
-          }
-        ]
+        "if": {
+          "type": "object",
+          "required": [
+            "block"
+          ]
+        },
+        "then": {
+          "$ref": "#/$defs/action_block"
+        },
+        "else": {
+          "$ref": "#/$defs/action"
+        }
       },
       "title": "Post-actions",
       "x-aliases": [
