@@ -68,19 +68,44 @@ def _fold_phase_aliases(data):
                 data.pop(alias, None)
 
 
-def is_input_section(item):
-    """True when an entry in inputs is a section header rather than an input field."""
-    return isinstance(item, dict) and "section" in item and "key" not in item
+def is_input_group(item):
+    """True when an entry in inputs is a group container rather than an input field."""
+    return isinstance(item, dict) and "group" in item and "key" not in item
+
+
+def iter_inputs(items):
+    """Yield (input_dict, group_name, group_when, pointer) for top-level and grouped inputs."""
+    for index, item in enumerate(items or []):
+        if not isinstance(item, dict):
+            continue
+        if is_input_group(item):
+            group_name = str(item.get("group") or "").strip()
+            group_when = item.get("when") if item.get("when") not in (None, "") else None
+            children = item.get("inputs")
+            if isinstance(children, list):
+                for child_idx, child in enumerate(children):
+                    if isinstance(child, dict) and not is_input_group(child):
+                        yield child, group_name, group_when, f"/inputs/{index}/inputs/{child_idx}"
+            continue
+        yield item, "", None, f"/inputs/{index}"
 
 
 def _normalize_input(item):
-    if is_input_section(item):
-        built = {"section": str(item.get("section") or "").strip()}
+    if is_input_group(item):
+        built = {"group": str(item.get("group") or "").strip()}
         when = item.get("when")
         if is_structured(when):
             built["when"] = order_condition(when)
         elif isinstance(when, str) and when.strip():
             built["when"] = when.strip()
+        raw_children = item.get("inputs")
+        if isinstance(raw_children, list):
+            built["inputs"] = [
+                _normalize_input(child) if isinstance(child, dict) and not is_input_group(child) else child
+                for child in raw_children
+            ]
+        else:
+            built["inputs"] = [] if raw_children is None else raw_children
         return built
     built = dict(item)
     built.pop("preserved", None)

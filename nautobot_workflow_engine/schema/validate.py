@@ -8,7 +8,7 @@ from ..conditions import is_structured, validate_condition
 from ..timezones import is_valid_timezone
 from . import ACTION_TYPES, PHASE_YAML_KEYS, TEMPLATE_SOURCE_LIMIT, load_schema
 from .errors import FieldError
-from .normalize import is_input_section
+from .normalize import is_input_group
 from .policy import script_path_allowed
 
 # Every code validate() can emit. Tests cover each one.
@@ -183,27 +183,27 @@ def _semantic(definition, errors, *, repo, enforce_policy, check_scripts):
                 FieldError(f"/inputs/{index}", "invalid_type", "Each input must be an object.", section="inputs")
             )
             continue
-        if is_input_section(item):
-            title = str(item.get("section") or "").strip()
+        if is_input_group(item):
+            title = str(item.get("group") or "").strip()
             if not title:
                 errors.append(
                     FieldError(
-                        f"/inputs/{index}/section",
+                        f"/inputs/{index}/group",
                         "min_length",
-                        "Give the section a heading.",
+                        "Give the group a heading.",
                         section="inputs",
-                        field_label="Section",
+                        field_label="Group",
                     )
                 )
             elif len(title) > 120:
                 errors.append(
                     FieldError(
-                        f"/inputs/{index}/section",
+                        f"/inputs/{index}/group",
                         "max_length",
-                        "Section heading must be 120 characters or fewer.",
+                        "Group heading must be 120 characters or fewer.",
                         section="inputs",
                         item=title[:40],
-                        field_label="Section",
+                        field_label="Group",
                     )
                 )
             when = item.get("when")
@@ -213,9 +213,9 @@ def _semantic(definition, errors, *, repo, enforce_policy, check_scripts):
                         FieldError(
                             f"/inputs/{index}/when",
                             cond_err.get("code") or "condition_var",
-                            cond_err.get("message") or "Invalid section condition.",
+                            cond_err.get("message") or "Invalid group condition.",
                             section="inputs",
-                            item=title or f"Section {index + 1}",
+                            item=title or f"Group {index + 1}",
                             field_label="Condition",
                         )
                     )
@@ -224,12 +224,63 @@ def _semantic(definition, errors, *, repo, enforce_policy, check_scripts):
                         FieldError(
                             f"/inputs/{index}/when",
                             "condition_var",
-                            "Input section conditions can only reference workflow inputs, not step results.",
+                            "Input group conditions can only reference workflow inputs, not step results.",
                             section="inputs",
-                            item=title or f"Section {index + 1}",
+                            item=title or f"Group {index + 1}",
                             field_label="Condition",
                         )
                     )
+            children = item.get("inputs")
+            if children is not None and not isinstance(children, list):
+                errors.append(
+                    FieldError(
+                        f"/inputs/{index}/inputs",
+                        "invalid_type",
+                        "Group inputs must be a list.",
+                        section="inputs",
+                        item=title or f"Group {index + 1}",
+                        field_label="Inputs",
+                    )
+                )
+            elif isinstance(children, list):
+                for child_idx, child in enumerate(children):
+                    if not isinstance(child, dict):
+                        errors.append(
+                            FieldError(
+                                f"/inputs/{index}/inputs/{child_idx}",
+                                "invalid_type",
+                                "Each input must be an object.",
+                                section="inputs",
+                                item=title or f"Group {index + 1}",
+                            )
+                        )
+                        continue
+                    if is_input_group(child):
+                        errors.append(
+                            FieldError(
+                                f"/inputs/{index}/inputs/{child_idx}/group",
+                                "invalid_nesting",
+                                "Input groups cannot be nested inside another group.",
+                                section="inputs",
+                                item=title or f"Group {index + 1}",
+                                field_label="Group",
+                            )
+                        )
+                        continue
+                    child_key = child.get("key") or ""
+                    if child_key:
+                        if child_key in seen:
+                            errors.append(
+                                FieldError(
+                                    f"/inputs/{index}/inputs/{child_idx}/key",
+                                    "duplicate",
+                                    f"Duplicate input key '{child_key}'.",
+                                    section="inputs",
+                                    item=child.get("label") or child_key,
+                                    field_label="Key",
+                                )
+                            )
+                        seen.add(child_key)
             continue
         key = item.get("key") or ""
         if key:

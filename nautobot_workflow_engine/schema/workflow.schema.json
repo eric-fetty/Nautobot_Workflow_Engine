@@ -112,11 +112,11 @@
         "if": {
           "type": "object",
           "required": [
-            "section"
+            "group"
           ]
         },
         "then": {
-          "$ref": "#/$defs/input_section"
+          "$ref": "#/$defs/input_group"
         },
         "else": {
           "$ref": "#/$defs/input"
@@ -1062,18 +1062,18 @@
         "code": false
       }
     },
-    "input_section": {
+    "input_group": {
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "section"
+        "group"
       ],
       "properties": {
-        "section": {
+        "group": {
           "type": "string",
           "minLength": 1,
           "maxLength": 120,
-          "title": "Section heading"
+          "title": "Group heading"
         },
         "when": {
           "oneOf": [
@@ -1083,10 +1083,17 @@
             },
             {
               "type": "object",
-              "description": "A structured condition. Its full spec is condition.schema.json (docs: Conditions)."
+              "additionalProperties": true
             }
           ],
-          "title": "Show section when"
+          "title": "Show group when"
+        },
+        "inputs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/input"
+          },
+          "title": "Grouped inputs"
         }
       }
     }

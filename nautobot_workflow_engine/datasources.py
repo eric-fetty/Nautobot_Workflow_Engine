@@ -229,9 +229,9 @@ def _validate_persisted_definition(data, source_repo):
                     raise ValueError(f"[Workflow {key}] Script not found in repository: {script_path}")
             elif act.get("type") != "awx":
                 raise ValueError(f"[Workflow {key}] Unsupported action type in phase '{phase}': {act.get('type')}")
-    for ip in data.get("inputs", []) or []:
-        if not isinstance(ip, dict):
-            continue
+    from nautobot_workflow_engine.schema.normalize import iter_inputs
+
+    for ip, _grp, _gwhen, _ptr in iter_inputs(data.get("inputs", []) or []):
         if ip.get("type") in ("object", "multiobject") and ip.get("model"):
             app_label, model = str(ip["model"]).split(".", 1)
             try:
@@ -315,15 +315,9 @@ def _apply_definition(
         wf = workflow
     reconcile_approval_definition(wf, job_result=job_result)
     wf.inputs.all().delete()
-    from nautobot_workflow_engine.schema.normalize import is_input_section
+    from nautobot_workflow_engine.schema.normalize import iter_inputs
 
-    current_section = ""
-    current_section_when = None
-    for order, ip in enumerate(data.get("inputs", []) or [], start=1):
-        if is_input_section(ip):
-            current_section = str(ip.get("section") or "").strip()
-            current_section_when = ip.get("when") if ip.get("when") not in (None, "") else None
-            continue
+    for order, (ip, current_group, current_group_when, _ptr) in enumerate(iter_inputs(data.get("inputs", []) or []), start=1):
         ct = None
         if ip.get("type") in ("object", "multiobject") and ip.get("model"):
             app_label, model = ip["model"].split(".")
@@ -359,8 +353,8 @@ def _apply_definition(
             choices=ip.get("choices"),
             columns=ip.get("columns"),
             visible_when=ip.get("show_if"),
-            section=current_section,
-            section_when=current_section_when,
+            group=current_group,
+            group_when=current_group_when,
             validators=validators,
             help_text=ip.get("help_text") or "",
             placeholder=ip.get("placeholder") or "",

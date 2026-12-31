@@ -107,16 +107,16 @@ def _has_jinja(value):
     return "{{" in text or "{%" in text
 
 
-def _section_when_spec(section_when):
-    if section_when in (None, "", {}):
+def _group_when_spec(group_when):
+    if group_when in (None, "", {}):
         return None
-    if is_structured(section_when):
-        return {"kind": "condition", "tree": section_when}
-    if isinstance(section_when, str) and section_when.strip():
-        parsed = parse_condition(section_when.strip())
+    if is_structured(group_when):
+        return {"kind": "condition", "tree": group_when}
+    if isinstance(group_when, str) and group_when.strip():
+        parsed = parse_condition(group_when.strip())
         if parsed is not None:
             return {"kind": "condition", "tree": parsed}
-        return _show_if(section_when)
+        return _show_if(group_when)
     return None
 
 
@@ -156,8 +156,8 @@ def field_spec(wi):
         "placeholder": getattr(wi, "placeholder", "") or "",
         "depends_on": _depends(wi.depends_on),
         "show_if": _show_if(wi.visible_when),
-        "section": getattr(wi, "section", "") or "",
-        "section_when": _section_when_spec(getattr(wi, "section_when", None)),
+        "group": getattr(wi, "group", "") or "",
+        "group_when": _group_when_spec(getattr(wi, "group_when", None)),
         "validators": wi.validators if isinstance(wi.validators, list) else [],
     }
     if input_type == "integer":
