@@ -1906,3 +1906,29 @@ body.nwe-studio-body #header > .container-fluid {
 .nwe-cond-advanced {
     cursor: help;
 }
+
+/* ---------- smart dependent-choice suggestion ---------- */
+.nwe-suggest {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    margin-bottom: 0.65rem;
+    padding: 0.5rem 0.65rem;
+    border: 1px solid var(--nwe-accent-line);
+    border-radius: var(--nwe-radius);
+    background: var(--nwe-surface);
+    color: var(--bs-body-color);
+    font-size: 0.84rem;
+}
+
+.nwe-suggest > .mdi {
+    color: var(--nwe-accent-text);
+    font-size: 1rem;
+    flex: none;
+}
+
+.nwe-suggest-text {
+    flex: 1 1 12rem;
+    min-width: 0;
+}
