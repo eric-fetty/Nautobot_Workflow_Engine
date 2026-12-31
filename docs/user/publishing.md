@@ -20,6 +20,8 @@ The button reads **Publish** for a workflow that was never published and **Publi
 
 Without the *Publish workflows* permission the panel is **Request publish**: your draft keeps saving, and **Copy link** gives you a link to send to someone who can publish.
 
+**Manual effort per run (minutes)** must be a positive whole number before you can publish from the builder. Workflows managed directly in Git YAML may still omit `manual_duration_minutes`.
+
 ## Versions
 
 Open **Versions** from the **⋯** menu.

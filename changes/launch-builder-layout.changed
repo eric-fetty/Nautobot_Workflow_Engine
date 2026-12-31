@@ -1,1 +1,1 @@
-Made the workflow launch form use wide screens cleanly with a responsive two-column field layout, and improved workflow builder spacing, container-query field collapsing, and an optional collapsible preview pane.
+Made the workflow launch form use wide screens cleanly with a responsive two-column field layout; updated the workflow builder with modal editors for inputs and steps, a unified Issues modal with click-through, a sticky collapsible and resizable preview pane, and required Manual effort per run (minutes) on builder publish.
