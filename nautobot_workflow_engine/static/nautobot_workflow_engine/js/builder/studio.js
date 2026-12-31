@@ -74,7 +74,6 @@ const state = {
     serverErrors: [],
     rulesOpen: {},
     ruleSamples: {},
-    dismissedSuggestions: new Set(),
     note: "",
     enableOnPublish: true,
     gitStatus: config.git_status || "",
@@ -1243,7 +1242,7 @@ function filterEditor(input, index) {
     const noun = (model ? model.label : "object").toLowerCase();
     scheduleCount(index);
     const waits = (input.filter_rows || []).filter((row) => row.source === "input" && row.input).map((row) => inputByKey(row.input)?.label || row.input);
-    const suggestion = findInputSuggestion(payload.inputs, index, state.modelFields, state.dismissedSuggestions);
+    const suggestion = findInputSuggestion(payload.inputs, index, state.modelFields);
     return h("div", { class: "nwe-filter" }, [
         h("div", { class: "d-flex align-items-center mb-2" }, [
             h("div", { class: "form-label m-0", text: `Only offer ${noun}s where…` }),
@@ -1279,14 +1278,6 @@ function filterEditor(input, index) {
                             "data-op": suggestion.op,
                             text: "Link",
                         }),
-                        h("button", {
-                            type: "button",
-                            class: "nwe-iconbtn",
-                            "data-action": "dismiss-suggestion",
-                            "data-suggestion-id": suggestion.id,
-                            title: "Dismiss suggestion",
-                            "aria-label": "Dismiss suggestion",
-                        }, [icon("close")]),
                     ])
                     : null,
                 ...(input.filter_rows || []).map((row, rowIndex) => filterRow(input, index, row, rowIndex)),
@@ -3658,9 +3649,6 @@ app.addEventListener("click", (event) => {
             touch();
             scheduleCount(idx);
         }
-    } else if (action === "dismiss-suggestion") {
-        if (node.dataset.suggestionId) state.dismissedSuggestions.add(node.dataset.suggestionId);
-        renderEditor();
     } else if (action === "add-filter") {
         const input = payload.inputs[Number(node.dataset.index)];
         input.filter_rows.push({ field: "", op: "is", source: "value", input: "", value: "" });

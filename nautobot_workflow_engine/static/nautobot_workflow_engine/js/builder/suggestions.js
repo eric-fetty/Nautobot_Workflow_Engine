@@ -3,21 +3,18 @@
  *
  * Inspects earlier object inputs and the current model's filterable foreign keys
  * (from filter_fields_for_model) to offer at most one subtle inline suggestion.
+ * Evaluates live from the current inputs list with no dismissal cache.
  */
 
 function normModel(model) {
     return String(model || "").trim().toLowerCase();
 }
 
-export function suggestionId(input, index, fieldKey, parentKey) {
-    return `${input && input.key ? input.key : index}:${fieldKey}:${parentKey}`;
-}
-
 /**
  * Return at most one suggestion linking `inputs[index]` to a preceding object input,
- * or null when no real relationship exists, a filter is already present, or dismissed.
+ * or null when no real relationship exists or a filter is already present.
  */
-export function findInputSuggestion(inputs, index, modelFields, dismissed = new Set()) {
+export function findInputSuggestion(inputs, index, modelFields) {
     const list = Array.isArray(inputs) ? inputs : [];
     const input = list[index];
     if (!input || (input.type !== "object" && input.type !== "multiobject")) return null;
@@ -41,11 +38,7 @@ export function findInputSuggestion(inputs, index, modelFields, dismissed = new 
         const match = relFields.find((field) => !usedFields.has(field.key) && normModel(field.related_model) === targetModel);
         if (!match) continue;
 
-        const id = suggestionId(input, index, match.key, earlier.key);
-        if (dismissed && typeof dismissed.has === "function" && dismissed.has(id)) continue;
-
         return {
-            id,
             fieldKey: match.key,
             fieldLabel: match.label || match.key,
             parentKey: earlier.key,

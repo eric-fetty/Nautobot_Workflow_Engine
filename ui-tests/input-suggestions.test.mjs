@@ -48,13 +48,13 @@ test("prefers the closest preceding matching object input", () => {
     assert.equal(s.parentKey, "site_b");
 });
 
-test("returns null when already filtered, in jinja mode, or dismissed", () => {
+test("returns null when already filtered or in jinja mode, and re-evaluates live after delete and re-add", () => {
     const inputs = [
         { key: "device", label: "Device", type: "object", model: "dcim.device", filter_rows: [] },
         { key: "interface", label: "Interface", type: "object", model: "dcim.interface", filter_rows: [] },
     ];
     const s = findInputSuggestion(inputs, 1, MODEL_FIELDS);
-    assert.equal(findInputSuggestion(inputs, 1, MODEL_FIELDS, new Set([s.id])), null);
+    assert.ok(s);
 
     inputs[1].filter_mode = "jinja";
     assert.equal(findInputSuggestion(inputs, 1, MODEL_FIELDS), null);
@@ -64,4 +64,11 @@ test("returns null when already filtered, in jinja mode, or dismissed", () => {
     assert.deepEqual(inputs[1].depends_on, ["device"]);
     assert.equal(inputs[1].filter_rows.length, 1);
     assert.equal(findInputSuggestion(inputs, 1, MODEL_FIELDS), null);
+
+    // Deleting and re-adding the input immediately restores the live suggestion
+    inputs.pop();
+    inputs.push({ key: "interface", label: "Interface", type: "object", model: "dcim.interface", filter_rows: [] });
+    const readded = findInputSuggestion(inputs, 1, MODEL_FIELDS);
+    assert.ok(readded);
+    assert.equal(readded.parentKey, "device");
 });
