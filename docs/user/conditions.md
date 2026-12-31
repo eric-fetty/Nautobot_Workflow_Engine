@@ -436,3 +436,7 @@ The machine-readable spec is `nautobot_workflow_engine/schema/condition.schema.j
 [Preview run](preview_run.md) follows every condition with the values in the Launch form preview and says why a step would be skipped. When a condition depends on an earlier step's output, it says that the outcome can only be known in a real run.
 
 The builder refuses a condition that tests its own step or a later step.
+
+## Choice and object value pickers
+
+When a visual condition references a choice input or a Nautobot object input, the value control switches to a picker of that field's real options. For object inputs with **Allow "Create new"** enabled, select **+ Create new** (which stores `__create__` in YAML) or choose **is set** / **is empty**.
