@@ -2517,21 +2517,6 @@ class WorkflowBuilderView(ObjectPermissionRequiredMixin, TemplateView):
                     )
                     saved = workflow
             else:
-                manual = definition.get("manual_duration_minutes")
-                if manual is None or isinstance(manual, bool) or not isinstance(manual, int) or manual <= 0:
-                    return self._render(
-                        workflow,
-                        payload,
-                        [
-                            {
-                                "path": "manual_duration_minutes",
-                                "pointer": "/manual_duration_minutes",
-                                "message": "Manual effort per run is required and must be a positive whole number.",
-                            }
-                        ],
-                        is_edit=bool(key),
-                        status=400,
-                    )
                 saved, _revision = publish(
                     user=request.user,
                     workflow=workflow,

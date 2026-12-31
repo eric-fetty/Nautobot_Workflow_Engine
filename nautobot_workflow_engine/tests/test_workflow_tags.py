@@ -425,9 +425,9 @@ class WorkflowTagGitSyncTestCase(TestCase):
         from nautobot_workflow_engine.views import _builder_config
 
         user = User.objects.create(username="cat-builder", is_superuser=True)
-        Workflow.objects.create(key="wf-cat-a", name="WF A", category="Switching", enabled=True)
-        Workflow.objects.create(key="wf-cat-b", name="WF B", category="Routing", enabled=True)
-        Workflow.objects.create(key="wf-cat-dup", name="WF Dup", category="Switching", enabled=True)
+        Workflow.objects.create(key="wf-cat-a", name="WF A", category="Switching", enabled=True, raw_definition={})
+        Workflow.objects.create(key="wf-cat-b", name="WF B", category="Routing", enabled=True, raw_definition={})
+        Workflow.objects.create(key="wf-cat-dup", name="WF Dup", category="Switching", enabled=True, raw_definition={})
         request = SimpleNamespace(user=user, META={}, COOKIES={})
         with patch("nautobot_workflow_engine.views.get_token", return_value="t"):
             config = _builder_config(request, {"tags": []}, workflow=None, is_edit=False)
