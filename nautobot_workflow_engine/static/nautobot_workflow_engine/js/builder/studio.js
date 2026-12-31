@@ -2803,7 +2803,7 @@ function condStore(action, tree) {
 }
 
 function condEdit(phase, index, change, rerender = true) {
-    const action = payload.actions[phase] && payload.actions[phase][index];
+    const action = resolveStepRef(phase, index)?.action;
     if (!action) return;
     const tree = condTree(action);
     if (!tree) return;
@@ -3824,7 +3824,7 @@ app.addEventListener("input", (event) => {
         return;
     }
     if (target.dataset.cond) {
-        applyCondPart(target.dataset.phase, Number(target.dataset.index), target.dataset.condPath, target.dataset.cond, target.value, target.tagName === "SELECT");
+        applyCondPart(target.dataset.phase, target.dataset.index, target.dataset.condPath, target.dataset.cond, target.value, target.tagName === "SELECT");
         return;
     }
     if (target.dataset.paramFixed && target.tagName === "INPUT") {
@@ -3835,7 +3835,7 @@ app.addEventListener("input", (event) => {
         map[key] = fixedValue(target.value, decl && decl.type, map[key]);
         action._modes = { ...(action._modes || {}), [key]: "fixed" };
         touch();
-        paintStepSummary(target.dataset.phase, Number(target.dataset.index));
+        paintStepSummary(target.dataset.phase, target.dataset.index);
         return;
     }
     if (target.dataset.varVal) {
@@ -4022,18 +4022,18 @@ app.addEventListener("change", (event) => {
         return;
     }
     if (target.dataset.cond) {
-        applyCondPart(target.dataset.phase, Number(target.dataset.index), target.dataset.condPath, target.dataset.cond, target.value, true);
+        applyCondPart(target.dataset.phase, target.dataset.index, target.dataset.condPath, target.dataset.cond, target.value, true);
         return;
     }
     if (target.dataset.condChip !== undefined) {
         const path = target.dataset.condChip;
         const boxes = Array.from(app.querySelectorAll(`[data-cond-chip="${CSS.escape(path)}"][data-phase="${target.dataset.phase}"][data-index="${target.dataset.index}"]`));
-        applyCondPart(target.dataset.phase, Number(target.dataset.index), path, "value", boxes.filter((box) => box.checked).map((box) => box.value).join(", "), true);
+        applyCondPart(target.dataset.phase, target.dataset.index, path, "value", boxes.filter((box) => box.checked).map((box) => box.value).join(", "), true);
         return;
     }
     if (target.dataset.paramInput || target.dataset.paramAttr || (target.dataset.paramFixed && target.tagName === "SELECT")) {
         const phase = target.dataset.phase;
-        const index = Number(target.dataset.index);
+        const index = target.dataset.index;
         const action = payload.actions[phase][index];
         const key = target.dataset.paramKey;
         const map = varBucket(action);
