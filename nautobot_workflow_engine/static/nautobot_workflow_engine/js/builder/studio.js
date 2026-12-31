@@ -65,6 +65,7 @@ const state = {
     openInput: 0,
     openStep: "",
     previewTab: "form",
+    previewHidden: false,
     dirty: false,
     save: config.draft_at ? "saved" : "",
     savedAt: config.draft_at ? Date.parse(config.draft_at) : 0,
@@ -639,6 +640,9 @@ function renderHeader() {
                 ])
                 : h("span", { class: "nwe-synced" }, [icon(git.icon || "cloud-check-outline"), git.text]),
             switchRow({ "data-action": "enabled", checked: payload.enabled, disabled: !config.published_number || config.read_only }, "Enabled"),
+            state.previewHidden
+                ? h("button", { type: "button", class: "btn btn-sm nwe-btn", "data-action": "toggle-preview", "aria-label": "Show preview pane" }, [icon("dock-right"), "Show preview"])
+                : null,
             h("div", { class: "nwe-seg", role: "group", "aria-label": "Editor" }, [
                 h("button", { type: "button", class: state.yaml ? "" : "on", "data-action": "mode", "data-mode": "visual" }, [icon("view-dashboard-outline"), "Visual"]),
                 h("button", { type: "button", class: state.yaml ? "on" : "", "data-action": "mode", "data-mode": "yaml" }, [icon("code-tags"), "YAML"]),
@@ -2955,15 +2959,24 @@ function yamlView() {
 }
 
 function renderPreview() {
+    const panes = document.querySelector(".nwe-panes");
+    if (panes) panes.classList.toggle("preview-hidden", state.previewHidden);
     const host = document.getElementById("studio-preview");
+    if (state.previewHidden) {
+        host.replaceChildren();
+        return;
+    }
     const tab = state.previewTab;
     host.replaceChildren(
         h("div", { class: "nwe-preview-card" }, [
             h("div", { class: "nwe-preview-bar" }, [
                 h("span", { class: "nwe-kicker", text: "Preview" }),
-                h("div", { class: "nwe-seg" }, [
-                    h("button", { type: "button", class: tab === "form" ? "on" : "", "data-action": "preview-tab", "data-tab": "form", text: "Launch form" }),
-                    h("button", { type: "button", class: tab === "plan" ? "on" : "", "data-action": "preview-tab", "data-tab": "plan", text: "What runs" }),
+                h("div", { class: "d-flex align-items-center gap-1" }, [
+                    h("div", { class: "nwe-seg" }, [
+                        h("button", { type: "button", class: tab === "form" ? "on" : "", "data-action": "preview-tab", "data-tab": "form", text: "Launch form" }),
+                        h("button", { type: "button", class: tab === "plan" ? "on" : "", "data-action": "preview-tab", "data-tab": "plan", text: "What runs" }),
+                    ]),
+                    h("button", { type: "button", class: "nwe-iconbtn", "data-action": "toggle-preview", title: "Hide preview", "aria-label": "Hide preview pane" }, [icon("chevron-double-right")]),
                 ]),
             ]),
             h("div", { class: "nwe-preview-body" }, [
@@ -3818,6 +3831,10 @@ app.addEventListener("click", (event) => {
         });
     } else if (action === "preview-tab") {
         state.previewTab = node.dataset.tab;
+        renderPreview();
+    } else if (action === "toggle-preview") {
+        state.previewHidden = !state.previewHidden;
+        renderHeader();
         renderPreview();
     } else if (action === "publish") {
         doPublish();

@@ -43,13 +43,38 @@ body.nwe-studio-body #header > .container-fluid {
 
 .nwe-panes {
     display: grid;
-    grid-template-columns: 15rem minmax(0, 1fr) 21rem;
-    gap: 1.25rem;
+    grid-template-columns: minmax(12.5rem, 14rem) minmax(0, 1fr) minmax(19rem, 23.5rem);
+    gap: 1.35rem;
     align-items: start;
 }
 
-@media (max-width: 1200px) {
+.nwe-panes.preview-hidden {
+    grid-template-columns: minmax(12.5rem, 14rem) minmax(0, 1fr);
+}
+
+.nwe-panes.preview-hidden #studio-preview {
+    display: none;
+}
+
+#studio-editor {
+    container-type: inline-size;
+    min-width: 0;
+}
+
+@media (max-width: 1360px) {
     .nwe-panes {
+        grid-template-columns: 12rem minmax(0, 1fr) 18.5rem;
+        gap: 1rem;
+    }
+
+    .nwe-panes.preview-hidden {
+        grid-template-columns: 12rem minmax(0, 1fr);
+    }
+}
+
+@media (max-width: 1100px) {
+    .nwe-panes,
+    .nwe-panes.preview-hidden {
         grid-template-columns: minmax(0, 1fr);
     }
 
@@ -376,7 +401,7 @@ body.nwe-studio-body #header > .container-fluid {
 }
 
 .nwe-sub {
-    margin: 0 0 0.9rem;
+    margin: 0 0 1.05rem;
     color: var(--nwe-muted);
 }
 
@@ -390,11 +415,11 @@ body.nwe-studio-body #header > .container-fluid {
 
 .nwe-card,
 .nwe-in {
-    margin-bottom: 0.75rem;
+    margin-bottom: 0.9rem;
     border: 1px solid var(--nwe-line);
     border-radius: var(--nwe-radius-lg);
     background: var(--nwe-surface);
-    padding: 1rem 1.1rem;
+    padding: 1.15rem 1.25rem;
     box-shadow: var(--nwe-shadow);
 }
 
@@ -411,7 +436,14 @@ body.nwe-studio-body #header > .container-fluid {
 .nwe-grid {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 1rem 1.1rem;
+    gap: 1rem 1.2rem;
+}
+
+@container (max-width: 34rem) {
+    .nwe-grid,
+    .nwe-behav {
+        grid-template-columns: minmax(0, 1fr);
+    }
 }
 
 .nwe-span {
@@ -485,7 +517,7 @@ body.nwe-studio-body #header > .container-fluid {
 
 /* ---------- inputs list ---------- */
 .nwe-in {
-    padding: 0.7rem 0.8rem;
+    padding: 0.85rem 1rem;
 }
 
 .nwe-in.open,
@@ -560,8 +592,8 @@ body.nwe-studio-body #header > .container-fluid {
 
 .nwe-in-body,
 .nwe-step-body {
-    margin-top: 0.8rem;
-    padding-top: 1rem;
+    margin-top: 0.9rem;
+    padding-top: 1.05rem;
     border-top: 1px solid var(--nwe-line-soft);
 }
 

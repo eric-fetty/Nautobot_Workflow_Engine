@@ -1,0 +1,1 @@
+Made the workflow launch form use wide screens cleanly with a responsive two-column field layout, and improved workflow builder spacing, container-query field collapsing, and an optional collapsible preview pane.
