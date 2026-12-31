@@ -268,6 +268,21 @@ def _is_visible(row, values, user=None):
     for dep in row.depends_on or []:
         if not values.get(dep):
             return False
+    group_when = getattr(row, "group_when", None)
+    if group_when not in (None, "", {}):
+        from .executors import SafeUser
+
+        expr = when_to_jinja(group_when)
+        if expr:
+            context = {"inputs": values or {}}
+            if user is not None and getattr(user, "is_authenticated", False):
+                context["user"] = SafeUser.from_user(user)
+            try:
+                rendered = _render(expr, context)
+            except Exception:
+                return False
+            if str(rendered or "").strip().lower() in ("", "false", "none", "0", "no"):
+                return False
     visible_when = row.visible_when
     if isinstance(visible_when, str) and visible_when.strip():
         from .executors import SafeUser
