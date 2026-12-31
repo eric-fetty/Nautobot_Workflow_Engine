@@ -23,3 +23,17 @@ test("evaluateCondition supports input group visibility rules", () => {
     assert.equal(evaluateCondition(anyRule, { role: "edge", override: false }), true);
     assert.equal(evaluateCondition(anyRule, { role: "access", override: true }), true);
 });
+
+import fs from "node:fs";
+import path from "node:path";
+
+test("studio.js defines all input-group helpers it calls and has no stale isInputSection refs", () => {
+    const src = fs.readFileSync(
+        path.resolve("nautobot_workflow_engine/static/nautobot_workflow_engine/js/builder/studio.js"),
+        "utf8",
+    );
+    assert.ok(src.includes("function isInputGroup("), "isInputGroup must be defined");
+    assert.ok(src.includes("function allInputs("), "allInputs must be defined");
+    assert.ok(src.includes("function resolveInputRef("), "resolveInputRef must be defined");
+    assert.equal(src.includes("isInputSection"), false, "stale isInputSection reference found");
+});

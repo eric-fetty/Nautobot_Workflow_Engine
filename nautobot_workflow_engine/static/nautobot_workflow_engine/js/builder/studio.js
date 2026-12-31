@@ -16,16 +16,52 @@ payload.inputs = payload.inputs || [];
 payload.tags = Array.isArray(payload.tags) ? payload.tags : [];
 payload.actions = payload.actions || { pre: [], main: [], post: [] };
 payload.schedule = payload.schedule || { enabled: false, allowed_states: [], start_fields: [], end_fields: [] };
-function isInputSection(item) {
-    return Boolean(item && typeof item === "object" && "section" in item && !item.key);
+function isInputGroup(item) {
+    return Boolean(item && typeof item === "object" && "group" in item && !item.key);
 }
 
-payload.inputs.forEach((input) => {
-    if (isInputSection(input)) return;
+function initInputDefaults(input) {
     input._keyTouched = true;
     input.filter_rows = input.filter_rows || [];
     input.filter_mode = input.filter_mode || "visual";
     if (input.csv_import === undefined) input.csv_import = true;
+}
+
+function allInputs() {
+    const out = [];
+    (payload.inputs || []).forEach((item) => {
+        if (isInputGroup(item)) {
+            (item.inputs || []).forEach((child) => { if (child && typeof child === "object") out.push(child); });
+        } else if (item && typeof item === "object") {
+            out.push(item);
+        }
+    });
+    return out;
+}
+
+function resolveInputRef(ref) {
+    const s = String(ref ?? "");
+    if (s.includes(":")) {
+        const [gStr, cStr] = s.split(":");
+        const g = Number(gStr);
+        const c = Number(cStr);
+        const grp = payload.inputs[g];
+        if (!grp || !isInputGroup(grp)) return null;
+        grp.inputs = Array.isArray(grp.inputs) ? grp.inputs : [];
+        return { list: grp.inputs, index: c, input: grp.inputs[c], basePath: `inputs.${g}.inputs.${c}`, groupIndex: g, ref: `${g}:${c}` };
+    }
+    const idx = Number(s);
+    if (!Number.isFinite(idx) || idx < 0) return null;
+    return { list: payload.inputs, index: idx, input: payload.inputs[idx], basePath: `inputs.${idx}`, groupIndex: -1, ref: String(idx) };
+}
+
+payload.inputs.forEach((item) => {
+    if (isInputGroup(item)) {
+        item.inputs = Array.isArray(item.inputs) ? item.inputs : [];
+        item.inputs.forEach(initInputDefaults);
+    } else if (item && typeof item === "object") {
+        initInputDefaults(item);
+    }
 });
 ["pre", "main", "post"].forEach((phase) => {
     (payload.actions[phase] || []).forEach((action) => {
