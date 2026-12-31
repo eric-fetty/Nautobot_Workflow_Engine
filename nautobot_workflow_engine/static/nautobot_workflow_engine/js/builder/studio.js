@@ -3895,6 +3895,7 @@ app.addEventListener("click", (event) => {
         renderAll();
         touch();
     } else if (action === "open-input") {
+        if (event.target.closest(".nwe-row-acts, button, select, input, a")) return;
         const index = Number(node.dataset.index);
         state.modalTrigger = node;
         state.modalFocusPending = true;
@@ -4188,6 +4189,7 @@ app.addEventListener("click", (event) => {
         renderAll();
         touch();
     } else if (action === "open-step") {
+        if (event.target.closest(".nwe-row-acts, button, select, input, a")) return;
         state.modalTrigger = node;
         state.modalFocusPending = true;
         state.openStep = `${node.dataset.phase}:${node.dataset.index}`;
