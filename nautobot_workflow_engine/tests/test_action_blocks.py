@@ -121,7 +121,7 @@ class ActionBlocksTestCase(TestCase):
                             "type": "awx",
                             "name": "pre_a",
                             "label": "Pre A",
-                            "script": "scripts/a.py",
+                            "template_id": 1,
                             "with": {"mode": "{{ inputs.tag_mode }}"},
                         },
                     ],
@@ -136,7 +136,7 @@ class ActionBlocksTestCase(TestCase):
                             "type": "awx",
                             "name": "main_a",
                             "label": "Main A",
-                            "script": "scripts/a.py",
+                            "template_id": 1,
                             "with": {"from_pre": "{{ results.pre_a.return_value }}"},
                         },
                     ],
@@ -149,7 +149,7 @@ class ActionBlocksTestCase(TestCase):
                             "type": "awx",
                             "name": "main_b",
                             "label": "Main B",
-                            "script": "scripts/b.py",
+                            "template_id": 1,
                             "with": {"prev": "{{ results.main_a.return_value }}"},
                         },
                     ],
@@ -163,7 +163,7 @@ class ActionBlocksTestCase(TestCase):
                             "type": "awx",
                             "name": "post_a",
                             "label": "Post A",
-                            "script": "scripts/c.py",
+                            "template_id": 1,
                             "with": {"final": "{{ results.main_b.return_value }}"},
                         },
                     ],
@@ -207,16 +207,16 @@ class ActionBlocksTestCase(TestCase):
                     "block": "Broken pre block",
                     "when": "{{ 1 / 0 }}",
                     "steps": [
-                        {"type": "awx", "name": "pre_bad", "label": "Pre bad", "script": "scripts/a.py"},
+                        {"type": "awx", "name": "pre_bad", "label": "Pre bad", "template_id": 1},
                     ],
                 },
-                {"type": "awx", "name": "pre_after", "label": "Pre after", "script": "scripts/a.py"},
+                {"type": "awx", "name": "pre_after", "label": "Pre after", "template_id": 1},
             ],
             "actions": [
-                {"type": "awx", "name": "main_never", "label": "Main never", "script": "scripts/a.py"},
+                {"type": "awx", "name": "main_never", "label": "Main never", "template_id": 1},
             ],
             "post_actions": [
-                {"type": "awx", "name": "post_always", "label": "Post always", "script": "scripts/a.py"},
+                {"type": "awx", "name": "post_always", "label": "Post always", "template_id": 1},
             ],
         }
         wf = save_workflow_definition(defn, source_repo=None)
@@ -246,13 +246,13 @@ class ActionBlocksTestCase(TestCase):
                 {
                     "block": "Main work",
                     "steps": [
-                        {"type": "awx", "name": "m1", "label": "M1", "script": "scripts/a.py"},
-                        {"type": "awx", "name": "m2", "label": "M2", "script": "scripts/a.py"},
+                        {"type": "awx", "name": "m1", "label": "M1", "template_id": 1},
+                        {"type": "awx", "name": "m2", "label": "M2", "template_id": 1},
                     ],
                 },
             ],
             "post_actions": [
-                {"type": "awx", "name": "cleanup", "label": "Cleanup", "script": "scripts/a.py"},
+                {"type": "awx", "name": "cleanup", "label": "Cleanup", "template_id": 1},
             ],
         }
         wf = save_workflow_definition(defn, source_repo=None)
