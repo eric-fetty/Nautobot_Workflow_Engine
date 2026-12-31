@@ -2100,13 +2100,25 @@ def _tag_choices(user):
 
 
 def _tag_urls(user):
-    """Links the builder's Tags picker offers when no tag allows workflows yet."""
+    """Links the builder's Tags picker offers for inline tag creation and listing."""
     urls = {"tag_list_url": "", "tag_add_url": ""}
     if user.has_perm("extras.view_tag"):
         urls["tag_list_url"] = reverse("extras:tag_list")
     if user.has_perm("extras.add_tag"):
-        urls["tag_add_url"] = reverse("extras:tag_add")
+        ct_pk = ContentType.objects.get_for_model(Workflow).pk
+        urls["tag_add_url"] = f"{reverse('extras:tag_add')}?content_types={ct_pk}"
     return urls
+
+
+def _category_choices(user):
+    """Distinct non-empty categories from workflows visible to this user."""
+    return list(
+        Workflow.objects.restrict(user, "view")
+        .exclude(category="")
+        .values_list("category", flat=True)
+        .distinct()
+        .order_by("category")[:200]
+    )
 
 
 def _script_label(path):
@@ -2263,6 +2275,7 @@ def _builder_config(request, payload, workflow=None, is_edit=False):
         "render_url": reverse("plugins-api:nautobot_workflow_engine-api:builder-render"),
         "yaml_apply_url": reverse("plugins-api:nautobot_workflow_engine-api:builder-yaml-apply"),
         "tag_choices": _tag_choices(user),
+        "category_choices": _category_choices(user),
         # Models whose single-object pickers offer "Create New <Model>", for the Launch form preview.
         "create_new_models": _create_new_models(),
         **_tag_urls(user),
@@ -2504,6 +2517,21 @@ class WorkflowBuilderView(ObjectPermissionRequiredMixin, TemplateView):
                     )
                     saved = workflow
             else:
+                manual = definition.get("manual_duration_minutes")
+                if manual is None or isinstance(manual, bool) or not isinstance(manual, int) or manual <= 0:
+                    return self._render(
+                        workflow,
+                        payload,
+                        [
+                            {
+                                "path": "manual_duration_minutes",
+                                "pointer": "/manual_duration_minutes",
+                                "message": "Manual effort per run is required and must be a positive whole number.",
+                            }
+                        ],
+                        is_edit=bool(key),
+                        status=400,
+                    )
                 saved, _revision = publish(
                     user=request.user,
                     workflow=workflow,

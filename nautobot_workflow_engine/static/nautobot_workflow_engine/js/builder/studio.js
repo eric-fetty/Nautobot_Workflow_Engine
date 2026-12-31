@@ -257,6 +257,10 @@ function localIssues() {
     const buckets = { details: [], inputs: [], steps: [], schedule: [], review: [] };
     if (!payload.name) buckets.details.push(["Name is required.", "name"]);
     if (!payload.key) buckets.details.push(["Workflow ID is required.", "key"]);
+    const manualVal = Number(payload.manual_duration_minutes);
+    if (payload.manual_duration_minutes === "" || payload.manual_duration_minutes === null || payload.manual_duration_minutes === undefined || !Number.isInteger(manualVal) || manualVal <= 0) {
+        buckets.details.push(["Manual effort per run is required and must be a positive whole number.", "manual_duration_minutes"]);
+    }
     const repoProblem = selectedRepo()?.problem;
     if (repoProblem) buckets.details.push([repoProblem, "source_repo"]);
     payload.inputs.forEach((input, index) => {
@@ -651,6 +655,15 @@ function renderHeader() {
                 h("button", { type: "button", class: state.yaml ? "" : "on", "data-action": "mode", "data-mode": "visual" }, [icon("view-dashboard-outline"), "Visual"]),
                 h("button", { type: "button", class: state.yaml ? "on" : "", "data-action": "mode", "data-mode": "yaml" }, [icon("code-tags"), "YAML"]),
             ]),
+            config.read_only
+                ? null
+                : h("button", {
+                    type: "button",
+                    class: "nwe-iconbtn nwe-discard-btn",
+                    "data-action": "discard",
+                    title: config.published_number ? "Discard draft" : "Delete draft",
+                    "aria-label": config.published_number ? "Discard draft" : "Delete draft",
+                }, [icon("trash-can-outline")]),
             h("div", { class: "position-relative" }, [
                 h("button", { type: "button", class: "nwe-iconbtn", "data-action": "menu", title: "More", "aria-label": "More actions", "aria-expanded": state.menu ? "true" : "false" }, [icon("dots-horizontal")]),
                 state.menu ? menu() : null,
@@ -692,10 +705,6 @@ function menu() {
         item("test", "Preview run", "play-circle-outline"),
         item("download", "Download draft YAML", "download"),
         item("duplicate", "Duplicate", "content-copy"),
-        h("hr"),
-        config.published_number
-            ? item("discard", "Discard draft…", "trash-can-outline", true)
-            : item("discard", "Delete this draft…", "trash-can-outline", true),
     ]);
 }
 
@@ -809,9 +818,9 @@ function sectionView() {
     return detailsView();
 }
 
-function gridField(label, control, help, wide) {
+function gridField(label, control, help, wide, required) {
     return h("div", { class: wide ? "nwe-field nwe-span" : "nwe-field" }, [
-        label ? h("label", { class: "form-label", text: label }) : null,
+        label ? h("label", { class: required ? "form-label nb-required" : "form-label", text: label }) : null,
         control,
         help ? h("div", { class: "form-text", text: help }) : null,
     ]);
@@ -1036,14 +1045,61 @@ function tagPicker() {
 
     paintChips();
     const parts = [chips];
-    if (!config.read_only) parts.push(h("div", { class: "nwe-tag-box" }, [input, list]));
-    if (!choices.length && !config.read_only) {
-        const link = config.tag_add_url || config.tag_list_url;
-        parts.push(h("div", { class: "form-text" }, [
-            "To use a tag here, add Workflow to its content types",
-            link ? ": " : ".",
-            link ? h("a", { href: link, target: "_blank", rel: "noopener", text: config.tag_add_url ? "Add a tag" : "Open Tags" }) : null,
-        ]));
+    if (!config.read_only) {
+        const box = h("div", { class: "nwe-tag-box" }, [input, list]);
+        if (config.tag_add_url) {
+            const addBtn = h("button", {
+                type: "button",
+                class: "btn btn-primary btn-sm nwe-tag-add-btn",
+                title: "Add a new tag",
+                "aria-label": "Add a new tag",
+                "data-bs-toggle": "modal",
+                "data-bs-target": "#embedded_action_modal",
+                "hx-get": config.tag_add_url,
+                "hx-headers": JSON.stringify({ "HX-Embedded-Action": "create" }),
+                "hx-target": "#embedded_action_modal .modal-content",
+            }, [h("span", { class: "mdi mdi-plus-thick", "aria-hidden": "true" })]);
+            addBtn.addEventListener("click", () => {
+                window.nb = window.nb || {};
+                const modal = document.getElementById("embedded_action_modal");
+                const content = modal && modal.querySelector(".modal-content");
+                if (content) content.innerHTML = '<div class="spinner-border mx-auto my-4"><span class="visually-hidden">Loading…</span></div>';
+                window.nb.embeddedAction = {
+                    targetFieldName: "tags",
+                    handleStart: () => {},
+                    handleEnd: (event) => {
+                        let obj;
+                        try {
+                            const parsed = JSON.parse(event.detail.serverResponse);
+                            if (parsed && parsed.id && parsed.name) obj = parsed;
+                        } catch (_) {}
+                        if (!obj) return;
+                        event.preventDefault();
+                        const newChoice = { id: String(obj.id), name: String(obj.name), color: String(obj.color || "") };
+                        if (!choices.some((c) => c.name === newChoice.name)) {
+                            choices.push(newChoice);
+                            choices.sort((a, b) => a.name.localeCompare(b.name));
+                            colors.set(newChoice.name, newChoice.color);
+                        }
+                        if (!(payload.tags || []).includes(newChoice.name)) {
+                            payload.tags = [...(payload.tags || []), newChoice.name];
+                        }
+                        input.disabled = false;
+                        input.placeholder = "Add a tag…";
+                        paintChips();
+                        touch();
+                        if (modal && window.bootstrap?.Modal) {
+                            const inst = window.bootstrap.Modal.getInstance(modal);
+                            if (inst) inst.hide();
+                        }
+                    },
+                };
+            });
+            if (window.htmx && typeof window.htmx.process === "function") window.htmx.process(addBtn);
+            parts.push(h("div", { class: "nwe-tag-input-row" }, [box, addBtn]));
+        } else {
+            parts.push(box);
+        }
     }
     wrap.append(...parts);
     return wrap;
@@ -1058,31 +1114,45 @@ function detailsView() {
         h("p", { class: "nwe-sub", text: "How this workflow shows up for the people who run it." }),
         h("div", { class: "nwe-card" }, [
             h("div", { class: "nwe-grid" }, [
-                gridField("Name", h("input", { class: "form-control", "data-bind": "name", value: payload.name || "" }), "Start with a verb. Shown on the Workflows list and the launch form.", true),
-                gridField("Description", h("textarea", { class: "form-control", rows: "3", "data-bind": "description", value: payload.description || "" }), "Shown at the top of the launch form.", true),
-                gridField("Category · optional", h("input", { class: "form-control", "data-bind": "category", value: payload.category || "" }), "Groups related workflows on the list."),
-                gridField("Tags · optional", tagPicker(), "Kept in Nautobot, not in the YAML. Filter and bulk edit them on the Workflows list."),
-                gridField("Owners · optional", ownerPicker(), "People or groups who look after this workflow. They can read its Debug Logs and issues. Saved straight away, kept in Nautobot, not in the YAML."),
-                gridField(
-                    "Manual effort per run (minutes) · optional",
-                    h("div", { class: "input-group" }, [
-                        h("input", { class: "form-control", type: "number", min: "0", "data-bind": "manual_duration_minutes", value: payload.manual_duration_minutes ?? "" }),
-                        h("span", { class: "input-group-text", text: "minutes" }),
-                    ]),
-                    "How long this takes by hand. The dashboard calculates time saved from it.",
-                ),
+                gridField("Name", h("input", { class: "form-control", "data-bind": "name", value: payload.name || "" }), "Shown on the Workflows list and launch form.", true, true),
+                gridField("Description", h("textarea", { class: "form-control", rows: "3", "data-bind": "description", value: payload.description || "" }), "Shown at the top of the launch form.", true, true),
                 gridField(
                     "Repository",
                     h("select", { class: "form-select", "data-bind": "source_repo" }, [
                         h("option", { value: "", text: "Choose a repository…" }),
                         ...(config.repositories || []).map((repo) => h("option", { value: repo.id, text: repo.name, selected: String(payload.source_repo || "") === String(repo.id) })),
                     ]),
-                    "Published YAML is committed here. Drafts stay in Nautobot.",
+                    "Published YAML is committed here.",
+                    false,
+                    true,
+                ),
+                gridField(
+                    "Manual effort per run",
+                    h("div", { class: "input-group" }, [
+                        h("input", { class: "form-control", type: "number", min: "1", step: "1", required: "required", "data-bind": "manual_duration_minutes", value: payload.manual_duration_minutes ?? "" }),
+                        h("span", { class: "input-group-text", text: "minutes" }),
+                    ]),
+                    "Time saved on the dashboard is calculated from this.",
+                    false,
                     true,
                 ),
                 selectedRepo()?.problem
                     ? h("div", { class: "nwe-span nwe-repo-problem", role: "status" }, [icon("alert-circle-outline"), h("span", { text: selectedRepo().problem })])
                     : null,
+            ]),
+            h("div", { class: "nwe-optional-group", "aria-label": "Additional settings" }, [
+                h("div", { class: "nwe-grid" }, [
+                    gridField(
+                        "Category",
+                        h("div", {}, [
+                            h("input", { class: "form-control", list: "nwe-category-suggestions", "data-bind": "category", value: payload.category || "" }),
+                            h("datalist", { id: "nwe-category-suggestions" }, (config.category_choices || []).map((cat) => h("option", { value: cat }))),
+                        ]),
+                        "Groups related workflows on the list.",
+                    ),
+                    gridField("Tags", tagPicker(), "Stored in Nautobot for filtering and bulk editing."),
+                    gridField("Owners", ownerPicker(), "Can read Debug Logs and issues. Saved immediately in Nautobot.", true),
+                ]),
             ]),
             hours ? h("div", { class: "nwe-effort", text: `Example: 48 runs × ${manual} min by hand, minus about 4 min per automated run ≈ ${hours} hours saved a month on the dashboard.` }) : null,
             h("details", { class: "nwe-advanced" }, [
@@ -1167,17 +1237,17 @@ function inputEditor(input, index) {
     if (object && input.model) ensureFields(input.model);
     return h("div", { class: "nwe-in-body" }, [
         h("div", { class: "nwe-grid" }, [
-            gridField("Label", h("input", { class: "form-control", "data-bind": `${base}.label`, value: input.label || "" })),
-            gridField("Field type", h("select", { class: "form-select", "data-bind": `${base}.type` }, TYPES.map(([type, label]) => h("option", { value: type, text: label, selected: input.type === type })))),
-            object ? gridField("Which kind of object?", modelPicker(input, index), input.type === "multiobject" ? "People can pick several. Steps get a list." : "") : null,
-            gridField("Help text · optional", h("input", { class: "form-control", "data-bind": `${base}.help_text`, value: input.help_text || "" }), "Shown under the field."),
+            gridField("Label", h("input", { class: "form-control", "data-bind": `${base}.label`, value: input.label || "" }), null, false, true),
+            gridField("Field type", h("select", { class: "form-select", "data-bind": `${base}.type` }, TYPES.map(([type, label]) => h("option", { value: type, text: label, selected: input.type === type }))), null, false, true),
+            object ? gridField("Object type", modelPicker(input, index), input.type === "multiobject" ? "Multiple selection; steps receive a list." : "", false, true) : null,
+            gridField("Help text", h("input", { class: "form-control", "data-bind": `${base}.help_text`, value: input.help_text || "" }), "Shown under the field."),
             input.type === "string" || input.type === "integer" || input.type === "list"
-                ? gridField("Example shown in the empty field · optional", h("input", { class: "form-control", "data-bind": `${base}.placeholder`, value: input.placeholder || "" }))
+                ? gridField("Placeholder", h("input", { class: "form-control", "data-bind": `${base}.placeholder`, value: input.placeholder || "" }))
                 : null,
-            input.type === "integer" ? gridField("Smallest allowed · optional", h("input", { class: "form-control", type: "number", "data-bind": `${base}.min_value`, value: input.min_value ?? "" })) : null,
-            input.type === "integer" ? gridField("Largest allowed · optional", h("input", { class: "form-control", type: "number", "data-bind": `${base}.max_value`, value: input.max_value ?? "" })) : null,
-            input.type === "list" ? gridField("At least · lines", h("input", { class: "form-control", type: "number", min: "0", "data-bind": `${base}.min_items`, value: input.min_items ?? "" })) : null,
-            input.type === "list" ? gridField("At most · lines", h("input", { class: "form-control", type: "number", min: "0", "data-bind": `${base}.max_items`, value: input.max_items ?? "" })) : null,
+            input.type === "integer" ? gridField("Minimum", h("input", { class: "form-control", type: "number", "data-bind": `${base}.min_value`, value: input.min_value ?? "" })) : null,
+            input.type === "integer" ? gridField("Maximum", h("input", { class: "form-control", type: "number", "data-bind": `${base}.max_value`, value: input.max_value ?? "" })) : null,
+            input.type === "list" ? gridField("Min lines", h("input", { class: "form-control", type: "number", min: "0", "data-bind": `${base}.min_items`, value: input.min_items ?? "" })) : null,
+            input.type === "list" ? gridField("Max lines", h("input", { class: "form-control", type: "number", min: "0", "data-bind": `${base}.max_items`, value: input.max_items ?? "" })) : null,
             input.type === "string" || input.type === "list" || (input.validators || []).length
                 ? h("div", { class: "nwe-span" }, [rulesEditor(base, input.type === "list" ? "Each line must match every rule." : "The value must match every rule.")])
                 : null,
@@ -4093,6 +4163,7 @@ async function doPublish() {
         base_revision: config.base_revision,
         commit_summary: state.note,
         repository: payload.source_repo || null,
+        source: "builder",
     };
     if (!config.published_number) body.enable = state.enableOnPublish;
     const result = await api(config.publish_url, body);

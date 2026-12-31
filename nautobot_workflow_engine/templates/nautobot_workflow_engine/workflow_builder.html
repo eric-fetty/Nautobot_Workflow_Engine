@@ -7,7 +7,7 @@
 
 {% block content %}
     <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/nwe.css' %}?v33">
-    <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/workflow_builder.css' %}?v53">
+    <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/workflow_builder.css' %}?v54">
     <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/status_badges.css' %}?v2">
     <div id="builder-app" class="nwe-studio nwe-ui">
         {% if errors %}
@@ -72,10 +72,25 @@
             <div class="toast-body" id="builder-toast-text"></div>
         </div>
     </div>
+    <div aria-labelledby="embedded-action-modal-title"
+         aria-modal="true"
+         class="modal fade"
+         data-bs-backdrop="static"
+         id="embedded_action_modal"
+         role="dialog"
+         tabindex="-1">
+        <div class="modal-dialog modal-xl" role="document">
+            <div
+                class="modal-content"
+                hx-on:htmx:before-swap="window.nb?.embeddedAction?.handleEnd?.(event);"
+                hx-on:htmx:load="window.jsify_form?.(this);"
+            ></div>
+        </div>
+    </div>
     {{ builder_config|json_script:"workflow-builder-config" }}
 {% endblock content %}
 
 {% block javascript %}
     {{ block.super }}
-    <script type="module" src="{% static 'nautobot_workflow_engine/js/builder/studio.js' %}?v59"></script>
+    <script type="module" src="{% static 'nautobot_workflow_engine/js/builder/studio.js' %}?v60"></script>
 {% endblock javascript %}
