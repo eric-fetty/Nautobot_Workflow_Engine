@@ -3,11 +3,11 @@
  */
 
 function isGroup(item) {
-    return Boolean(item && typeof item === "object" && (item.type === "group" || item.type === "section") && Array.isArray(item.inputs));
+    return Boolean(item && typeof item === "object" && (("group" in item && !item.key) || ((item.type === "group" || item.type === "section") && Array.isArray(item.inputs))));
 }
 
 function groupName(grp) {
-    return (grp && (grp.title || grp.label || grp.key)) || "Untitled group";
+    return (grp && (grp.group || grp.title || grp.label || grp.key)) || "Untitled group";
 }
 
 function flattenInputs(list) {
