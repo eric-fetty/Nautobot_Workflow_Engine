@@ -94,7 +94,7 @@ body.nwe-studio-body #header > .container-fluid {
 .nwe-preview-reopen-tab {
     position: fixed;
     right: 0;
-    top: 4.75rem;
+    top: 9.25rem;
     z-index: 1030;
     display: inline-flex;
     align-items: center;
@@ -1020,10 +1020,22 @@ body.nwe-studio-body #header > .container-fluid {
     position: sticky;
     top: 5rem;
     overflow: hidden;
-    border: 1px solid var(--nwe-line);
+    border: 1px solid color-mix(in srgb, var(--nwe-accent, #0d6efd) 34%, var(--nwe-line));
     border-radius: var(--nwe-radius-lg);
     background: var(--nwe-surface);
-    box-shadow: var(--nwe-shadow);
+    box-shadow:
+        0 0 0 1px color-mix(in srgb, var(--nwe-accent, #0d6efd) 14%, transparent),
+        0 0 22px color-mix(in srgb, var(--nwe-accent, #0d6efd) 16%, transparent),
+        var(--nwe-shadow);
+}
+
+[data-bs-theme="dark"] .nwe-preview-card,
+body.dark-mode .nwe-preview-card {
+    border-color: color-mix(in srgb, var(--nwe-accent, #3b82f6) 44%, var(--nwe-line));
+    box-shadow:
+        0 0 0 1px color-mix(in srgb, var(--nwe-accent, #3b82f6) 22%, transparent),
+        0 0 26px color-mix(in srgb, var(--nwe-accent, #3b82f6) 22%, transparent),
+        var(--nwe-shadow);
 }
 
 .nwe-preview-bar {
