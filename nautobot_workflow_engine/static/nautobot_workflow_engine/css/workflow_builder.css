@@ -53,7 +53,9 @@ body.nwe-studio-body #header > .container-fluid {
 }
 
 #studio-preview {
-    position: relative;
+    position: sticky;
+    top: 5.5rem;
+    align-self: start;
     min-width: 0;
 }
 
