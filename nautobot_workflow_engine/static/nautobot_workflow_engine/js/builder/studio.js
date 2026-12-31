@@ -3,7 +3,7 @@
 import { blankAction, blankInput, draftBody, referencesTo, setPath, slugify, tagOptions, tagTextColor, toggleTag } from "./store.js";
 import { createField } from "../shared/fields.js";
 import { asTree, compileCondition, describeCondition, isStructured, OP_LABELS, OPERATORS, referencedSteps, splitVar, STATUSES, typedValue } from "../shared/conditions.js";
-import { draftSnapshot, mergeIssues, validationGate } from "../shared/issues.js";
+import { draftSnapshot, fieldKey, mergeIssues, validationGate } from "../shared/issues.js";
 import { jinjaEditor } from "../shared/jinja.js";
 import { fixedText, fixedValue, inputRef, isTemplate, paramMode } from "../shared/template.js";
 import { regexProblem, trySample } from "../shared/validate.js";
@@ -254,7 +254,7 @@ function allSteps() {
     return PHASES.flatMap(([phase]) => payload.actions[phase] || []);
 }
 
-function localIssues() {
+function rawLocalIssues() {
     const buckets = { details: [], inputs: [], steps: [], schedule: [], review: [] };
     if (!payload.name) buckets.details.push(["Name is required.", "name"]);
     if (!payload.key) buckets.details.push(["Workflow ID is required.", "key"]);
@@ -296,7 +296,11 @@ function localIssues() {
     if (payload.schedule.enabled && zone && config.timezones?.length && zone.toUpperCase() !== "UTC" && !config.timezones.some((item) => item.name === zone)) {
         buckets.schedule.push([`“${zone}” isn’t a timezone. Choose one from the list.`, "schedule.timezone"]);
     }
-    return mergeIssues(buckets, state.serverErrors);
+    return buckets;
+}
+
+function localIssues() {
+    return mergeIssues(rawLocalIssues(), state.serverErrors);
 }
 
 /** A rule with no pattern, or one the browser can't read, has to be fixed before publishing. */
@@ -3183,12 +3187,26 @@ function renderModal() {
     let body = null;
     let closeLabel = "Done";
     if (state.issuesModal) {
-        const buckets = localIssues();
+        const raw = rawLocalIssues();
+        const merged = mergeIssues(raw, state.serverErrors);
+        const ptrBySectionMsg = {};
+        SECTIONS.forEach(([secId]) => {
+            ptrBySectionMsg[secId] = new Map();
+            (raw[secId] || []).forEach((entry) => {
+                if (Array.isArray(entry) && entry[1]) ptrBySectionMsg[secId].set(entry[0], entry[1]);
+            });
+        });
+        (state.serverErrors || []).forEach((item) => {
+            const secId = item && item.section && ptrBySectionMsg[item.section] ? item.section : "review";
+            const msg = (item && item.message) || "Check this value.";
+            const key = fieldKey(item && item.pointer);
+            if (key && !ptrBySectionMsg[secId].has(msg)) ptrBySectionMsg[secId].set(msg, key);
+        });
         const items = [];
         SECTIONS.forEach(([secId, secLabel]) => {
-            (buckets[secId] || []).forEach((entry) => {
+            (merged[secId] || []).forEach((entry) => {
                 const msg = Array.isArray(entry) ? entry[0] : String(entry);
-                const ptr = Array.isArray(entry) ? (entry[1] || "") : "";
+                const ptr = Array.isArray(entry) ? (entry[1] || "") : (ptrBySectionMsg[secId].get(msg) || "");
                 items.push(
                     h("button", {
                         type: "button",
