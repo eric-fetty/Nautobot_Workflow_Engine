@@ -317,7 +317,9 @@ def _apply_definition(
     wf.inputs.all().delete()
     from nautobot_workflow_engine.schema.normalize import iter_inputs
 
-    for order, (ip, current_group, current_group_when, _ptr) in enumerate(iter_inputs(data.get("inputs", []) or []), start=1):
+    for order, (ip, current_group, current_group_when, _ptr) in enumerate(
+        iter_inputs(data.get("inputs", []) or []), start=1
+    ):
         ct = None
         if ip.get("type") in ("object", "multiobject") and ip.get("model"):
             app_label, model = ip["model"].split(".")
