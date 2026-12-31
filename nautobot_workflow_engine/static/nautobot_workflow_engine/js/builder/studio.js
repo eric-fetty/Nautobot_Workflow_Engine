@@ -793,7 +793,7 @@ function summary(id) {
     if (id === "steps") return `${allSteps().length} step${allSteps().length === 1 ? "" : "s"}`;
     if (id === "schedule") {
         const bits = [payload.approval_required ? "Approval" : "", payload.schedule.enabled ? "Change window" : ""].filter(Boolean);
-        return bits.join(" · ") || "Optional";
+        return bits.join(" · ");
     }
     const block = publishBlock();
     if (!block) return "Ready to publish";
@@ -2041,7 +2041,7 @@ function newScriptPanel(phase, action, index) {
         ]),
         canWrite
             ? h("div", { class: "nwe-field" }, [
-                h("label", { class: "form-label", for: "nwe-ns-body", text: "What it does · optional" }),
+                h("label", { class: "form-label", for: "nwe-ns-body", text: "What it does" }),
                 h("textarea", { id: "nwe-ns-body", class: "form-control nwe-code nwe-ns-body", rows: "6", "data-ns": "body", spellcheck: "false", placeholder: "Python for the inside of run(params). Leave it empty for a starter that prints each value it gets.", value: draft.body || "" }),
                 h("div", { class: "form-text", text: "Checked as you type. It isn’t run here." }),
             ])
@@ -2680,7 +2680,7 @@ function condRuleParts(phase, index, rule, path) {
     const ops = [...new Set([...(COND_OPS[subject.kind] || COND_OPS.any), rule.op])].filter((op) => OPERATORS[op]);
     const opBox = h("select", { class: "form-select form-select-sm nwe-cond-op", ...attrs("op"), "aria-label": "Comparison" }, ops.map((op) => h("option", { value: op, text: condOpLabel(op, subject), selected: rule.op === op })));
     const field = subject.output
-        ? h("input", { class: "form-control form-control-sm nwe-cond-field", ...attrs("field"), value: subject.field, placeholder: "field (optional)", "aria-label": "Output field, optional. Use dots for nested fields." })
+        ? h("input", { class: "form-control form-control-sm nwe-cond-field", ...attrs("field"), value: subject.field, placeholder: "field", "aria-label": "Output field, optional. Use dots for nested fields." })
         : null;
     return [subjectBox, field, opBox, condValueBox(phase, index, path, rule, subject)];
 }
@@ -2991,11 +2991,11 @@ function reviewView() {
                         h("li", { text: `Commits ${payload.key || "workflow"}.yaml${config.repository_name ? ` to ${config.repository_name}` : ""} and pushes it.` }),
                         h("li", { text: "Makes it the version everyone runs, right away. Runs already in progress finish on their version." }),
                     ]),
-                    field("Note · optional", h("input", { class: "form-control", id: "nwe-note", "data-note": "1", value: state.note, placeholder: "Shown in Versions and used as the Git commit message." })),
+                    field("Note", h("input", { class: "form-control", id: "nwe-note", "data-note": "1", value: state.note, placeholder: "Shown in Versions and used as the Git commit message." })),
                     !config.published_number
                         ? switchRow({ id: "nwe-enable-pub", "data-action": "enable-on-publish", checked: state.enableOnPublish }, "Turn it on when it’s published", "Off means it’s published but nobody can run it yet.")
                         : null,
-                    h("div", { class: "d-flex align-items-center gap-2 mt-3" }, [
+                    h("div", { class: "nwe-publish-actions d-flex align-items-center gap-2" }, [
                         block
                             ? h("span", { class: block.issues ? "text-danger small" : "text-secondary small", text: block.issues ? "Not ready: see the checks above." : block.message })
                             : h("span", { class: "text-success small", text: "Ready to publish" }),
@@ -3255,7 +3255,7 @@ function renderModal() {
         ]),
         h("div", { class: "nwe-modal-body" }, [body]),
         h("div", { class: "nwe-modal-foot" }, [
-            h("button", { type: "button", class: "btn btn-sm nwe-btn", "data-action": "close-modal", text: closeLabel }),
+            h("button", { type: "button", class: `btn btn-sm ${closeLabel === "Done" ? "btn-primary" : "nwe-btn"}`, "data-action": "close-modal", text: closeLabel }),
         ]),
     ]);
     const backdrop = h("div", { class: "nwe-modal-backdrop", "data-action": "modal-backdrop" }, [dialog]);
