@@ -1,8 +1,13 @@
-"""Tests for responsive launch form and workflow builder layout rules."""
+"""Tests for responsive launch form, workflow builder layout, and builder publish rules."""
 
 from pathlib import Path
 
-from django.test import SimpleTestCase
+from django.contrib.auth import get_user_model
+from django.test import SimpleTestCase, TestCase
+from django.urls import reverse
+from rest_framework.test import APIClient
+
+from nautobot_workflow_engine.datasources import save_workflow_definition
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static" / "nautobot_workflow_engine"
 
@@ -32,14 +37,6 @@ class LaunchBuilderLayoutTestCase(SimpleTestCase):
         self.assertIn("preview-hidden", js)
 
 
-from django.contrib.auth import get_user_model
-from django.test import TestCase
-from django.urls import reverse
-from rest_framework.test import APIClient
-
-from nautobot_workflow_engine.datasources import save_workflow_definition
-
-
 class BuilderManualDurationRuleTestCase(TestCase):
     """manual_duration_minutes is required on builder publish but optional for YAML/Git sync."""
 
@@ -66,6 +63,7 @@ class BuilderManualDurationRuleTestCase(TestCase):
         self.assertIsNone(wf.manual_duration_minutes)
 
     def test_builder_publish_rejects_missing_zero_negative_and_bool_manual_duration(self):
+        save_workflow_definition(self._base_definition(), source_repo=None)
         url = reverse("plugins-api:nautobot_workflow_engine-api:workflow-publish", kwargs={"key": "manual-effort-check"})
         for bad_val in (None, 0, -5, True):
             defn = self._base_definition()
@@ -77,8 +75,8 @@ class BuilderManualDurationRuleTestCase(TestCase):
             self.assertIn("/manual_duration_minutes", pointers)
 
     def test_yaml_source_publish_does_not_hit_builder_manual_duration_gate(self):
+        save_workflow_definition(self._base_definition(), source_repo=None)
         url = reverse("plugins-api:nautobot_workflow_engine-api:workflow-publish", kwargs={"key": "manual-effort-check"})
         resp = self.client.post(url, {"source": "yaml", "definition": self._base_definition()}, format="json")
-        # May fail later if no Git repo is configured, but must NOT fail with manual_duration_required
         codes = {err.get("code") for err in (resp.data.get("errors") or [])} if isinstance(resp.data, dict) else set()
         self.assertNotIn("manual_duration_required", codes)
