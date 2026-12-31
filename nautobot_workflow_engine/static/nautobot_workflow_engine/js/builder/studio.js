@@ -1376,7 +1376,6 @@ function singleInputRow(input, ref, listLen, groupIdx) {
                 h("div", { class: "nwe-in-meta", text: inputSubtitle(input) }),
             ]),
             h("div", { class: "nwe-pills" }, inputPills(input).map(([text, tone]) => h("span", { class: `nwe-tag ${tone}`, text }))),
-            moveGroupSelect(String(ref), groupIdx, name),
             h("div", { class: "nwe-row-acts", role: "group", "aria-label": `${name} actions` }, [
                 h("button", { type: "button", class: "nwe-iconbtn", "data-action": "move-input", "data-dir": "-1", "data-ref": String(ref), "data-index": String(localIdx), disabled: localIdx === 0, title: "Move up", "aria-label": `Move ${name} up` }, [icon("arrow-up")]),
                 h("button", { type: "button", class: "nwe-iconbtn", "data-action": "move-input", "data-dir": "1", "data-ref": String(ref), "data-index": String(localIdx), disabled: localIdx >= listLen - 1, title: "Move down", "aria-label": `Move ${name} down` }, [icon("arrow-down")]),
@@ -1462,6 +1461,7 @@ function inputEditor(input, index, baseOverride) {
         h("div", { class: "nwe-grid" }, [
             gridField("Label", h("input", { class: "form-control", "data-bind": `${base}.label`, value: input.label || "" })),
             gridField("Field type", h("select", { class: "form-select", "data-bind": `${base}.type` }, TYPES.map(([type, label]) => h("option", { value: type, text: label, selected: input.type === type })))),
+            (() => { const gSel = moveGroupSelect(String(index), resolveInputRef(index)?.groupIndex ?? -1, input.label || input.key || "input"); return gSel ? gridField("Group", gSel) : null; })(),
             object ? gridField("Which kind of object?", modelPicker(input, index), input.type === "multiobject" ? "People can pick several. Steps get a list." : "") : null,
             gridField("Help text · optional", h("input", { class: "form-control", "data-bind": `${base}.help_text`, value: input.help_text || "" }), "Shown under the field."),
             input.type === "string" || input.type === "integer" || input.type === "list"
@@ -4229,6 +4229,7 @@ app.addEventListener("click", (event) => {
         renderAll();
         touch();
     } else if (action === "open-input") {
+        if (event.target.closest(".nwe-row-acts, button, select, input, a")) return;
         const ref = node.dataset.ref ?? node.dataset.index;
         state.openInput = String(state.openInput) === String(ref) ? -1 : String(ref);
         renderAll();
