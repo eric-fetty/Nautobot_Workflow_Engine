@@ -1018,14 +1018,18 @@ body.nwe-studio-body #header > .container-fluid {
 /* ---------- preview pane ---------- */
 .nwe-preview-card {
     position: sticky;
-    top: 5rem;
+    top: 5.5rem;
+    align-self: start;
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100vh - 6.5rem);
     overflow: hidden;
-    border: 1px solid color-mix(in srgb, var(--nwe-accent, #0d6efd) 34%, var(--nwe-line));
+    border: 1px solid color-mix(in srgb, #0d6efd 32%, var(--nwe-line));
     border-radius: var(--nwe-radius-lg);
     background: var(--nwe-surface);
     box-shadow:
-        0 0 0 1px color-mix(in srgb, var(--nwe-accent, #0d6efd) 14%, transparent),
-        0 0 22px color-mix(in srgb, var(--nwe-accent, #0d6efd) 16%, transparent),
+        0 0 0 1px rgba(13, 110, 253, 0.14),
+        0 0 20px rgba(13, 110, 253, 0.15),
         var(--nwe-shadow);
 }
 
@@ -1039,6 +1043,7 @@ body.dark-mode .nwe-preview-card {
 }
 
 .nwe-preview-bar {
+    flex-shrink: 0;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -1054,6 +1059,9 @@ body.dark-mode .nwe-preview-card {
 }
 
 .nwe-preview-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
     max-height: calc(100vh - 14rem);
     overflow: auto;
     padding: 0.9rem 0.9rem 1rem;
@@ -1075,6 +1083,7 @@ body.dark-mode .nwe-preview-card {
 }
 
 .nwe-preview-foot {
+    flex-shrink: 0;
     display: flex;
     align-items: center;
     gap: 0.4rem;
