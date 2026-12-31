@@ -170,6 +170,7 @@ class InputGroupsTestCase(TestCase):
 
     def test_approval_scheduled_and_legacy_pre_group_run_compatibility(self):
         from django.utils import timezone
+
         from nautobot_workflow_engine.models import WorkflowRun
 
         user = User.objects.create(username="grp_ops_user", is_superuser=True)
