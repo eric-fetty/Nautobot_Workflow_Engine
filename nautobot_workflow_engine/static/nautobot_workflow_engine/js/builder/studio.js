@@ -1423,11 +1423,55 @@ function varBucket(action) {
     return action.with;
 }
 
+function inputCreateNewLabel(input) {
+    if (!input || input.type !== "object") return "";
+    const byModel = input.model ? (config.create_new_models || {})[String(input.model).toLowerCase()] : "";
+    if (byModel) return String(byModel).startsWith("+") ? String(byModel) : `+ ${byModel}`;
+    if (input.allow_create || input.create_new) return "+ Create new";
+    return "";
+}
+
+function sourceValueOptions(source, currentValue) {
+    if (!source) return null;
+    if (source.type === "boolean") return [{ value: "true", label: "Yes" }, { value: "false", label: "No" }];
+    if (Array.isArray(source.choices) && source.choices.length) {
+        const opts = source.choices.map((choice) => ({ value: String(choice.value), label: choice.label || String(choice.value) }));
+        const cur = currentValue == null ? "" : String(currentValue);
+        if (cur && !opts.some((o) => o.value === cur)) opts.push({ value: cur, label: cur });
+        return opts;
+    }
+    if (source.type === "object" || source.type === "multiobject") {
+        const createLabel = inputCreateNewLabel(source);
+        const cur = currentValue == null ? "" : String(currentValue);
+        if (createLabel || cur === "__create__") {
+            const opts = [{ value: "__create__", label: createLabel || "+ Create new" }];
+            if (cur && cur !== "__create__") opts.push({ value: cur, label: cur });
+            return opts;
+        }
+    }
+    return null;
+}
+
+function defaultShowValue(source) {
+    const opts = sourceValueOptions(source, "");
+    if (opts && opts.length) return opts[0].value;
+    return "";
+}
+
 function applyShowPart(index, part, value, rerender) {
     const input = payload.inputs[index];
     if (!input) return;
     const row = parseShow(input.show_if) || { input: "", op: "is", value: "" };
     row[part] = value;
+    const source = inputByKey(row.input);
+    if (part === "input") {
+        const isObj = source && (source.type === "object" || source.type === "multiobject");
+        if (!isObj && (row.op === "is set" || row.op === "is empty")) row.op = "is";
+        row.value = row.op === "is set" || row.op === "is empty" ? "" : defaultShowValue(source);
+    } else if (part === "op") {
+        if (row.op === "is set" || row.op === "is empty") row.value = "";
+        else if (row.value === "" || row.value == null) row.value = defaultShowValue(source);
+    }
     input._showMode = "visual";
     input.show_if = writeShow(row);
     if (rerender) renderAll();
@@ -1441,8 +1485,14 @@ function parseShow(value) {
         return { input: entry[0], op: "is", value: entry[1] };
     }
     if (typeof value !== "string") return null;
+    const notBare = value.trim().match(/^\{\{\s*not\s+inputs\.([A-Za-z0-9_]+)\s*\}\}$/);
+    if (notBare) return { input: notBare[1], op: "is empty", value: "" };
     const bare = value.trim().match(/^\{\{\s*inputs\.([A-Za-z0-9_]+)\s*\}\}$/);
-    if (bare) return { input: bare[1], op: "is", value: true };
+    if (bare) {
+        const src = inputByKey(bare[1]);
+        if (src && (src.type === "object" || src.type === "multiobject")) return { input: bare[1], op: "is set", value: "" };
+        return { input: bare[1], op: "is", value: true };
+    }
     const match = value.trim().match(/^\{\{\s*inputs\.([A-Za-z0-9_]+)\s*(==|!=)\s*(.+?)\s*\}\}$/);
     if (!match) return null;
     let raw = match[3].trim();
@@ -1454,6 +1504,8 @@ function parseShow(value) {
 
 function writeShow(row) {
     if (!row || !row.input) return {};
+    if (row.op === "is set") return `{{ inputs.${row.input} }}`;
+    if (row.op === "is empty") return `{{ not inputs.${row.input} }}`;
     if (row.op === "is not") {
         const literal = typeof row.value === "boolean" ? String(row.value) : JSON.stringify(String(row.value ?? ""));
         return `{{ inputs.${row.input} != ${literal} }}`;
@@ -1495,6 +1547,8 @@ function visibilityEditor(input, index) {
     }
     const others = payload.inputs.filter((item, itemIndex) => itemIndex !== index && item.key);
     const source = inputByKey(row.input);
+    const isObj = Boolean(source && (source.type === "object" || source.type === "multiobject"));
+    const ops = isObj || row.op === "is set" || row.op === "is empty" ? ["is", "is not", "is set", "is empty"] : ["is", "is not"];
     return h("div", {}, [
         h("label", { class: "form-label", text: "Visibility" }),
         h("div", { class: "nwe-cond" }, [
@@ -1502,7 +1556,7 @@ function visibilityEditor(input, index) {
             h("select", { class: "form-select form-select-sm", "data-show": "input", "data-index": String(index) }, [
                 ...others.map((item) => h("option", { value: item.key, text: item.label || item.key, selected: row.input === item.key })),
             ]),
-            h("select", { class: "form-select form-select-sm", "data-show": "op", "data-index": String(index) }, ["is", "is not"].map((op) => h("option", { value: op, text: op, selected: row.op === op }))),
+            h("select", { class: "form-select form-select-sm", "data-show": "op", "data-index": String(index) }, ops.map((op) => h("option", { value: op, text: op, selected: row.op === op }))),
             showValue(source, row, index),
             h("button", { type: "button", class: "nwe-link muted", "data-action": "show-jinja", "data-index": String(index) }, [icon("code-braces"), "Advanced (Jinja)"]),
             h("button", { type: "button", class: "nwe-iconbtn danger", "data-action": "clear-show", "data-index": String(index), title: "Always show", "aria-label": "Remove the condition" }, [icon("close")]),
@@ -1511,14 +1565,11 @@ function visibilityEditor(input, index) {
 }
 
 function showValue(source, row, index) {
-    if (source && source.type === "boolean") {
-        return h("select", { class: "form-select form-select-sm", "data-show": "value", "data-index": String(index) }, [
-            h("option", { value: "true", text: "Yes", selected: row.value === true || row.value === "true" }),
-            h("option", { value: "false", text: "No", selected: row.value === false || row.value === "false" }),
-        ]);
-    }
-    if (source && (source.choices || []).length) {
-        return h("select", { class: "form-select form-select-sm", "data-show": "value", "data-index": String(index) }, source.choices.map((choice) => h("option", { value: choice.value, text: choice.label || choice.value, selected: String(row.value) === String(choice.value) })));
+    if (row.op === "is set" || row.op === "is empty") return null;
+    const opts = sourceValueOptions(source, row.value);
+    if (opts) {
+        const cur = row.value === true ? "true" : row.value === false ? "false" : String(row.value ?? "");
+        return h("select", { class: "form-select form-select-sm", "data-show": "value", "data-index": String(index) }, opts.map((opt) => h("option", { value: opt.value, text: opt.label, selected: cur === opt.value })));
     }
     return h("input", { class: "form-control form-control-sm", "data-show": "value", "data-index": String(index), value: row.value ?? "" });
 }
@@ -2372,7 +2423,7 @@ const COND_OPS = {
     number: ["equals", "not_equals", "gt", "gte", "lt", "lte", "in", "not_in", "is_empty", "is_not_empty"],
     choice: ["equals", "not_equals", "in", "not_in", "is_empty", "is_not_empty"],
     many: ["contains", "not_contains", "is_empty", "is_not_empty"],
-    object: ["is_not_empty", "is_empty"],
+    object: ["is_not_empty", "is_empty", "equals", "not_equals"],
     any: Object.keys(OPERATORS),
 };
 const STATUS_LABELS = { success: "succeeded", failed: "failed", skipped: "was skipped" };
@@ -2403,6 +2454,10 @@ function condSubject(variable) {
 
 function condChoices(subject) {
     if (subject.kind === "status") return STATUSES.map((value) => [value, STATUS_LABELS[value], value]);
+    if (subject.kind === "object" && subject.input) {
+        const createLabel = inputCreateNewLabel(subject.input);
+        if (createLabel) return [["__create__", createLabel, "__create__"]];
+    }
     const choices = (subject.input && subject.input.choices) || [];
     return Array.isArray(choices) && choices.length ? choices.map((choice) => [String(choice.value), choice.label || String(choice.value), choice.value]) : null;
 }
@@ -2559,6 +2614,7 @@ function condAttrs(phase, index, path, part) {
 function condOpLabel(op, subject) {
     if (subject.kind === "boolean" && op === "is_true") return "is Yes";
     if (subject.kind === "boolean" && op === "is_false") return "is No";
+    if (subject.kind === "object" && op === "is_not_empty") return "is set";
     return OP_LABELS[op] || op;
 }
 
@@ -3347,6 +3403,8 @@ function previewRule(input) {
     }
     const parsed = typeof rule === "string" && rule.trim() ? parseShow(rule) : null;
     if (parsed && parsed.input) {
+        if (parsed.op === "is set") return { kind: "truthy", key: parsed.input };
+        if (parsed.op === "is empty") return { kind: "falsy", key: parsed.input };
         if (parsed.op === "is not") return { kind: "not", key: parsed.input, values: [previewText(parsed.value)] };
         if (parsed.value === true && /^\{\{\s*inputs\.[A-Za-z0-9_]+\s*\}\}$/.test(rule.trim())) return { kind: "truthy", key: parsed.input };
         return { kind: "map", conditions: { [parsed.input]: [previewText(parsed.value)] } };
@@ -3359,6 +3417,7 @@ function previewShown(input) {
     const rule = previewRule(input);
     if (!rule) return true;
     if (rule.kind === "truthy") return previewTruthy(previewValue(rule.key));
+    if (rule.kind === "falsy") return !previewTruthy(previewValue(rule.key));
     if (rule.kind === "not") {
         const current = previewValue(rule.key);
         if (Array.isArray(current)) return !current.some((item) => rule.values.includes(previewText(item)));
