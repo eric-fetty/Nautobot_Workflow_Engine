@@ -39,6 +39,27 @@ function allInputs() {
     return out;
 }
 
+function isActionBlock(item) {
+    return Boolean(item && typeof item === "object" && "block" in item && !item.type);
+}
+
+function resolveStepRef(phase, ref) {
+    const phaseList = payload.actions[phase] || [];
+    const s = String(ref ?? "");
+    if (s.includes(":")) {
+        const [bStr, cStr] = s.split(":");
+        const b = Number(bStr);
+        const c = Number(cStr);
+        const blk = phaseList[b];
+        if (!blk || !isActionBlock(blk)) return null;
+        blk.steps = Array.isArray(blk.steps) ? blk.steps : [];
+        return { list: blk.steps, index: c, action: blk.steps[c], basePath: `actions.${phase}.${b}.steps.${c}`, blockIndex: b, ref: `${b}:${c}` };
+    }
+    const idx = Number(s);
+    if (!Number.isFinite(idx) || idx < 0) return null;
+    return { list: phaseList, index: idx, action: phaseList[idx], basePath: `actions.${phase}.${idx}`, blockIndex: -1, ref: String(idx) };
+}
+
 function resolveInputRef(ref) {
     const s = String(ref ?? "");
     if (s.includes(":")) {
@@ -63,12 +84,20 @@ payload.inputs.forEach((item) => {
         initInputDefaults(item);
     }
 });
+function initActionDefaults(action) {
+    if (!action.label) action.label = action.name || "";
+    action._origName = action.name || "";
+    action._nameTouched = Boolean(action.name) && action.name !== keyFrom(action.label);
+}
+
 ["pre", "main", "post"].forEach((phase) => {
-    (payload.actions[phase] || []).forEach((action) => {
-        if (!action.label) action.label = action.name || "";
-        // The key keeps following the label until someone edits it by hand.
-        action._origName = action.name || "";
-        action._nameTouched = Boolean(action.name) && action.name !== keyFrom(action.label);
+    (payload.actions[phase] || []).forEach((item) => {
+        if (isActionBlock(item)) {
+            item.steps = Array.isArray(item.steps) ? item.steps : [];
+            item.steps.forEach(initActionDefaults);
+        } else if (item && typeof item === "object") {
+            initActionDefaults(item);
+        }
     });
 });
 
