@@ -1960,15 +1960,24 @@ function blockConditionEditor(phase, block, index) {
             ? h("div", { class: "d-flex flex-column gap-2" }, [
                 ...rules.map((rule, rIdx) => {
                     const key = String(rule.var || "").replace(/^inputs\./, "");
-                    const op = rule.op || "is_true";
+                    const subject = condSubject(rule.var || "");
+                    const ops = COND_OPS[subject.kind] || Object.keys(OP_LABELS);
+                    const op = rule.op || ops[0] || "is_true";
+                    const opList = ops.includes(op) ? ops : [op, ...ops];
                     const needVal = !["is_true", "is_false", "is_empty", "is_not_empty"].includes(op);
+                    const valOpts = needVal && subject.input ? condRuleValueOptions(subject.input, rule.value) : null;
+                    const curVal = rule.value === true ? "true" : rule.value === false ? "false" : Array.isArray(rule.value) ? rule.value.join(", ") : String(rule.value ?? "");
                     return h("div", { class: "d-flex flex-wrap align-items-center gap-2" }, [
                         h("select", { class: "form-select form-select-sm w-auto", "data-blk-rule": `${phase}:${index}:${rIdx}:var`, "aria-label": "Input" }, [
                             h("option", { value: "", text: "Choose input…", selected: !key }),
                             ...inputChoices.map((it) => h("option", { value: `inputs.${it.key}`, text: it.label || it.key, selected: key === it.key })),
                         ]),
-                        h("select", { class: "form-select form-select-sm w-auto", "data-blk-rule": `${phase}:${index}:${rIdx}:op`, "aria-label": "Operator" }, Object.entries(OP_LABELS).map(([k, lbl]) => h("option", { value: k, text: lbl, selected: op === k }))),
-                        needVal ? h("input", { class: "form-control form-control-sm w-auto", "data-blk-rule": `${phase}:${index}:${rIdx}:value`, value: Array.isArray(rule.value) ? rule.value.join(", ") : (rule.value ?? ""), placeholder: "Value", "aria-label": "Value" }) : null,
+                        h("select", { class: "form-select form-select-sm w-auto", "data-blk-rule": `${phase}:${index}:${rIdx}:op`, "aria-label": "Operator" }, opList.map((k) => h("option", { value: k, text: condOpLabel(k, subject), selected: op === k }))),
+                        needVal
+                            ? (valOpts
+                                ? h("select", { class: "form-select form-select-sm w-auto", "data-blk-rule": `${phase}:${index}:${rIdx}:value`, "aria-label": "Value" }, valOpts.map((o) => h("option", { value: o.value, text: o.label, selected: curVal === o.value })))
+                                : h("input", { class: "form-control form-control-sm w-auto", "data-blk-rule": `${phase}:${index}:${rIdx}:value`, value: curVal, placeholder: "Value", "aria-label": "Value" }))
+                            : null,
                         h("button", { type: "button", class: "nwe-iconbtn danger", "data-action": "blk-cond-del", "data-phase": phase, "data-index": String(index), "data-rule": String(rIdx), title: "Remove rule", "aria-label": "Remove rule" }, [icon("close")]),
                     ]);
                 }),
