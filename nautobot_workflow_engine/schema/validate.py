@@ -8,7 +8,7 @@ from ..conditions import is_structured, validate_condition
 from ..timezones import is_valid_timezone
 from . import ACTION_TYPES, PHASE_YAML_KEYS, TEMPLATE_SOURCE_LIMIT, load_schema
 from .errors import FieldError
-from .normalize import is_input_section
+from .normalize import is_action_block, is_input_section
 from .policy import script_path_allowed
 
 # Every code validate() can emit. Tests cover each one.
@@ -474,6 +474,33 @@ def _actions(definition, errors, *, repo, check_scripts):  # noqa: PLR0912
             pointer = f"/{key}/{index}"
             if not isinstance(action, dict):
                 errors.append(FieldError(pointer, "invalid_type", "Each action must be an object.", section="steps"))
+                continue
+            if is_action_block(action):
+                title = str(action.get("block") or "").strip()
+                if not title:
+                    errors.append(
+                        FieldError(
+                            f"{pointer}/block",
+                            "min_length",
+                            "Give the block a heading.",
+                            section="steps",
+                            field_label="Block",
+                        )
+                    )
+                elif len(title) > 120:
+                    errors.append(
+                        FieldError(
+                            f"{pointer}/block",
+                            "max_length",
+                            "Block heading must be 120 characters or fewer.",
+                            section="steps",
+                            item=title[:40],
+                            field_label="Block",
+                        )
+                    )
+                when = action.get("when")
+                if is_structured(when):
+                    _structured_when(when, pointer, title or f"Block {index + 1}", earlier, inputs, errors)
                 continue
             name = action.get("name") or ""
             action_type = action.get("type")

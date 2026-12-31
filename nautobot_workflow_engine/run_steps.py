@@ -96,7 +96,9 @@ def _why_not_run(workflow_run, phase, phase_results):
     return "Didn’t run"
 
 
-def _step(workflow_run, phase, phase_data, action_name, label, what, when, phase_results, terminal):
+def _step(
+    workflow_run, phase, phase_data, action_name, label, what, when, phase_results, terminal, *, block="", block_when=""
+):
     results = phase_data.get("results") if isinstance(phase_data.get("results"), dict) else {}
     result = results.get(action_name)
     error = ""
@@ -107,7 +109,12 @@ def _step(workflow_run, phase, phase_data, action_name, label, what, when, phase
         error = redact_text(str(result.get("error") or ""))
         output, cut = _output_text(result.get("return_value"))
         if state == STATE_SKIPPED:
-            reason = "Its condition wasn’t met"
+            if result.get("block_skipped"):
+                bname = result.get("block") or block
+                reason = f"Block ‘{bname}’ condition wasn’t met" if bname else "Its block condition wasn’t met"
+                when = result.get("block_when") or block_when or when
+            else:
+                reason = "Its condition wasn’t met"
     elif terminal:
         state = STATE_NOT_RUN
         reason = _why_not_run(workflow_run, phase, phase_results)
@@ -120,6 +127,7 @@ def _step(workflow_run, phase, phase_data, action_name, label, what, when, phase
         "key": f"{phase}:{action_name}",
         "name": action_name,
         "label": label,
+        "block": (result.get("block") if isinstance(result, dict) else "") or block,
         "what": what,
         "when": (when or "").strip() if state == STATE_SKIPPED else "",
         "state": state,
@@ -165,6 +173,8 @@ def run_step_panel(workflow_run):
                     action.when,
                     phase_results,
                     terminal,
+                    block=getattr(action, "block", "") or "",
+                    block_when=getattr(action, "block_when", "") or "",
                 )
             )
         stored = phase_data.get("results") if isinstance(phase_data.get("results"), dict) else {}

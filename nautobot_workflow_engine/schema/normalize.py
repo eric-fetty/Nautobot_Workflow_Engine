@@ -153,7 +153,20 @@ def _normalize_choices(choices):
     return normalized
 
 
+def is_action_block(item):
+    """True when an entry in an actions list is a block header rather than an action step."""
+    return isinstance(item, dict) and "block" in item and "type" not in item
+
+
 def _normalize_action(item):
+    if is_action_block(item):
+        built = {"block": str(item.get("block") or "").strip()}
+        when = item.get("when")
+        if is_structured(when):
+            built["when"] = order_condition(when)
+        elif isinstance(when, str) and when.strip():
+            built["when"] = when.strip()
+        return built
     built = dict(item)
     preserved = built.pop("preserved", None)
     built.pop("order", None)

@@ -1940,3 +1940,16 @@ body.nwe-studio-body #header > .container-fluid {
     padding-top: 0.65rem;
     border-top: 1px solid var(--nwe-line);
 }
+
+/* ---------- collapsible action block headers ---------- */
+.nwe-block-row {
+    margin: 0.4rem 0;
+    padding: 0.55rem 0.75rem;
+    border: 1px solid var(--nwe-accent-line);
+    border-radius: var(--nwe-radius);
+    background: var(--nwe-fill);
+}
+
+.nwe-block-row.collapsed {
+    border-style: dashed;
+}

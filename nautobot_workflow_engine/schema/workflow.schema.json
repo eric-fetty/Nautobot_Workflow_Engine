@@ -131,7 +131,14 @@
     "pre_actions": {
       "type": "array",
       "items": {
-        "$ref": "#/$defs/action"
+        "oneOf": [
+          {
+            "$ref": "#/$defs/action"
+          },
+          {
+            "$ref": "#/$defs/action_block"
+          }
+        ]
       },
       "title": "Pre-actions",
       "x-aliases": [
@@ -151,7 +158,14 @@
     "actions": {
       "type": "array",
       "items": {
-        "$ref": "#/$defs/action"
+        "oneOf": [
+          {
+            "$ref": "#/$defs/action"
+          },
+          {
+            "$ref": "#/$defs/action_block"
+          }
+        ]
       },
       "title": "Actions",
       "x-aliases": [
@@ -170,7 +184,14 @@
     "post_actions": {
       "type": "array",
       "items": {
-        "$ref": "#/$defs/action"
+        "oneOf": [
+          {
+            "$ref": "#/$defs/action"
+          },
+          {
+            "$ref": "#/$defs/action_block"
+          }
+        ]
       },
       "title": "Post-actions",
       "x-aliases": [
@@ -1083,6 +1104,34 @@
             }
           ],
           "title": "Show section when"
+        }
+      }
+    },
+    "action_block": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "block"
+      ],
+      "properties": {
+        "block": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "title": "Block heading"
+        },
+        "when": {
+          "oneOf": [
+            {
+              "type": "string",
+              "maxLength": 10240
+            },
+            {
+              "type": "object",
+              "description": "A structured condition. Its full spec is condition.schema.json (docs: Conditions)."
+            }
+          ],
+          "title": "Run block when"
         }
       }
     }

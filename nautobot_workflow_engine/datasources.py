@@ -214,11 +214,15 @@ def _validate_persisted_definition(data, source_repo):
     if not isinstance(data, dict) or not data.get("key"):
         raise ValueError("Workflow definition must include a key.")
     key = data["key"]
+    from nautobot_workflow_engine.schema.normalize import is_action_block
+
     phased_actions = [(phase, data.get(yaml_key) or []) for phase, yaml_key in PHASE_YAML_KEYS.items()]
     for phase, actions in phased_actions:
         for act in actions or []:
             if not isinstance(act, dict):
                 raise ValueError(f"[Workflow {key}] Each action in phase '{phase}' must be an object.")
+            if is_action_block(act):
+                continue
             if act.get("type") == "nautobot":
                 script_path = (act.get("script") or "").lstrip("/")
                 if not script_path:
@@ -379,8 +383,16 @@ def _apply_definition(
 
     phased_actions = [(phase, data.get(yaml_key) or []) for phase, yaml_key in PHASE_YAML_KEYS.items()]
 
+    from nautobot_workflow_engine.schema.normalize import is_action_block
+
     for phase, actions in phased_actions:
+        current_block = ""
+        current_block_when = ""
         for order, act in enumerate(actions, start=1):
+            if is_action_block(act):
+                current_block = str(act.get("block") or "").strip()
+                current_block_when = when_to_jinja(act.get("when"))
+                continue
             if act.get("type") == "nautobot":
                 script_path = (act.get("script") or "").lstrip("/")
                 WorkflowAction.objects.create(
@@ -390,6 +402,8 @@ def _apply_definition(
                     action_type="nautobot",
                     name=act.get("name", "nautobot"),
                     when=when_to_jinja(act.get("when")),
+                    block=current_block,
+                    block_when=current_block_when,
                     script_path="/" + script_path,
                     with_vars=act.get("with", {}),
                 )
@@ -402,6 +416,8 @@ def _apply_definition(
                     action_type="awx",
                     name=act.get("name", "awx"),
                     when=when_to_jinja(act.get("when")),
+                    block=current_block,
+                    block_when=current_block_when,
                     awx_template_id=act.get("template_id"),
                     awx_extra_vars=act.get("extra_vars", {}),
                     monitor=act.get("monitor", True),
