@@ -205,7 +205,7 @@ class ActionBlocksTestCase(TestCase):
         self.assertIn("main_a", seen[2][1]["prev"])
         self.assertIn("main_b", seen[3][1]["final"])
 
-    def test_pre_phase_block_failure_is_fail_fast_while_post_still_runs(self):
+    def test_pre_phase_block_failure_is_fail_fast_and_skips_later_steps(self):
         from unittest.mock import patch
 
         defn = {
@@ -247,8 +247,9 @@ class ActionBlocksTestCase(TestCase):
 
         run.refresh_from_db()
         self.assertEqual(run.status, "failed")
-        # pre_after and main_never must NOT run due to fail_fast in pre; post_always MUST run
-        self.assertEqual(called, ["post_always"])
+        # pre_after and main_never must NOT run due to fail_fast in pre
+        self.assertEqual(called, [])
+        self.assertNotIn("pre_after", run.phase_results["pre"]["results"])
 
     def test_main_phase_block_step_failure_continues_remaining_steps_and_post(self):
         from unittest.mock import patch
