@@ -106,20 +106,31 @@ To hide **Import CSV** and **Download template** for one table, turn off **Allow
 
 Steps use inputs as `{{ inputs.<name> }}`, for example `{{ inputs.device.name }}`, `{{ inputs.change_ticket }}`, or `{{ inputs.vlans }}` for a whole table. The [steps page](steps.md#parameters) explains how to wire them without typing any of this.
 
-## Grouping inputs into sections
+## Input groups
 
-Add a section header entry to `inputs` to group the fields that follow it under a labeled heading. Optionally add a `when` condition (Jinja or structured `all`/`any` rules) to show or hide the entire section together:
+Group related fields under a collapsible heading in both the builder and the launch form. In the builder, click an input row to open its edit modal, drag rows into or out of groups (including back to the top level), or change membership using the compact **Group** selector inside the input modal.
+
+Add an optional `when` condition on a group to show or hide the whole group together. While a group is hidden, its required inputs do not block submission.
 
 ```yaml
 inputs:
-  - section: Network details
   - key: device
     label: Device
     type: object
     model: dcim.device
-  - section: VLAN options
+  - key: configure_vlan
+    label: Configure VLAN
+    type: boolean
+    default: false
+  - group: VLAN options
     when: "{{ inputs.configure_vlan }}"
-  - key: vlan_id
-    label: VLAN ID
-    type: integer
+    inputs:
+      - key: vlan_id
+        label: VLAN ID
+        type: integer
+        required: true
 ```
+
+### Visibility and "+ Create new" condition picker
+
+In an input's **Show only when** editor (and in group or step conditions), choosing a choice or Nautobot object input replaces the free-text value box with a picker of that field's options. For object inputs with **Allow "Create new"** enabled, pick **+ Create new** (stored as `__create__` in YAML) or use **is set** / **is empty**.
