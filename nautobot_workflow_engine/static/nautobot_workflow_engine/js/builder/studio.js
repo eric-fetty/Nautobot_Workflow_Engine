@@ -3218,7 +3218,7 @@ function renderModal() {
         title = "Edit input · " + (inp.label || inp.key || "Untitled");
         body = inputEditor(inp, state.openInput);
     } else if (state.openStep) {
-        const [phase, idxStr] = state.openStep.split(":");
+        const _c = state.openStep.indexOf(":"); const phase = _c >= 0 ? state.openStep.slice(0, _c) : ""; const idxStr = _c >= 0 ? state.openStep.slice(_c + 1) : "";
         const idx = Number(idxStr);
         const act = (payload.actions[phase] || [])[idx];
         if (act) {
