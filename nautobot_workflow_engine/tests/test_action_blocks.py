@@ -122,7 +122,7 @@ class ActionBlocksTestCase(TestCase):
                             "name": "pre_a",
                             "label": "Pre A",
                             "template_id": 1,
-                            "with": {"mode": "{{ inputs.tag_mode }}"},
+                            "extra_vars": {"mode": "{{ inputs.tag_mode }}"},
                         },
                     ],
                 },
@@ -137,7 +137,7 @@ class ActionBlocksTestCase(TestCase):
                             "name": "main_a",
                             "label": "Main A",
                             "template_id": 1,
-                            "with": {"from_pre": "{{ results.pre_a.return_value }}"},
+                            "extra_vars": {"from_pre": "{{ results.pre_a.return_value }}"},
                         },
                     ],
                 },
@@ -150,7 +150,7 @@ class ActionBlocksTestCase(TestCase):
                             "name": "main_b",
                             "label": "Main B",
                             "template_id": 1,
-                            "with": {"prev": "{{ results.main_a.return_value }}"},
+                            "extra_vars": {"prev": "{{ results.main_a.return_value }}"},
                         },
                     ],
                 },
@@ -164,7 +164,7 @@ class ActionBlocksTestCase(TestCase):
                             "name": "post_a",
                             "label": "Post A",
                             "template_id": 1,
-                            "with": {"final": "{{ results.main_b.return_value }}"},
+                            "extra_vars": {"final": "{{ results.main_b.return_value }}"},
                         },
                     ],
                 },
@@ -179,11 +179,21 @@ class ActionBlocksTestCase(TestCase):
         )
         seen = []
 
-        def fake_script(action, params, workflow_run, ctx):
-            seen.append((action.name, dict(params)))
-            return f"ok:{action.name}:{params.get('mode') or params.get('from_pre') or params.get('prev') or params.get('final')}"
+        from types import SimpleNamespace
 
-        with patch("nautobot_workflow_engine.executors._execute_nautobot_script", side_effect=fake_script):
+        def fake_awx(action, params, workflow_run):
+            seen.append((action.name, dict(params)))
+            return SimpleNamespace(job_id=action.name, params=dict(params))
+
+        def fake_wait(awx_run, workflow_run, **_kw):
+            p = awx_run.params
+            val = f"ok:{awx_run.job_id}:{p.get('mode') or p.get('from_pre') or p.get('prev') or p.get('final')}"
+            return ("successful", val)
+
+        with (
+            patch("nautobot_workflow_engine.executors._run_awx_action", side_effect=fake_awx),
+            patch("nautobot_workflow_engine.executors._wait_for_awx_completion", side_effect=fake_wait),
+        ):
             _run_workflow_synchronous(run)
 
         run.refresh_from_db()
@@ -223,11 +233,16 @@ class ActionBlocksTestCase(TestCase):
         run = WorkflowRun.objects.create(workflow=wf, requested_by=self.user, inputs={}, status="running")
         called = []
 
-        def fake_script(action, params, workflow_run, ctx):
-            called.append(action.name)
-            return "ok"
+        from types import SimpleNamespace
 
-        with patch("nautobot_workflow_engine.executors._execute_nautobot_script", side_effect=fake_script):
+        def fake_awx(action, params, workflow_run):
+            called.append(action.name)
+            return SimpleNamespace(job_id=action.name)
+
+        with (
+            patch("nautobot_workflow_engine.executors._run_awx_action", side_effect=fake_awx),
+            patch("nautobot_workflow_engine.executors._wait_for_awx_completion", return_value=("successful", "ok")),
+        ):
             _run_workflow_synchronous(run)
 
         run.refresh_from_db()
@@ -259,13 +274,18 @@ class ActionBlocksTestCase(TestCase):
         run = WorkflowRun.objects.create(workflow=wf, requested_by=self.user, inputs={}, status="running")
         called = []
 
-        def fake_script(action, params, workflow_run, ctx):
+        from types import SimpleNamespace
+
+        def fake_awx(action, params, workflow_run):
             called.append(action.name)
             if action.name == "m1":
                 raise RuntimeError("boom in m1")
-            return "ok"
+            return SimpleNamespace(job_id=action.name)
 
-        with patch("nautobot_workflow_engine.executors._execute_nautobot_script", side_effect=fake_script):
+        with (
+            patch("nautobot_workflow_engine.executors._run_awx_action", side_effect=fake_awx),
+            patch("nautobot_workflow_engine.executors._wait_for_awx_completion", return_value=("successful", "ok")),
+        ):
             _run_workflow_synchronous(run)
 
         run.refresh_from_db()
