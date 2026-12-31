@@ -90,7 +90,6 @@ class InputGroupsTestCase(TestCase):
         form_shown = DynamicWorkflowForm(wf, data={"configure_vlan": True, "vlan_id": "", "notes": "ok"})
         self.assertFalse(form_shown.is_valid())
 
-
     def test_yaml_roundtrip_preserves_groups_conditions_and_order(self):
         import yaml
 
@@ -112,8 +111,23 @@ class InputGroupsTestCase(TestCase):
                     "group": "Network",
                     "when": {"all": [{"var": "inputs.enable_net", "op": "is_true"}]},
                     "inputs": [
-                        {"key": "tag_choice", "label": "Tag", "type": "choice", "choices": [{"value": "__create__", "label": "+ Create new"}, {"value": "existing", "label": "Existing"}], "required": True},
-                        {"key": "new_tag_name", "label": "New tag name", "type": "string", "required": True, "show_if": {"tag_choice": "__create__"}},
+                        {
+                            "key": "tag_choice",
+                            "label": "Tag",
+                            "type": "choice",
+                            "choices": [
+                                {"value": "__create__", "label": "+ Create new"},
+                                {"value": "existing", "label": "Existing"},
+                            ],
+                            "required": True,
+                        },
+                        {
+                            "key": "new_tag_name",
+                            "label": "New tag name",
+                            "type": "string",
+                            "required": True,
+                            "show_if": {"tag_choice": "__create__"},
+                        },
                     ],
                 },
             ],
@@ -131,11 +145,15 @@ class InputGroupsTestCase(TestCase):
         self.assertTrue(f_existing.is_valid(), f_existing.errors)
 
         # Group visible + __create__ -> inner show_if requires new_tag_name and preserves __create__
-        f_create_missing = DynamicWorkflowForm(wf, data={"enable_net": True, "tag_choice": "__create__", "new_tag_name": ""})
+        f_create_missing = DynamicWorkflowForm(
+            wf, data={"enable_net": True, "tag_choice": "__create__", "new_tag_name": ""}
+        )
         self.assertFalse(f_create_missing.is_valid())
         self.assertIn("new_tag_name", f_create_missing.errors)
 
-        f_create_ok = DynamicWorkflowForm(wf, data={"enable_net": True, "tag_choice": "__create__", "new_tag_name": "prod-tag"})
+        f_create_ok = DynamicWorkflowForm(
+            wf, data={"enable_net": True, "tag_choice": "__create__", "new_tag_name": "prod-tag"}
+        )
         self.assertTrue(f_create_ok.is_valid(), f_create_ok.errors)
         self.assertEqual(f_create_ok.cleaned_data["tag_choice"], "__create__")
         self.assertEqual(f_create_ok.cleaned_data["new_tag_name"], "prod-tag")
@@ -149,22 +167,25 @@ class InputGroupsTestCase(TestCase):
         client.force_authenticate(user=user)
         defn = _grouped_definition()
 
-        # Launch preview flattens grouped inputs with group metadata
+        # Launch preview renders HTML containing flattened grouped inputs
         prev_url = reverse("plugins-api:nautobot_workflow_engine-api:builder-launch-preview")
         resp = client.post(prev_url, {"definition": defn}, format="json")
-        self.assertEqual(resp.status_code, 200, resp.data)
-        fields = {f["key"]: f for f in resp.data["fields"]}
-        self.assertIn("vlan_id", fields)
-        self.assertEqual(fields["vlan_id"]["group"], "VLAN options")
+        self.assertEqual(resp.status_code, 200)
+        html = resp.content.decode("utf-8")
+        self.assertIn("VLAN ID", html)
 
         # Dry-run with hidden group skips required vlan_id without form_errors
         dry_url = reverse("plugins-api:nautobot_workflow_engine-api:builder-dry-run")
-        r_hide = client.post(dry_url, {"definition": defn, "inputs": {"configure_vlan": False, "notes": "hi"}}, format="json")
+        r_hide = client.post(
+            dry_url, {"definition": defn, "inputs": {"configure_vlan": False, "notes": "hi"}}, format="json"
+        )
         self.assertEqual(r_hide.status_code, 200, r_hide.data)
         self.assertEqual(r_hide.data["form_errors"], [])
 
         # Dry-run with visible group and missing required vlan_id reports form error
-        r_show = client.post(dry_url, {"definition": defn, "inputs": {"configure_vlan": True, "notes": "hi"}}, format="json")
+        r_show = client.post(
+            dry_url, {"definition": defn, "inputs": {"configure_vlan": True, "notes": "hi"}}, format="json"
+        )
         self.assertEqual(r_show.status_code, 200, r_show.data)
         self.assertTrue(any(e.get("key") == "vlan_id" for e in r_show.data["form_errors"]))
 
