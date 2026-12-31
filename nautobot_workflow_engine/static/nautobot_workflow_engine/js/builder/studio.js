@@ -285,6 +285,8 @@ function localIssues() {
             const who = action.label || action.name || "Step";
             if (!action.name) buckets.steps.push([`${who}: add a step key.`, `steps.${phase}.${index}.name`]);
             if (action.type === "awx" && !action.template_name && !action.template_id) buckets.steps.push([`${who}: choose an AWX job template.`, `steps.${phase}.${index}.template_id`]);
+            if (action.type !== "awx" && !scriptName(action.script)) buckets.steps.push([`${who}: choose a script.`, `steps.${phase}.${index}.script`]);
+            missingParams(action).forEach((param) => buckets.steps.push([`${who}: needs ${param.name}.`, `steps.${phase}.${index}.with.${param.name}`]));
         });
     });
     if (payload.schedule.enabled && !payload.schedule.integration_name) {
@@ -1786,7 +1788,7 @@ function missingParams(action) {
     const raw = action.with;
     if (typeof raw === "string") return [];
     const map = raw && typeof raw === "object" ? raw : {};
-    return (meta.params || []).filter((param) => param.required && (map[param.name] === undefined || map[param.name] === ""));
+    return (meta.params || []).filter((param) => param.required && (map[param.name] === undefined || map[param.name] === null || map[param.name] === "" || (typeof map[param.name] === "string" && map[param.name].trim() === "")));
 }
 
 function stepSummary(action) {

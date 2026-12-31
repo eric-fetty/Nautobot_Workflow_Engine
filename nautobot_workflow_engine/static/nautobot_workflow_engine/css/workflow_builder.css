@@ -2249,3 +2249,8 @@ textarea.nwe-autogrow {
 .nwe-param.bad .form-select {
     border-color: var(--bs-danger, #dc3545);
 }
+
+#builder-confirm-dialog .modal-body {
+    overflow: visible;
+    max-height: none;
+}
