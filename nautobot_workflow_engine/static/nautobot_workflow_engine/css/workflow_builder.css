@@ -2023,8 +2023,12 @@ body.nwe-studio-body #header > .container-fluid {
 }
 
 /* ---------- nested action blocks ---------- */
+.nwe-phase-actions {
+    margin-left: calc(var(--rail) + var(--rail-gap));
+}
+
 .nwe-block-box {
-    margin: 0.55rem 0;
+    margin: 0.55rem 0 0.55rem calc(var(--rail) + var(--rail-gap));
     padding: 0.6rem 0.8rem 0.7rem;
     border: 1px solid var(--nwe-accent-line);
     border-left: 3px solid var(--nwe-accent, #0d6efd);
@@ -2063,4 +2067,8 @@ body.nwe-studio-body #header > .container-fluid {
     max-width: 11rem;
     font-size: 0.78rem;
     padding: 0.15rem 1.6rem 0.15rem 0.45rem;
+}
+
+.nwe-block-box .nwe-stepcard {
+    margin-left: 0;
 }
