@@ -66,7 +66,7 @@ A condition can use any of these. See [Conditions](conditions.md).
 
 ## Grouping steps into collapsible blocks
 
-Add a block header entry to `pre_actions`, `actions`, or `post_actions` to group the steps that follow it into a named, collapsible section in the builder. Optionally add a `when` condition to gate every step in the block (each step's own `when` still applies on top):
+Group related steps inside `pre_actions`, `actions`, or `post_actions` into a collapsible block. In the builder, click a step row to edit it in a modal, drag steps into or out of blocks, or use the compact **Block** selector inside the step modal. An optional block `when` condition gates every step in the block (each step's own `when` still applies on top), and the run page labels each step with its block and reports block-level skips:
 
 ```yaml
 actions:
