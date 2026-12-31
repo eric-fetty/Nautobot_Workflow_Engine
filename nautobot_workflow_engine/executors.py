@@ -1548,6 +1548,8 @@ def _execute_phase_actions(workflow_run, ctx, phase, fail_fast=False):
                 ctx["results"][action.name] = result
                 phase_results[action.name] = result
                 _record_step_progress(workflow_run, phase, phase_results, any_failed)
+                if fail_fast:
+                    break
                 continue
             if not block_ok:
                 result = {
