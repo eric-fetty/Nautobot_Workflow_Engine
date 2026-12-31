@@ -1810,11 +1810,21 @@ function newScriptParams(action) {
         const read = paramMode(value);
         const input = read.mode === "input" ? inputByKey(read.input) : null;
         const row = { name, required: true, type: "string" };
-        if (input && (!read.attr || (read.attr === "id" && input.type === "object"))) {
-            const map = { object: "object", multiobject: "multiobject", integer: "integer", boolean: "boolean", list: "list", multichoice: "list", choice: "choice", listdict: "list" };
-            row.type = map[input.type] || "string";
-            if (input.model) row.model = input.model;
+        if (input) {
+            row.source = "input";
+            row.required = Boolean(input.required);
             row.help = input.label || "";
+            if (!read.attr || (read.attr === "id" && input.type === "object")) {
+                const map = { object: "object", multiobject: "multiobject", integer: "integer", boolean: "boolean", list: "list", multichoice: "list", choice: "choice", listdict: "list" };
+                row.type = map[input.type] || "string";
+                if (input.model) row.model = input.model;
+            }
+        } else if (typeof value === "string" && /^\{\{\s*results\.([A-Za-z_][A-Za-z0-9_]*)(?:\.[A-Za-z0-9_.]+)?\s*\}\}$/.test(value.trim())) {
+            const stepKey = value.trim().match(/results\.([A-Za-z_][A-Za-z0-9_]*)/)[1];
+            row.source = "step";
+            row.type = "dict";
+            row.required = false;
+            row.help = `Result from ${stepLabel(stepKey)}`;
         } else if (typeof value === "boolean") {
             row.type = "boolean";
         } else if (typeof value === "number") {
@@ -1822,6 +1832,29 @@ function newScriptParams(action) {
         }
         return row;
     });
+}
+
+function starterCandidates(phase, index) {
+    const action = (payload.actions[phase] || [])[index];
+    const existing = action && action.with && typeof action.with === "object" && !Array.isArray(action.with) ? action.with : {};
+    const wiredValues = new Set(Object.values(existing).map((v) => String(v || "").trim()));
+    const out = [];
+    (payload.inputs || []).forEach((input) => {
+        if (!input || !input.key || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(input.key)) return;
+        const expr = `{{ inputs.${input.key} }}`;
+        if (Object.prototype.hasOwnProperty.call(existing, input.key) || wiredValues.has(expr)) return;
+        out.push({ name: input.key, expr });
+    });
+    earlierSteps(phase, index).forEach((step) => {
+        if (!step || !step.name || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(step.name)) return;
+        const expr = `{{ results.${step.name} }}`;
+        const paramName = Object.prototype.hasOwnProperty.call(existing, step.name) || out.some((c) => c.name === step.name)
+            ? `${step.name}_result`
+            : step.name;
+        if (Object.prototype.hasOwnProperty.call(existing, paramName) || wiredValues.has(expr)) return;
+        out.push({ name: paramName, expr });
+    });
+    return out;
 }
 
 function freeScriptName(base) {
@@ -1887,8 +1920,11 @@ function newScriptPanel(phase, action, index) {
             ]),
         ]),
         h("div", { class: "nwe-ns-params" }, [
-            h("span", { class: "nwe-muted", text: params.length ? "It will ask for:" : "No parameters yet. Add them under Parameters and they show up here." }),
+            h("span", { class: "nwe-muted", text: params.length ? "It will ask for:" : "No parameters yet. Wire them below or include workflow inputs and earlier steps." }),
             ...params.map((row) => h("span", { class: "nwe-tag" }, [row.name, h("small", { text: ` ${PARAM_TYPE_LABEL[row.type] || row.type}` })])),
+            starterCandidates(phase, index).length
+                ? h("button", { type: "button", class: "btn btn-sm nwe-btn ms-auto", "data-action": "ns-wire-starter", "data-phase": phase, "data-index": String(index) }, [icon("auto-fix"), "Include workflow inputs & earlier steps"])
+                : null,
         ]),
         canWrite
             ? h("div", { class: "nwe-field" }, [
@@ -1900,7 +1936,7 @@ function newScriptPanel(phase, action, index) {
         h("div", { class: "nwe-ns-problems", id: "nwe-ns-problems" }),
         h("div", { class: "nwe-ns-codehead" }, [
             h("span", { class: "nwe-muted small", text: canWrite ? "The file it saves" : "The file it would save (read-only)" }),
-            h("button", { type: "button", class: "nwe-link", "data-action": "ns-copy" }, [icon("content-copy"), "Copy code"]),
+            h("button", { type: "button", class: "nwe-link", "data-clipboard-target": "#nwe-ns-code" }, [icon("content-copy"), "Copy code"]),
         ]),
         h("pre", { class: "nwe-ns-code", id: "nwe-ns-code", tabindex: "0", "aria-label": "Script code, read-only" }),
         h("div", { class: "nwe-ns-note" }, [icon("shield-lock-outline"), h("span", { text: "Nothing runs in the builder. Without code of your own, the script is a starter that prints each value it gets to the run’s log. Replace that with your logic in the repository." })]),
@@ -3836,6 +3872,19 @@ app.addEventListener("click", (event) => {
         duplicate();
     } else if (action === "ns-create") {
         createScript(node.dataset.phase, Number(node.dataset.index));
+    } else if (action === "ns-wire-starter") {
+        const phase = node.dataset.phase;
+        const index = Number(node.dataset.index);
+        const step = (payload.actions[phase] || [])[index];
+        if (step) {
+            if (!step.with || typeof step.with !== "object" || Array.isArray(step.with)) step.with = {};
+            const candidates = starterCandidates(phase, index);
+            candidates.forEach(({ name, expr }) => {
+                step.with[name] = expr;
+            });
+            renderEditor();
+            touch();
+        }
     } else if (action === "ns-cancel") {
         state.newScript = null;
         renderEditor();

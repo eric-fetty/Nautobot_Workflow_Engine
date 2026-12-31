@@ -6,7 +6,7 @@ A workflow step of type **Nautobot script** runs a Python file from the workflow
 
 1. Open a step, set **What it runs** to **Nautobot script**, and pick **New script…** at the end of the **Script** list.
 2. Give it a **Script name**. The builder shows where it will be saved, for example *scripts/post_change_note.py in netops-workflows*.
-3. The parameters come from the step: each parameter you have wired is listed under **It will ask for**, with its type taken from the input it is wired to.
+3. The parameters come from the step: each parameter you have wired is listed under **It will ask for**, with its type taken from the input it is wired to. Choose **Include workflow inputs & earlier steps** to wire all declared inputs (`{{ inputs.<key> }}`) and earlier step results (`{{ results.<step> }}`) in one click, generating typed local variables with comments at the top of `run(params)`.
 4. Optionally, write **What it does**: the body of the script. It is checked as you type. Leave it empty to get the starter that prints each value.
 5. Check **The file it saves**, then choose **Create script**.
 
