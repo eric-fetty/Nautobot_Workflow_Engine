@@ -28,16 +28,23 @@ function initInputDefaults(input) {
     if (input.csv_import === undefined) input.csv_import = true;
 }
 
-function allInputs() {
+function allInputsWithGroup() {
     const out = [];
-    (payload.inputs || []).forEach((item) => {
+    (payload.inputs || []).forEach((item, gIdx) => {
         if (isInputGroup(item)) {
-            (item.inputs || []).forEach((child) => { if (child && typeof child === "object") out.push(child); });
+            const groupName = String(item.group || "").trim() || "Group";
+            (item.inputs || []).forEach((child, cIdx) => {
+                if (child && typeof child === "object") out.push({ input: child, group: groupName, ref: `${gIdx}:${cIdx}` });
+            });
         } else if (item && typeof item === "object") {
-            out.push(item);
+            out.push({ input: item, group: "", ref: String(gIdx) });
         }
     });
     return out;
+}
+
+function allInputs() {
+    return allInputsWithGroup().map((entry) => entry.input);
 }
 
 function isActionBlock(item) {
@@ -383,6 +390,8 @@ function localIssues() {
             const who = action.label || action.name || "Step";
             if (!action.name) buckets.steps.push([`${who}: add a step key.`, `${basePath}.name`]);
             if (action.type === "awx" && !action.template_name && !action.template_id) buckets.steps.push([`${who}: choose an AWX job template.`, `${basePath}.template_id`]);
+            if (action.type !== "awx" && !scriptName(action.script)) buckets.steps.push([`${who}: choose a script.`, `${basePath}.script`]);
+            missingParams(action).forEach((param) => buckets.steps.push([`${who}: needs ${param.name}.`, `${basePath}.with.${param.name}`]));
         };
         (payload.actions[phase] || []).forEach((item, index) => {
             if (isActionBlock(item)) {
@@ -716,7 +725,7 @@ function ensureFields(model) {
 }
 
 function inputByKey(key) {
-    return payload.inputs.find((input) => input.key === key);
+    return allInputs().find((input) => input.key === key);
 }
 
 function renderHeader() {
@@ -1659,7 +1668,7 @@ function visibilityEditor(input, index) {
             ]),
         ]);
     }
-    const others = payload.inputs.filter((item, itemIndex) => itemIndex !== index && item.key);
+    const others = allInputs().filter((item) => item !== input && item.key);
     const source = inputByKey(row.input);
     return h("div", {}, [
         h("label", { class: "form-label", text: "Visibility" }),
@@ -2066,7 +2075,7 @@ function missingParams(action) {
     const raw = action.with;
     if (typeof raw === "string") return [];
     const map = raw && typeof raw === "object" ? raw : {};
-    return (meta.params || []).filter((param) => param.required && (map[param.name] === undefined || map[param.name] === ""));
+    return (meta.params || []).filter((param) => param.required && (map[param.name] === undefined || map[param.name] === null || map[param.name] === "" || (typeof map[param.name] === "string" && map[param.name].trim() === "")));
 }
 
 function stepSummary(action) {
@@ -2405,11 +2414,25 @@ function referencesFor(phase, index) {
 function earlierSteps(phase, index) {
     const order = PHASES.map(([name]) => name);
     const stop = order.indexOf(phase);
+    const stopRef = String(index ?? "");
     const found = [];
     order.forEach((name, phaseIndex) => {
-        (payload.actions[name] || []).forEach((action, actionIndex) => {
-            if (!action.name) return;
-            if (phaseIndex < stop || (phaseIndex === stop && actionIndex < index)) found.push(action);
+        if (phaseIndex > stop) return;
+        let hitStop = false;
+        (payload.actions[name] || []).forEach((item, idx) => {
+            if (hitStop) return;
+            if (isActionBlock(item)) {
+                (item.steps || []).forEach((child, cIdx) => {
+                    if (hitStop) return;
+                    const ref = `${idx}:${cIdx}`;
+                    if (phaseIndex === stop && ref === stopRef) { hitStop = true; return; }
+                    if (child && child.name) found.push(child);
+                });
+            } else {
+                const ref = String(idx);
+                if (phaseIndex === stop && ref === stopRef) { hitStop = true; return; }
+                if (item && item.name) found.push(item);
+            }
         });
     });
     return found;
@@ -2418,7 +2441,7 @@ function earlierSteps(phase, index) {
 /** Sample values for the live preview: what's in the Launch form preview, else a plausible example. */
 function sampleInputs() {
     const out = {};
-    payload.inputs.forEach((input, inputIndex) => {
+    allInputsWithGroup().forEach(({ input, ref: inputIndex }) => {
         if (!input.key) return;
         const filled = Object.prototype.hasOwnProperty.call(state.preview, input.key) ? state.preview[input.key] : previewDefault(input);
         const empty = filled === undefined || filled === null || filled === "" || (Array.isArray(filled) && !filled.length);
@@ -2465,7 +2488,7 @@ function templateEditor({ value, onChange, phase, index, rows, placeholder, labe
         placeholder: placeholder || "{{ inputs.device.name }}",
         label,
         references: () => referencesFor(phase, index),
-        known: () => ({ inputs: payload.inputs.map((input) => input.key).filter(Boolean), results: earlierSteps(phase, index).map((action) => action.name) }),
+        known: () => ({ inputs: allInputs().map((input) => input.key).filter(Boolean), results: earlierSteps(phase, index).map((action) => action.name) }),
         render: preview === false ? null : (template) => renderTemplate(template, phase, index),
         onChange,
     }).el;
@@ -2555,11 +2578,11 @@ function paramValue(phase, action, index, key, value, decl, mode) {
         const read = paramMode(value);
         const current = read.mode === "input" ? read.input : "";
         const input = inputByKey(current);
-        const usable = payload.inputs.filter((item) => item.key);
+        const usable = allInputsWithGroup().filter(({ input: item }) => item.key);
         const select = h("select", { class: `form-select form-select-sm ${current && !input ? "is-invalid" : ""}`, "data-param-input": "1", ...data, "aria-label": `Input for ${key}` }, [
             !current ? h("option", { value: "", text: "Choose an input…", selected: true }) : null,
             current && !input ? h("option", { value: current, text: `Missing: ${current}`, selected: true }) : null,
-            ...usable.map((item) => h("option", { value: item.key, text: `${item.label || item.key} · ${TYPE_LABEL[item.type] || item.type}`, selected: item.key === current })),
+            ...usable.map(({ input: item, group }) => h("option", { value: item.key, text: `${group ? `${group} › ` : ""}${item.label || item.key} · ${TYPE_LABEL[item.type] || item.type}`, selected: item.key === current })),
         ]);
         const attrs = input && input.type === "object"
             ? h("select", { class: "form-select form-select-sm nwe-param-attr", "data-param-attr": "1", ...data, "aria-label": `Which part of ${input.label || input.key}` }, [
@@ -2607,10 +2630,10 @@ function guessInput(key, decl) {
     const byKey = inputByKey(key);
     if (byKey) return byKey;
     if (decl && decl.model) {
-        const byModel = payload.inputs.find((item) => item.model && item.model.toLowerCase() === decl.model.toLowerCase());
+        const byModel = allInputs().find((item) => item.model && item.model.toLowerCase() === decl.model.toLowerCase());
         if (byModel) return byModel;
     }
-    return payload.inputs.find((item) => item.key) || null;
+    return allInputs().find((item) => item.key) || null;
 }
 
 function refFor(input, decl) {
@@ -2710,7 +2733,7 @@ function condDefaultValue(op, subject) {
 }
 
 function condNewRule(phase, index) {
-    const input = payload.inputs.find((item) => item.key);
+    const input = allInputs().find((item) => item.key);
     if (input) {
         const subject = condSubject(`inputs.${input.key}`);
         const op = (COND_OPS[subject.kind] || COND_OPS.any)[0];
@@ -2879,7 +2902,7 @@ function condValueBox(phase, index, path, rule, subject) {
 
 function condRuleParts(phase, index, rule, path) {
     const subject = condSubject(rule.var);
-    const inputs = payload.inputs.filter((item) => item.key);
+    const inputs = allInputs().filter((item) => item.key);
     const steps = earlierSteps(phase, index);
     const attrs = (part) => condAttrs(phase, index, path, part);
     const subjectBox = h("select", { class: "form-select form-select-sm nwe-cond-subject", ...attrs("var"), "aria-label": "What to check" }, [
@@ -3154,7 +3177,7 @@ function timezonePicker(current) {
 
 function scheduleView() {
     const schedule = payload.schedule;
-    const textInputs = payload.inputs.filter((input) => input.type === "string" && input.key);
+    const textInputs = allInputs().filter((input) => input.type === "string" && input.key);
     return h("div", {}, [
         h("div", { class: "nwe-kicker", text: "Step 4 of 5" }),
         h("h2", { text: "Schedule & approval" }),
@@ -4876,7 +4899,7 @@ async function openVersions() {
 /** The Launch form preview's values, in the shape the launch page posts. */
 function previewValues() {
     const values = {};
-    payload.inputs.forEach((input) => {
+    allInputs().forEach((input) => {
         if (!input.key) return;
         // Hidden or waiting inputs are not posted, as on the Launch page.
         if (!previewShown(input) || previewWaitingOn(input).length > 0) return;
