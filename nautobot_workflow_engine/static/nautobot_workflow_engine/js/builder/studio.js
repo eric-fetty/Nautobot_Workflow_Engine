@@ -1213,6 +1213,28 @@ function inputSubtitle(input) {
     return type;
 }
 
+function condRuleValueOptions(source, currentValue) {
+    if (!source) return null;
+    if (source.type === "boolean") return [{ value: "true", label: "Yes" }, { value: "false", label: "No" }];
+    if (Array.isArray(source.choices) && source.choices.length) {
+        const opts = source.choices.map((c) => ({ value: String(c.value), label: c.label || String(c.value) }));
+        const cur = currentValue == null ? "" : String(currentValue);
+        if (cur && !opts.some((o) => o.value === cur)) opts.push({ value: cur, label: cur });
+        return opts;
+    }
+    if (source.type === "object" || source.type === "multiobject") {
+        const byModel = source.model ? (config.create_new_models || {})[String(source.model).toLowerCase()] : "";
+        const createLabel = byModel ? (String(byModel).startsWith("+") ? String(byModel) : `+ ${byModel}`) : (source.allow_create || source.create_new ? "+ Create new" : "");
+        const cur = currentValue == null ? "" : String(currentValue);
+        if (createLabel || cur === "__create__") {
+            const opts = [{ value: "__create__", label: createLabel || "+ Create new" }];
+            if (cur && cur !== "__create__") opts.push({ value: cur, label: cur });
+            return opts;
+        }
+    }
+    return null;
+}
+
 function groupConditionEditor(group, index) {
     const hasCond = Boolean(group.when && (typeof group.when === "string" ? group.when.trim() : Object.keys(group.when).length));
     const tree = asTree(group.when);
@@ -1234,15 +1256,24 @@ function groupConditionEditor(group, index) {
             ? h("div", { class: "d-flex flex-column gap-2" }, [
                 ...rules.map((rule, rIdx) => {
                     const key = String(rule.var || "").replace(/^inputs\./, "");
-                    const op = rule.op || "is_true";
+                    const subject = condSubject(rule.var || "");
+                    const ops = COND_OPS[subject.kind] || Object.keys(OP_LABELS);
+                    const op = rule.op || ops[0] || "is_true";
+                    const opList = ops.includes(op) ? ops : [op, ...ops];
                     const needVal = !["is_true", "is_false", "is_empty", "is_not_empty"].includes(op);
+                    const valOpts = needVal && subject.input ? condRuleValueOptions(subject.input, rule.value) : null;
+                    const curVal = rule.value === true ? "true" : rule.value === false ? "false" : Array.isArray(rule.value) ? rule.value.join(", ") : String(rule.value ?? "");
                     return h("div", { class: "d-flex flex-wrap align-items-center gap-2" }, [
                         h("select", { class: "form-select form-select-sm w-auto", "data-grp-rule": `${index}:${rIdx}:var`, "aria-label": "Input" }, [
                             h("option", { value: "", text: "Choose input…", selected: !key }),
                             ...inputChoices.map((it) => h("option", { value: `inputs.${it.key}`, text: it.label || it.key, selected: key === it.key })),
                         ]),
-                        h("select", { class: "form-select form-select-sm w-auto", "data-grp-rule": `${index}:${rIdx}:op`, "aria-label": "Operator" }, Object.entries(OP_LABELS).map(([k, lbl]) => h("option", { value: k, text: lbl, selected: op === k }))),
-                        needVal ? h("input", { class: "form-control form-control-sm w-auto", "data-grp-rule": `${index}:${rIdx}:value`, value: Array.isArray(rule.value) ? rule.value.join(", ") : (rule.value ?? ""), placeholder: "Value", "aria-label": "Value" }) : null,
+                        h("select", { class: "form-select form-select-sm w-auto", "data-grp-rule": `${index}:${rIdx}:op`, "aria-label": "Operator" }, opList.map((k) => h("option", { value: k, text: condOpLabel(k, subject), selected: op === k }))),
+                        needVal
+                            ? (valOpts
+                                ? h("select", { class: "form-select form-select-sm w-auto", "data-grp-rule": `${index}:${rIdx}:value`, "aria-label": "Value" }, valOpts.map((o) => h("option", { value: o.value, text: o.label, selected: curVal === o.value })))
+                                : h("input", { class: "form-control form-control-sm w-auto", "data-grp-rule": `${index}:${rIdx}:value`, value: curVal, placeholder: "Value", "aria-label": "Value" }))
+                            : null,
                         h("button", { type: "button", class: "nwe-iconbtn danger", "data-action": "grp-cond-del", "data-index": String(index), "data-rule": String(rIdx), title: "Remove rule", "aria-label": "Remove rule" }, [icon("close")]),
                     ]);
                 }),
