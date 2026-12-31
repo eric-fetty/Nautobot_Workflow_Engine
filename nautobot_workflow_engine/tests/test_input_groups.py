@@ -138,7 +138,7 @@ class InputGroupsTestCase(TestCase):
         f_hidden = DynamicWorkflowForm(wf, data={"enable_net": False, "tag_choice": "__create__", "new_tag_name": ""})
         self.assertTrue(f_hidden.is_valid(), f_hidden.errors)
         self.assertIsNone(f_hidden.cleaned_data["tag_choice"])
-        self.assertEqual(f_hidden.cleaned_data["new_tag_name"], "")
+        self.assertIsNone(f_hidden.cleaned_data["new_tag_name"])
 
         # Group visible + existing choice -> inner show_if hides new_tag_name
         f_existing = DynamicWorkflowForm(wf, data={"enable_net": True, "tag_choice": "existing", "new_tag_name": ""})
