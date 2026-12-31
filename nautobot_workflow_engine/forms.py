@@ -540,6 +540,24 @@ class DynamicWorkflowForm(forms.Form):
             for dep in wi.depends_on or []:
                 if not cleaned_data.get(dep):
                     return False
+            section_when = getattr(wi, "section_when", None)
+            if section_when not in (None, "", {}):
+                from nautobot_workflow_engine.conditions import when_to_jinja
+                from nautobot_workflow_engine.executors import SafeUser, _render
+
+                expr = when_to_jinja(section_when)
+                if expr:
+                    context = {"inputs": cleaned_data or {}}
+                    request_user = getattr(getattr(self, "request", None), "user", None)
+                    if request_user is not None and getattr(request_user, "is_authenticated", False):
+                        context["user"] = SafeUser.from_user(request_user)
+                    try:
+                        rendered = _render(expr, context, repo=getattr(self.workflow, "source_repo", None))
+                    except Exception:
+                        return False
+                    text = str(rendered or "").strip().lower()
+                    if text in ("", "false", "none", "0", "no"):
+                        return False
             if isinstance(wi.visible_when, str) and wi.visible_when.strip():
                 from nautobot_workflow_engine.executors import SafeUser, _render
 

@@ -85,7 +85,7 @@
       "type": "integer",
       "minimum": 0,
       "title": "Manual duration",
-            "description": "Minutes this work takes by hand. The dashboard subtracts the automated run time.",
+      "description": "Minutes this work takes by hand. The dashboard subtracts the automated run time.",
       "x-ui": {
         "label": "Manual effort per run (minutes)",
         "help": "The time to do this task by hand. The dashboard subtracts the run time from this. YAML key: manual_duration_minutes.",
@@ -109,7 +109,14 @@
     "inputs": {
       "type": "array",
       "items": {
-        "$ref": "#/$defs/input"
+        "oneOf": [
+          {
+            "$ref": "#/$defs/input"
+          },
+          {
+            "$ref": "#/$defs/input_section"
+          }
+        ]
       },
       "title": "Inputs",
       "x-ui": {
@@ -1049,6 +1056,34 @@
         "group": "schedule",
         "advanced": false,
         "code": false
+      }
+    },
+    "input_section": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "section"
+      ],
+      "properties": {
+        "section": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "title": "Section heading"
+        },
+        "when": {
+          "oneOf": [
+            {
+              "type": "string",
+              "maxLength": 10240
+            },
+            {
+              "type": "object",
+              "description": "A structured condition. Its full spec is condition.schema.json (docs: Conditions)."
+            }
+          ],
+          "title": "Show section when"
+        }
       }
     }
   }

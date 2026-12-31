@@ -550,7 +550,11 @@ class BuilderLaunchPreviewView(APIView):
             return _service_response(exc)
         if not isinstance(definition, dict):
             definition = {}
-        fields = [_preview_field(item) for item in definition.get("inputs") or [] if isinstance(item, dict)]
+        fields = [
+            _preview_field(item)
+            for item in definition.get("inputs") or []
+            if isinstance(item, dict) and not ("section" in item and "key" not in item)
+        ]
         response = render(
             getattr(request, "_request", request),
             "nautobot_workflow_engine/partials/launch_preview.html",

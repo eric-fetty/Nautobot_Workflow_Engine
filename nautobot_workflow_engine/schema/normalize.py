@@ -68,7 +68,20 @@ def _fold_phase_aliases(data):
                 data.pop(alias, None)
 
 
+def is_input_section(item):
+    """True when an entry in inputs is a section header rather than an input field."""
+    return isinstance(item, dict) and "section" in item and "key" not in item
+
+
 def _normalize_input(item):
+    if is_input_section(item):
+        built = {"section": str(item.get("section") or "").strip()}
+        when = item.get("when")
+        if is_structured(when):
+            built["when"] = order_condition(when)
+        elif isinstance(when, str) and when.strip():
+            built["when"] = when.strip()
+        return built
     built = dict(item)
     built.pop("preserved", None)
     built.pop("order", None)

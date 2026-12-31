@@ -1906,3 +1906,37 @@ body.nwe-studio-body #header > .container-fluid {
 .nwe-cond-advanced {
     cursor: help;
 }
+
+/* ---------- input section headers ---------- */
+.nwe-section-row {
+    margin-bottom: 0.75rem;
+    padding: 0.55rem 0.8rem;
+    border: 1px dashed var(--nwe-accent-line);
+    border-radius: var(--nwe-radius);
+    background: var(--nwe-fill);
+}
+
+.nwe-section-row-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.nwe-section-icon {
+    color: var(--nwe-accent-text);
+    font-size: 1.05rem;
+    flex: none;
+}
+
+.nwe-section-title-input {
+    flex: 1 1 12rem;
+    min-width: 0;
+    font-weight: 600;
+}
+
+.nwe-section-cond {
+    margin-top: 0.65rem;
+    padding-top: 0.65rem;
+    border-top: 1px solid var(--nwe-line);
+}

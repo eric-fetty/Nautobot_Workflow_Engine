@@ -1,0 +1,1 @@
+Added labeled input section headers (`- section: ...`) with optional `when:` conditions, accessible fieldset/legend rendering, responsive layout support, and inline builder controls.

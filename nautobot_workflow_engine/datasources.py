@@ -315,7 +315,15 @@ def _apply_definition(
         wf = workflow
     reconcile_approval_definition(wf, job_result=job_result)
     wf.inputs.all().delete()
+    from nautobot_workflow_engine.schema.normalize import is_input_section
+
+    current_section = ""
+    current_section_when = None
     for order, ip in enumerate(data.get("inputs", []) or [], start=1):
+        if is_input_section(ip):
+            current_section = str(ip.get("section") or "").strip()
+            current_section_when = ip.get("when") if ip.get("when") not in (None, "") else None
+            continue
         ct = None
         if ip.get("type") in ("object", "multiobject") and ip.get("model"):
             app_label, model = ip["model"].split(".")
@@ -351,6 +359,8 @@ def _apply_definition(
             choices=ip.get("choices"),
             columns=ip.get("columns"),
             visible_when=ip.get("show_if"),
+            section=current_section,
+            section_when=current_section_when,
             validators=validators,
             help_text=ip.get("help_text") or "",
             placeholder=ip.get("placeholder") or "",

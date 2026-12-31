@@ -105,3 +105,21 @@ To hide **Import CSV** and **Download template** for one table, turn off **Allow
 ## Referring to inputs
 
 Steps use inputs as `{{ inputs.<name> }}`, for example `{{ inputs.device.name }}`, `{{ inputs.change_ticket }}`, or `{{ inputs.vlans }}` for a whole table. The [steps page](steps.md#parameters) explains how to wire them without typing any of this.
+
+## Grouping inputs into sections
+
+Add a section header entry to `inputs` to group the fields that follow it under a labeled heading. Optionally add a `when` condition (Jinja or structured `all`/`any` rules) to show or hide the entire section together:
+
+```yaml
+inputs:
+  - section: Network details
+  - key: device
+    label: Device
+    type: object
+    model: dcim.device
+  - section: VLAN options
+    when: "{{ inputs.configure_vlan }}"
+  - key: vlan_id
+    label: VLAN ID
+    type: integer
+```

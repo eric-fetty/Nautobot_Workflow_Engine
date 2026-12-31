@@ -2,7 +2,7 @@
 
 import { blankAction, blankInput, draftBody, referencesTo, setPath, slugify, tagOptions, tagTextColor, toggleTag } from "./store.js";
 import { createField } from "../shared/fields.js";
-import { asTree, compileCondition, describeCondition, isStructured, OP_LABELS, OPERATORS, referencedSteps, splitVar, STATUSES, typedValue } from "../shared/conditions.js";
+import { asTree, compileCondition, describeCondition, evaluateCondition, isStructured, OP_LABELS, OPERATORS, referencedSteps, splitVar, STATUSES, typedValue } from "../shared/conditions.js";
 import { draftSnapshot, mergeIssues, validationGate } from "../shared/issues.js";
 import { jinjaEditor } from "../shared/jinja.js";
 import { fixedText, fixedValue, inputRef, isTemplate, paramMode } from "../shared/template.js";
@@ -16,7 +16,12 @@ payload.inputs = payload.inputs || [];
 payload.tags = Array.isArray(payload.tags) ? payload.tags : [];
 payload.actions = payload.actions || { pre: [], main: [], post: [] };
 payload.schedule = payload.schedule || { enabled: false, allowed_states: [], start_fields: [], end_fields: [] };
+function isInputSection(item) {
+    return Boolean(item && typeof item === "object" && "section" in item && !item.key);
+}
+
 payload.inputs.forEach((input) => {
+    if (isInputSection(input)) return;
     input._keyTouched = true;
     input.filter_rows = input.filter_rows || [];
     input.filter_mode = input.filter_mode || "visual";
@@ -1097,11 +1102,17 @@ function inputsView() {
                 h("h2", { text: "Inputs" }),
                 h("p", { class: "nwe-sub", text: "The fields people fill in when they run the workflow, in this order." }),
             ]),
-            h("button", { type: "button", class: "btn nwe-btn", "data-action": "add-type" }, [icon("plus"), "Add input"]),
+            h("div", { class: "d-flex gap-2" }, [
+                h("button", { type: "button", class: "btn nwe-btn", "data-action": "add-section" }, [icon("format-header-2"), "Add section"]),
+                h("button", { type: "button", class: "btn nwe-btn", "data-action": "add-type" }, [icon("plus"), "Add input"]),
+            ]),
         ]),
         state.addType ? typePicker() : null,
         h("div", { class: "nwe-in-list" }, payload.inputs.map((input, index) => inputRow(input, index))),
-        h("button", { type: "button", class: "nwe-add-row", "data-action": "add-type" }, [icon("plus"), "Add input"]),
+        h("div", { class: "d-flex gap-2 mt-1" }, [
+            h("button", { type: "button", class: "nwe-add-row", "data-action": "add-type" }, [icon("plus"), "Add input"]),
+            h("button", { type: "button", class: "nwe-add-row", "data-action": "add-section" }, [icon("format-header-2"), "Add section"]),
+        ]),
         h("div", { class: "nwe-list-hint", text: "Drag to reorder · click a row to edit" }),
     ]);
 }
@@ -1138,7 +1149,73 @@ function inputSubtitle(input) {
     return type;
 }
 
+function sectionConditionEditor(input, index) {
+    const hasCond = Boolean(input.when && (typeof input.when === "string" ? input.when.trim() : Object.keys(input.when).length));
+    const tree = asTree(input.when);
+    const inputChoices = payload.inputs.filter((it) => !isInputSection(it) && it.key);
+    const rules = tree && Array.isArray(tree.all) ? tree.all : tree && Array.isArray(tree.any) ? tree.any : tree && tree.var ? [tree] : [];
+    const mode = tree && Array.isArray(tree.any) ? "any" : "all";
+    return h("div", { class: "nwe-section-cond" }, [
+        h("div", { class: "d-flex align-items-center gap-2 mb-2" }, [
+            h("span", { class: "small fw-semibold", text: "Show this section when:" }),
+            rules.length > 1
+                ? h("select", { class: "form-select form-select-sm w-auto", "data-sec-comb": String(index), "aria-label": "Match all or any" }, [
+                    h("option", { value: "all", text: "All rules match (AND)", selected: mode === "all" }),
+                    h("option", { value: "any", text: "Any rule matches (OR)", selected: mode === "any" }),
+                ])
+                : null,
+            hasCond ? h("button", { type: "button", class: "nwe-link muted ms-auto", "data-action": "sec-cond-clear", "data-index": String(index), text: "Clear condition" }) : null,
+        ]),
+        tree || !hasCond
+            ? h("div", { class: "d-flex flex-column gap-2" }, [
+                ...rules.map((rule, rIdx) => {
+                    const key = String(rule.var || "").replace(/^inputs\./, "");
+                    const op = rule.op || "is_true";
+                    const needVal = !["is_true", "is_false", "is_empty", "is_not_empty"].includes(op);
+                    return h("div", { class: "d-flex flex-wrap align-items-center gap-2" }, [
+                        h("select", { class: "form-select form-select-sm w-auto", "data-sec-rule": `${index}:${rIdx}:var`, "aria-label": "Input" }, [
+                            h("option", { value: "", text: "Choose input…", selected: !key }),
+                            ...inputChoices.map((it) => h("option", { value: `inputs.${it.key}`, text: it.label || it.key, selected: key === it.key })),
+                        ]),
+                        h("select", { class: "form-select form-select-sm w-auto", "data-sec-rule": `${index}:${rIdx}:op`, "aria-label": "Operator" }, Object.entries(OP_LABELS).map(([k, lbl]) => h("option", { value: k, text: lbl, selected: op === k }))),
+                        needVal ? h("input", { class: "form-control form-control-sm w-auto", "data-sec-rule": `${index}:${rIdx}:value`, value: Array.isArray(rule.value) ? rule.value.join(", ") : (rule.value ?? ""), placeholder: "Value", "aria-label": "Value" }) : null,
+                        h("button", { type: "button", class: "nwe-iconbtn danger", "data-action": "sec-cond-del", "data-index": String(index), "data-rule": String(rIdx), title: "Remove rule", "aria-label": "Remove rule" }, [icon("close")]),
+                    ]);
+                }),
+                h("div", {}, [
+                    h("button", { type: "button", class: "nwe-link", "data-action": "sec-cond-add", "data-index": String(index) }, [icon("plus"), rules.length ? "Add another rule" : "Add condition rule"]),
+                ]),
+            ])
+            : h("div", {}, [
+                h("input", { class: "form-control form-control-sm font-monospace", "data-bind": `inputs.${index}.when`, value: typeof input.when === "string" ? input.when : "", placeholder: "{{ inputs.configure_vlan }}", "aria-label": "Section condition template" }),
+            ]),
+    ]);
+}
+
 function inputRow(input, index) {
+    if (isInputSection(input)) {
+        const open = state.openInput === index;
+        const hasCond = Boolean(input.when && (typeof input.when === "string" ? input.when.trim() : Object.keys(input.when).length));
+        return h("div", { class: `nwe-section-row ${open ? "open" : ""}`, draggable: "true", "data-drag": "input", "data-index": String(index) }, [
+            h("div", { class: "nwe-section-row-head" }, [
+                h("span", { class: "nwe-grip", title: "Drag to reorder", "aria-hidden": "true" }, [icon("drag-vertical")]),
+                h("span", { class: "nwe-section-icon", "aria-hidden": "true" }, [icon("format-header-2")]),
+                h("input", {
+                    type: "text",
+                    class: "form-control form-control-sm nwe-section-title-input",
+                    "data-bind": `inputs.${index}.section`,
+                    "data-section-input": String(index),
+                    value: input.section || "",
+                    placeholder: "Section heading",
+                    "aria-label": "Section heading",
+                }),
+                hasCond ? h("span", { class: "nwe-tag blue", text: "Conditional" }) : null,
+                h("button", { type: "button", class: "btn btn-sm nwe-btn", "data-action": "open-input", "data-index": String(index), "aria-expanded": open ? "true" : "false" }, [icon("call-split"), hasCond ? "Edit condition" : "Condition"]),
+                rowActions("input", index, payload.inputs.length, input.section || "section"),
+            ]),
+            open ? sectionConditionEditor(input, index) : null,
+        ]);
+    }
     const open = state.openInput === index;
     return h("div", { class: `nwe-in ${open ? "open" : ""}`, draggable: "true", "data-drag": "input", "data-index": String(index) }, [
         h("div", { class: "nwe-in-head", "data-action": "open-input", "data-index": String(index), "aria-expanded": open ? "true" : "false" }, [
@@ -3121,10 +3198,35 @@ function previewDefault(input) {
     return String(raw);
 }
 
+function previewSectionVisible(secWhen) {
+    if (!secWhen || (typeof secWhen === "string" && !secWhen.trim())) return true;
+    const tree = asTree(secWhen);
+    if (tree) {
+        const vals = {};
+        payload.inputs.forEach((it) => { if (!isInputSection(it) && it.key) vals[it.key] = previewValue(it.key); });
+        return evaluateCondition(tree, vals);
+    }
+    return true;
+}
+
 function previewForm() {
     if (!payload.inputs.length) return h("p", { class: "text-secondary", text: "Add an input to see it here." });
     const rows = [];
+    let activeGroup = null;
+    let activeSecWhen = null;
     payload.inputs.forEach((input, index) => {
+        if (isInputSection(input)) {
+            activeSecWhen = input.when || null;
+            const inner = h("div", { class: "nwe-fields" });
+            const fs = h("fieldset", { class: "nwe-input-section", hidden: !previewSectionVisible(activeSecWhen) }, [
+                h("legend", { class: "nwe-input-section-legend", text: input.section || "Section" }),
+                inner,
+            ]);
+            rows.push(fs);
+            activeGroup = inner;
+            return;
+        }
+        if (activeSecWhen && !previewSectionVisible(activeSecWhen)) return;
         const editing = state.section === "inputs" && state.openInput === index;
         const spec = previewSpec(input);
         const field = createField(spec, {
@@ -3402,6 +3504,40 @@ app.addEventListener("input", (event) => {
 app.addEventListener("change", (event) => {
     const target = event.target;
     if (target.dataset.ns) return;
+    if (target.dataset.secComb) {
+        const sec = payload.inputs[Number(target.dataset.secComb)];
+        const tree = asTree(sec && sec.when);
+        if (tree) {
+            const list = Array.isArray(tree.all) ? tree.all : Array.isArray(tree.any) ? tree.any : [tree];
+            sec.when = { [target.value === "any" ? "any" : "all"]: list };
+            renderAll();
+            touch();
+        }
+        return;
+    }
+    if (target.dataset.secRule) {
+        const [idxStr, rIdxStr, part] = target.dataset.secRule.split(":");
+        const sec = payload.inputs[Number(idxStr)];
+        const tree = asTree(sec && sec.when);
+        if (tree) {
+            const key = Array.isArray(tree.any) ? "any" : "all";
+            const list = Array.isArray(tree[key]) ? tree[key].map((r) => ({ ...r })) : [{ ...tree }];
+            const rule = list[Number(rIdxStr)];
+            if (rule) {
+                if (part === "var") rule.var = target.value;
+                else if (part === "op") {
+                    rule.op = target.value;
+                    if (["is_true", "is_false", "is_empty", "is_not_empty"].includes(rule.op)) delete rule.value;
+                } else if (part === "value") {
+                    rule.value = ["in", "not_in"].includes(rule.op) ? target.value.split(",").map((s) => s.trim()).filter(Boolean) : target.value;
+                }
+                sec.when = { [key]: list };
+                renderPreview();
+                touch();
+            }
+        }
+        return;
+    }
     if (target.dataset.scriptPick) {
         const [phase, index] = target.dataset.scriptPick.split(":");
         const action = payload.actions[phase][Number(index)];
@@ -3542,6 +3678,43 @@ app.addEventListener("click", (event) => {
         state.addType = !state.addType;
         state.section = "inputs";
         renderAll();
+    } else if (action === "add-section") {
+        payload.inputs.push({ section: "New section", when: "" });
+        state.openInput = -1;
+        state.addType = false;
+        renderAll();
+        touch();
+        const el = app.querySelector(`[data-section-input="${payload.inputs.length - 1}"]`);
+        if (el) { el.focus(); el.select(); }
+    } else if (action === "sec-cond-add") {
+        const idx = Number(node.dataset.index);
+        const sec = payload.inputs[idx];
+        const firstKey = (payload.inputs.find((it) => !isInputSection(it) && it.key) || {}).key || "";
+        const rule = { var: firstKey ? `inputs.${firstKey}` : "", op: "is_true" };
+        const tree = asTree(sec.when);
+        if (!tree) sec.when = { all: [rule] };
+        else if (Array.isArray(tree.all)) sec.when = { all: [...tree.all, rule] };
+        else if (Array.isArray(tree.any)) sec.when = { any: [...tree.any, rule] };
+        else sec.when = { all: [tree, rule] };
+        renderAll();
+        touch();
+    } else if (action === "sec-cond-del") {
+        const idx = Number(node.dataset.index);
+        const rIdx = Number(node.dataset.rule);
+        const sec = payload.inputs[idx];
+        const tree = asTree(sec.when);
+        if (tree) {
+            const key = Array.isArray(tree.any) ? "any" : "all";
+            const list = (Array.isArray(tree[key]) ? [...tree[key]] : [tree]).filter((_, i) => i !== rIdx);
+            sec.when = list.length ? { [key]: list } : "";
+        }
+        renderAll();
+        touch();
+    } else if (action === "sec-cond-clear") {
+        const sec = payload.inputs[Number(node.dataset.index)];
+        if (sec) sec.when = "";
+        renderAll();
+        touch();
     } else if (action === "add-input") {
         const input = blankInput(node.dataset.type);
         input._keyTouched = false;

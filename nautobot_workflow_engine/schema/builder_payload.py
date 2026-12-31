@@ -8,7 +8,7 @@ import yaml
 
 from . import PHASE_YAML_KEYS, PHASES, managed_keys
 from .errors import BuilderValidationError, FieldError
-from .normalize import normalize
+from .normalize import is_input_section, normalize
 from .validate import reserved_key_errors, validate
 from .yaml_io import to_yaml
 
@@ -390,6 +390,14 @@ def _rows_from_query(query):
 
 
 def _input_to_raw(item, pointer, errors):
+    if is_input_section(item):
+        built = {"section": str(item.get("section") or "").strip()}
+        when = item.get("when")
+        if isinstance(when, dict) and when:
+            built["when"] = when
+        elif isinstance(when, str) and when.strip():
+            built["when"] = when.strip()
+        return built
     built = {
         "key": item.get("key"),
         "label": item.get("label"),
@@ -596,6 +604,12 @@ def _schedule_for_builder(raw_schedule):
 
 
 def _input_for_builder(item):
+    if is_input_section(item):
+        when = item.get("when")
+        return {
+            "section": str(item.get("section") or ""),
+            "when": when if isinstance(when, (dict, str)) else "",
+        }
     validators = item.get("validators")
     if not validators and item.get("regex"):
         folded = {"regex": item.get("regex")}

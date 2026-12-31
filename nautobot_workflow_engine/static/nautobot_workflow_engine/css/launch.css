@@ -292,3 +292,24 @@ html[data-bs-theme="dark"] .nwe-reporter-notice {
     color: #cfe2ff;
     border-color: #2b5b84;
 }
+
+/* Labeled input sections (fieldset + legend), spanning full width with inner responsive grid. */
+.nwe-input-section {
+    grid-column: 1 / -1;
+    margin: 0;
+    padding: 1rem 1.15rem 1.15rem;
+    border: 1px solid var(--nwe-line);
+    border-radius: var(--nwe-radius);
+    background: transparent;
+    min-width: 0;
+}
+
+.nwe-input-section-legend {
+    float: none;
+    width: auto;
+    margin-bottom: 0.75rem;
+    padding: 0 0.45rem;
+    font-size: 0.9rem;
+    font-weight: 600;
+    color: var(--bs-emphasis-color);
+}

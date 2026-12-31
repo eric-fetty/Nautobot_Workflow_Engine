@@ -8,6 +8,7 @@ from ..conditions import is_structured, validate_condition
 from ..timezones import is_valid_timezone
 from . import ACTION_TYPES, PHASE_YAML_KEYS, TEMPLATE_SOURCE_LIMIT, load_schema
 from .errors import FieldError
+from .normalize import is_input_section
 from .policy import script_path_allowed
 
 # Every code validate() can emit. Tests cover each one.
@@ -181,6 +182,54 @@ def _semantic(definition, errors, *, repo, enforce_policy, check_scripts):
             errors.append(
                 FieldError(f"/inputs/{index}", "invalid_type", "Each input must be an object.", section="inputs")
             )
+            continue
+        if is_input_section(item):
+            title = str(item.get("section") or "").strip()
+            if not title:
+                errors.append(
+                    FieldError(
+                        f"/inputs/{index}/section",
+                        "min_length",
+                        "Give the section a heading.",
+                        section="inputs",
+                        field_label="Section",
+                    )
+                )
+            elif len(title) > 120:
+                errors.append(
+                    FieldError(
+                        f"/inputs/{index}/section",
+                        "max_length",
+                        "Section heading must be 120 characters or fewer.",
+                        section="inputs",
+                        item=title[:40],
+                        field_label="Section",
+                    )
+                )
+            when = item.get("when")
+            if is_structured(when):
+                for cond_err in validate_condition(when):
+                    errors.append(
+                        FieldError(
+                            f"/inputs/{index}/when",
+                            cond_err.get("code") or "condition_var",
+                            cond_err.get("message") or "Invalid section condition.",
+                            section="inputs",
+                            item=title or f"Section {index + 1}",
+                            field_label="Condition",
+                        )
+                    )
+                if "results." in str(when):
+                    errors.append(
+                        FieldError(
+                            f"/inputs/{index}/when",
+                            "condition_var",
+                            "Input section conditions can only reference workflow inputs, not step results.",
+                            section="inputs",
+                            item=title or f"Section {index + 1}",
+                            field_label="Condition",
+                        )
+                    )
             continue
         key = item.get("key") or ""
         if key:
