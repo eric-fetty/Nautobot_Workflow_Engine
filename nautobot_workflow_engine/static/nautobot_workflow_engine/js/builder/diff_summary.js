@@ -96,11 +96,11 @@ export function diffInputs(oldList, newList) {
 }
 
 function isBlock(item) {
-    return Boolean(item && typeof item === "object" && item.type === "block" && Array.isArray(item.steps));
+    return Boolean(item && typeof item === "object" && (("block" in item && !item.type) || (item.type === "block" && Array.isArray(item.steps))));
 }
 
 function blockName(blk) {
-    return (blk && (blk.title || blk.label || blk.name)) || "Untitled block";
+    return (blk && (blk.block || blk.title || blk.label || blk.name)) || "Untitled block";
 }
 
 function flattenPhaseSteps(list, phase) {

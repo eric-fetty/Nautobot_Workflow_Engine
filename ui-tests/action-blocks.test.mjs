@@ -38,3 +38,13 @@ test("diffSteps tracks moved steps and block lifecycle without undefined", () =>
     assert.ok(rChanges.some((m) => m.includes("Block 'Reboot window': condition changed")));
     assert.ok(rChanges.some((m) => m.includes("Reboot device: the script changed")));
 });
+
+
+test("diffSteps recognizes canonical { block, steps } objects without flagging moved steps as removed", () => {
+    const oldActions = { pre: [], main: [{ name: "reboot", label: "Reboot device", script: "a.py" }], post: [] };
+    const newActions = { pre: [], main: [{ block: "Maintenance", when: null, steps: [{ name: "reboot", label: "Reboot device", script: "a.py" }] }], post: [] };
+    const msgs = diffSteps(oldActions, newActions).map((c) => c[1]);
+    assert.ok(msgs.some((m) => m.includes("Added block 'Maintenance'")), `got: ${msgs}`);
+    assert.ok(msgs.some((m) => m.includes("Moved step Reboot device into block 'Maintenance'")), `got: ${msgs}`);
+    assert.ok(!msgs.some((m) => m.includes("Removed step")), `must not flag moved step as removed: ${msgs}`);
+});

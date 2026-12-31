@@ -379,10 +379,18 @@ function localIssues() {
         }
     });
     PHASES.forEach(([phase]) => {
-        (payload.actions[phase] || []).forEach((action, index) => {
+        const checkStep = (action, basePath) => {
             const who = action.label || action.name || "Step";
-            if (!action.name) buckets.steps.push([`${who}: add a step key.`, `steps.${phase}.${index}.name`]);
-            if (action.type === "awx" && !action.template_name && !action.template_id) buckets.steps.push([`${who}: choose an AWX job template.`, `steps.${phase}.${index}.template_id`]);
+            if (!action.name) buckets.steps.push([`${who}: add a step key.`, `${basePath}.name`]);
+            if (action.type === "awx" && !action.template_name && !action.template_id) buckets.steps.push([`${who}: choose an AWX job template.`, `${basePath}.template_id`]);
+        };
+        (payload.actions[phase] || []).forEach((item, index) => {
+            if (isActionBlock(item)) {
+                if (!String(item.block || "").trim()) buckets.steps.push(["Block: add a heading.", `actions.${phase}.${index}.block`]);
+                (item.steps || []).forEach((child, cIdx) => checkStep(child, `actions.${phase}.${index}.steps.${cIdx}`));
+            } else {
+                checkStep(item, `steps.${phase}.${index}`);
+            }
         });
     });
     if (payload.schedule.enabled && !payload.schedule.integration_name) {
