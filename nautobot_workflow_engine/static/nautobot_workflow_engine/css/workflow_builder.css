@@ -2278,67 +2278,6 @@ textarea.nwe-autogrow {
     max-height: none;
 }
 
-.nwe-studio .nwe-publish,
-.nwe-studio button.btn.nwe-publish {
-    --bs-btn-bg: #c2410c;
-    --bs-btn-border-color: #9a3412;
-    --bs-btn-color: #ffffff;
-    --bs-btn-hover-bg: #9a3412;
-    --bs-btn-hover-border-color: #7c2d12;
-    --bs-btn-hover-color: #ffffff;
-    --bs-btn-active-bg: #7c2d12;
-    --bs-btn-active-color: #ffffff;
-    background-color: #c2410c !important;
-    border: 1px solid #9a3412 !important;
-    color: #ffffff !important;
-    font-weight: 600;
-}
-
-.nwe-publish:hover:not(:disabled),
-button.btn.nwe-publish:hover:not(:disabled),
-.nwe-publish:focus-visible:not(:disabled),
-button.btn.nwe-publish:focus-visible:not(:disabled) {
-    background-color: #9a3412;
-    border-color: #7c2d12;
-    color: #ffffff;
-}
-
-.nwe-studio .nwe-publish:disabled,
-.nwe-studio button.btn.nwe-publish:disabled {
-    background-color: var(--nwe-surface-2, #e5e7eb) !important;
-    border-color: var(--nwe-line, #cbd5e1) !important;
-    color: var(--nwe-muted, #64748b) !important;
-    opacity: 0.72;
-    cursor: not-allowed;
-}
-
-[data-bs-theme="dark"] .nwe-studio .nwe-publish,
-[data-bs-theme="dark"] .nwe-studio button.btn.nwe-publish,
-body.dark-mode .nwe-studio .nwe-publish,
-body.dark-mode .nwe-studio button.btn.nwe-publish {
-    background-color: #ea580c !important;
-    border-color: #c2410c !important;
-    color: #ffffff !important;
-}
-
-[data-bs-theme="dark"] .nwe-publish:hover:not(:disabled),
-[data-bs-theme="dark"] button.btn.nwe-publish:hover:not(:disabled),
-body.dark-mode .nwe-publish:hover:not(:disabled),
-body.dark-mode button.btn.nwe-publish:hover:not(:disabled) {
-    background-color: #c2410c;
-    border-color: #9a3412;
-    color: #ffffff;
-}
-
-[data-bs-theme="dark"] .nwe-studio .nwe-publish:disabled,
-[data-bs-theme="dark"] .nwe-studio button.btn.nwe-publish:disabled,
-body.dark-mode .nwe-studio .nwe-publish:disabled,
-body.dark-mode .nwe-studio button.btn.nwe-publish:disabled {
-    background-color: var(--nwe-surface-2, #1e293b) !important;
-    border-color: var(--nwe-line, #334155) !important;
-    color: var(--nwe-muted, #94a3b8) !important;
-    opacity: 0.65;
-}
 
 .nwe-publish-actions {
     margin-top: 1.25rem;

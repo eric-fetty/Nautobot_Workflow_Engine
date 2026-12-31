@@ -3000,7 +3000,7 @@ function reviewView() {
                             ? h("span", { class: block.issues ? "text-danger small" : "text-secondary small", text: block.issues ? "Not ready: see the checks above." : block.message })
                             : h("span", { class: "text-success small", text: "Ready to publish" }),
                         h("button", { type: "button", class: "btn nwe-btn ms-auto", "data-action": "test" }, [icon("play-circle-outline"), "Preview run"]),
-                        h("button", { type: "button", class: "btn nwe-publish", "data-action": "publish", disabled: Boolean(block), text: publishText() }),
+                        h("button", { type: "button", class: "btn nwe-btn-accent nwe-publish", "data-action": "publish", disabled: Boolean(block), text: publishText() }),
                     ]),
                 ])
                 : h("div", {}, [
