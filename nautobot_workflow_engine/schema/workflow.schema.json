@@ -109,14 +109,18 @@
     "inputs": {
       "type": "array",
       "items": {
-        "oneOf": [
-          {
-            "$ref": "#/$defs/input"
-          },
-          {
-            "$ref": "#/$defs/input_section"
-          }
-        ]
+        "if": {
+          "type": "object",
+          "required": [
+            "section"
+          ]
+        },
+        "then": {
+          "$ref": "#/$defs/input_section"
+        },
+        "else": {
+          "$ref": "#/$defs/input"
+        }
       },
       "title": "Inputs",
       "x-ui": {
