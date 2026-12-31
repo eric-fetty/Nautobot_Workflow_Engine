@@ -634,6 +634,9 @@ class DynamicWorkflowForm(forms.Form):
                         except (json.JSONDecodeError, ValueError):
                             cleaned_data[wi.key] = []
                 value = cleaned_data.get(wi.key)
+                if wi.required and wi.input_type != "boolean" and value in (None, "", []):
+                    if not self.errors.get(wi.key):
+                        self.add_error(wi.key, "This field is required.")
                 if isinstance(value, str):
                     self._apply_pattern_validators(wi.key, value, wi.validators)
                 elif wi.input_type == "list" and isinstance(value, list):
