@@ -89,3 +89,114 @@ class InputGroupsTestCase(TestCase):
         # Visible group enforces required validation
         form_shown = DynamicWorkflowForm(wf, data={"configure_vlan": True, "vlan_id": "", "notes": "ok"})
         self.assertFalse(form_shown.is_valid())
+
+
+    def test_yaml_roundtrip_preserves_groups_conditions_and_order(self):
+        import yaml
+
+        raw_yaml = yaml.safe_dump(_grouped_definition(), sort_keys=False)
+        parsed = yaml.safe_load(raw_yaml)
+        canonical = normalize(parsed)
+        self.assertEqual(validate(canonical), [])
+        wf = save_workflow_definition(canonical, source_repo=None)
+        keys = list(wf.inputs.order_by("order").values_list("key", "group"))
+        self.assertEqual(keys, [("configure_vlan", ""), ("vlan_id", "VLAN options"), ("notes", "")])
+
+    def test_inner_show_if_and_create_new_inside_group(self):
+        defn = {
+            "key": "grouped-create-new",
+            "name": "Grouped create new",
+            "inputs": [
+                {"key": "enable_net", "label": "Enable net", "type": "boolean", "default": False},
+                {
+                    "group": "Network",
+                    "when": {"all": [{"var": "inputs.enable_net", "op": "is_true"}]},
+                    "inputs": [
+                        {"key": "tag_choice", "label": "Tag", "type": "choice", "choices": [{"value": "__create__", "label": "+ Create new"}, {"value": "existing", "label": "Existing"}], "required": True},
+                        {"key": "new_tag_name", "label": "New tag name", "type": "string", "required": True, "show_if": {"tag_choice": "__create__"}},
+                    ],
+                },
+            ],
+            "actions": [{"type": "awx", "name": "apply", "label": "Apply", "template_id": 1}],
+        }
+        wf = save_workflow_definition(defn, source_repo=None)
+        # Group hidden -> neither grouped required field blocks submission, and hidden values are cleared
+        f_hidden = DynamicWorkflowForm(wf, data={"enable_net": False, "tag_choice": "__create__", "new_tag_name": ""})
+        self.assertTrue(f_hidden.is_valid(), f_hidden.errors)
+        self.assertIsNone(f_hidden.cleaned_data["tag_choice"])
+        self.assertEqual(f_hidden.cleaned_data["new_tag_name"], "")
+
+        # Group visible + existing choice -> inner show_if hides new_tag_name
+        f_existing = DynamicWorkflowForm(wf, data={"enable_net": True, "tag_choice": "existing", "new_tag_name": ""})
+        self.assertTrue(f_existing.is_valid(), f_existing.errors)
+
+        # Group visible + __create__ -> inner show_if requires new_tag_name and preserves __create__
+        f_create_missing = DynamicWorkflowForm(wf, data={"enable_net": True, "tag_choice": "__create__", "new_tag_name": ""})
+        self.assertFalse(f_create_missing.is_valid())
+        self.assertIn("new_tag_name", f_create_missing.errors)
+
+        f_create_ok = DynamicWorkflowForm(wf, data={"enable_net": True, "tag_choice": "__create__", "new_tag_name": "prod-tag"})
+        self.assertTrue(f_create_ok.is_valid(), f_create_ok.errors)
+        self.assertEqual(f_create_ok.cleaned_data["tag_choice"], "__create__")
+        self.assertEqual(f_create_ok.cleaned_data["new_tag_name"], "prod-tag")
+
+    def test_builder_launch_preview_and_dry_run_api_with_grouped_inputs(self):
+        from django.urls import reverse
+        from rest_framework.test import APIClient
+
+        user = User.objects.create(username="grp_api_user", is_superuser=True)
+        client = APIClient()
+        client.force_authenticate(user=user)
+        defn = _grouped_definition()
+
+        # Launch preview flattens grouped inputs with group metadata
+        prev_url = reverse("plugins-api:nautobot_workflow_engine-api:builder-launch-preview")
+        resp = client.post(prev_url, {"definition": defn}, format="json")
+        self.assertEqual(resp.status_code, 200, resp.data)
+        fields = {f["key"]: f for f in resp.data["fields"]}
+        self.assertIn("vlan_id", fields)
+        self.assertEqual(fields["vlan_id"]["group"], "VLAN options")
+
+        # Dry-run with hidden group skips required vlan_id without form_errors
+        dry_url = reverse("plugins-api:nautobot_workflow_engine-api:builder-dry-run")
+        r_hide = client.post(dry_url, {"definition": defn, "inputs": {"configure_vlan": False, "notes": "hi"}}, format="json")
+        self.assertEqual(r_hide.status_code, 200, r_hide.data)
+        self.assertEqual(r_hide.data["form_errors"], [])
+
+        # Dry-run with visible group and missing required vlan_id reports form error
+        r_show = client.post(dry_url, {"definition": defn, "inputs": {"configure_vlan": True, "notes": "hi"}}, format="json")
+        self.assertEqual(r_show.status_code, 200, r_show.data)
+        self.assertTrue(any(e.get("key") == "vlan_id" for e in r_show.data["form_errors"]))
+
+    def test_approval_scheduled_and_legacy_pre_group_run_compatibility(self):
+        from django.utils import timezone
+        from nautobot_workflow_engine.models import WorkflowRun
+
+        user = User.objects.create(username="grp_ops_user", is_superuser=True)
+        defn = _grouped_definition()
+        defn["approval_required"] = True
+        wf = save_workflow_definition(defn, source_repo=None)
+
+        # Pending approval & scheduled runs store flat input keys cleanly
+        pending = WorkflowRun.objects.create(
+            workflow=wf,
+            requested_by=user,
+            inputs={"configure_vlan": True, "vlan_id": 100, "notes": "approving"},
+            status="pending_approval",
+        )
+        self.assertEqual(pending.inputs["vlan_id"], 100)
+
+        scheduled = WorkflowRun.objects.create(
+            workflow=wf,
+            requested_by=user,
+            inputs={"configure_vlan": False, "vlan_id": None, "notes": "later"},
+            status="scheduled",
+            scheduled_for=timezone.now(),
+        )
+        self.assertEqual(scheduled.status, "scheduled")
+
+        # Legacy pre-group run inputs can still populate the new grouped launch form cleanly
+        legacy_inputs = {"configure_vlan": True, "vlan_id": 200, "notes": "from-before-groups"}
+        form = DynamicWorkflowForm(wf, data=legacy_inputs)
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertEqual(form.cleaned_data["vlan_id"], 200)
