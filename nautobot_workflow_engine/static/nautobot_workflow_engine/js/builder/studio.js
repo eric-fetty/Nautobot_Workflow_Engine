@@ -62,6 +62,7 @@ const state = {
     yaml: false,
     menu: false,
     addType: false,
+    issuesModal: false,
     openInput: -1,
     openStep: "",
     modalTrigger: null,
@@ -668,16 +669,7 @@ function renderHeader() {
                 h("button", { type: "button", class: "nwe-iconbtn", "data-action": "menu", title: "More", "aria-label": "More actions", "aria-expanded": state.menu ? "true" : "false" }, [icon("dots-horizontal")]),
                 state.menu ? menu() : null,
             ]),
-            block && block.issues
-                ? h("button", {
-                    type: "button",
-                    class: "nwe-issues",
-                    "data-action": "goto",
-                    "data-section": block.section,
-                    title: `${block.message}. Go to the first one.`,
-                    "aria-label": `${block.message}. Go to the first one.`,
-                }, [icon("alert-circle-outline"), h("span", { text: String(block.issues) })])
-                : null,
+
             h("button", {
                 type: "button",
                 class: "btn nwe-btn-accent nwe-publish",
@@ -748,7 +740,18 @@ function renderStepper() {
     const buckets = localIssues();
     host.replaceChildren(
         h("div", { class: "nwe-stepper" }, [
-            h("div", { class: "nwe-kicker nwe-stepper-title", text: "Build your workflow" }),
+            h("div", { class: "nwe-stepper-head" }, [
+                h("div", { class: "nwe-kicker nwe-stepper-title", text: "Build your workflow" }),
+                issueCount(buckets)
+                    ? h("button", {
+                        type: "button",
+                        class: "nwe-issues-trigger",
+                        "data-action": "open-issues",
+                        title: `${issueCount(buckets)} issue${issueCount(buckets) === 1 ? "" : "s"}`,
+                        "aria-label": `${issueCount(buckets)} issue${issueCount(buckets) === 1 ? "" : "s"}`,
+                    }, [icon("alert-circle-outline"), h("span", { text: String(issueCount(buckets)) })])
+                    : null,
+            ]),
             ...SECTIONS.map(([id, label], index) => {
                 const count = buckets[id].length;
                 const on = state.section === id && !state.yaml;
@@ -757,7 +760,7 @@ function renderStepper() {
                     h("span", { class: "nwe-num" }, [count ? icon("exclamation-thick") : String(index + 1)]),
                     h("span", { class: "nwe-nav-copy" }, [
                         h("b", { text: label }),
-                        h("small", { class: count ? "bad" : "", text: count ? `${count} issue${count === 1 ? "" : "s"} to fix` : summary(id) }),
+                        count ? h("small", { class: "bad", "data-action": "open-issues", text: `${count} issue${count === 1 ? "" : "s"}` }) : h("small", { text: summary(id) }),
                     ]),
                 ]);
             }),
@@ -3081,6 +3084,7 @@ function previewResizer() {
 
 function closeEditorModal() {
     const trigger = state.modalTrigger;
+    state.issuesModal = false;
     state.addType = false;
     state.openInput = -1;
     state.openStep = "";
@@ -3098,7 +3102,34 @@ function renderModal() {
     let title = "";
     let body = null;
     let closeLabel = "Done";
-    if (state.addType) {
+    if (state.issuesModal) {
+        const buckets = localIssues();
+        const items = [];
+        SECTIONS.forEach(([secId, secLabel]) => {
+            (buckets[secId] || []).forEach((entry) => {
+                const msg = Array.isArray(entry) ? entry[0] : String(entry);
+                const ptr = Array.isArray(entry) ? (entry[1] || "") : "";
+                items.push(
+                    h("button", {
+                        type: "button",
+                        class: "nwe-issue-item",
+                        "data-action": "jump-issue",
+                        "data-section": secId,
+                        "data-pointer": ptr,
+                    }, [
+                        icon("alert-circle-outline"),
+                        h("span", { class: "nwe-tag", text: secLabel }),
+                        h("span", { text: msg }),
+                    ]),
+                );
+            });
+        });
+        title = `Issues (${items.length})`;
+        body = items.length
+            ? h("div", { class: "nwe-issue-list" }, items)
+            : h("div", { class: "nwe-muted", text: "No issues remaining." });
+        closeLabel = "Close";
+    } else if (state.addType) {
         title = "Add input";
         body = typePicker();
         closeLabel = "Cancel";
@@ -3788,6 +3819,44 @@ app.addEventListener("click", (event) => {
         state.addType = false;
         state.openStep = "";
         renderAll();
+    } else if (action === "open-issues") {
+        event.stopPropagation();
+        state.modalTrigger = node;
+        state.modalFocusPending = true;
+        state.issuesModal = true;
+        state.addType = false;
+        state.openInput = -1;
+        state.openStep = "";
+        renderModal();
+    } else if (action === "jump-issue") {
+        const sec = node.dataset.section || "details";
+        const ptr = node.dataset.pointer || "";
+        state.issuesModal = false;
+        state.yaml = false;
+        state.section = sec;
+        state.openInput = -1;
+        state.openStep = "";
+        if (ptr.startsWith("inputs.")) {
+            const parts = ptr.split(".");
+            if (parts[2] === "inputs" && parts.length >= 4) state.openInput = `${parts[1]}:${parts[3]}`;
+            else state.openInput = Number.isFinite(Number(parts[1])) ? Number(parts[1]) : parts[1];
+        } else if (ptr.startsWith("steps.") || ptr.startsWith("actions.")) {
+            const parts = ptr.split(".");
+            if (parts[3] === "steps" && parts.length >= 5) state.openStep = `${parts[1]}:${parts[2]}:${parts[4]}`;
+            else state.openStep = `${parts[1]}:${parts[2]}`;
+        }
+        renderAll();
+        window.requestAnimationFrame(() => {
+            const target = ptr
+                ? (document.querySelector(`[data-bind="${ptr}"]`) || document.querySelector(`[data-ref="${ptr.split(".")[1]}"]`))
+                : null;
+            if (target) {
+                target.scrollIntoView({ behavior: "smooth", block: "center" });
+                target.classList.add("nwe-issue-flash");
+                if (typeof target.focus === "function") target.focus();
+                window.setTimeout(() => target.classList.remove("nwe-issue-flash"), 2000);
+            }
+        });
     } else if (action === "close-modal") {
         closeEditorModal();
     } else if (action === "modal-backdrop") {
