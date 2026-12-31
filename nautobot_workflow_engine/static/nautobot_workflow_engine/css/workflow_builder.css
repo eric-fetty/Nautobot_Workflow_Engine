@@ -2074,12 +2074,6 @@ body.nwe-studio-body #header > .container-fluid {
 
 
 /* ---------- Details & modal optional field group, required marker, discard button, inline tag + ---------- */
-.nwe-field label.nb-required::after {
-    content: " *";
-    color: var(--bs-danger, #dc3545);
-    font-weight: 700;
-}
-
 .nwe-optional-group {
     margin-top: 1.25rem;
     padding: 1rem 1.05rem;
@@ -2236,4 +2230,22 @@ body.nwe-studio-body #header > .container-fluid {
     outline: 2px solid var(--bs-danger, #dc3545) !important;
     outline-offset: 2px;
     transition: outline-color 0.4s ease;
+}
+
+.nwe-discard-btn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+    color: var(--nwe-muted);
+    border-color: var(--nwe-line);
+    background: var(--nwe-fill);
+}
+
+textarea.nwe-autogrow {
+    overflow-y: hidden;
+    resize: vertical;
+}
+
+.nwe-param.bad .form-control,
+.nwe-param.bad .form-select {
+    border-color: var(--bs-danger, #dc3545);
 }

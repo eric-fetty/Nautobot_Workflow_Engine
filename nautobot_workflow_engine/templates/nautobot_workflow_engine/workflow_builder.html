@@ -7,7 +7,7 @@
 
 {% block content %}
     <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/nwe.css' %}?v33">
-    <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/workflow_builder.css' %}?v55">
+    <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/workflow_builder.css' %}?v56">
     <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/status_badges.css' %}?v2">
     <div id="builder-app" class="nwe-studio nwe-ui">
         {% if errors %}
@@ -35,7 +35,7 @@
                 </div>
                 <div class="modal-body" id="builder-confirm-body"></div>
                 <div class="modal-footer">
-                    <button type="button" class="btn btn-outline-secondary" id="builder-confirm-cancel">Cancel</button>
+                    <button type="button" class="btn btn-outline-secondary" id="builder-confirm-cancel" data-bs-dismiss="modal">Cancel</button>
                     <button type="button" class="btn btn-danger" id="builder-confirm-ok">Discard draft</button>
                 </div>
             </div>
@@ -92,5 +92,5 @@
 
 {% block javascript %}
     {{ block.super }}
-    <script type="module" src="{% static 'nautobot_workflow_engine/js/builder/studio.js' %}?v61"></script>
+    <script type="module" src="{% static 'nautobot_workflow_engine/js/builder/studio.js' %}?v62"></script>
 {% endblock javascript %}

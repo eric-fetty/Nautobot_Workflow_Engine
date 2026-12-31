@@ -658,13 +658,18 @@ function renderHeader() {
             ]),
             config.read_only
                 ? null
-                : h("button", {
-                    type: "button",
-                    class: "nwe-iconbtn nwe-discard-btn",
-                    "data-action": "discard",
-                    title: config.published_number ? "Discard draft" : "Delete draft",
-                    "aria-label": config.published_number ? "Discard draft" : "Delete draft",
-                }, [icon("trash-can-outline")]),
+                : (() => {
+                    const canDiscard = config.published_number ? (differs() || state.dirty) : differs();
+                    const label = config.published_number ? "Discard draft" : "Delete draft";
+                    return h("button", {
+                        type: "button",
+                        class: "nwe-iconbtn nwe-discard-btn",
+                        "data-action": "discard",
+                        disabled: !canDiscard,
+                        title: canDiscard ? label : "No draft changes to discard",
+                        "aria-label": label,
+                    }, [icon("trash-can-outline")]);
+                })(),
             h("div", { class: "position-relative" }, [
                 h("button", { type: "button", class: "nwe-iconbtn", "data-action": "menu", title: "More", "aria-label": "More actions", "aria-expanded": state.menu ? "true" : "false" }, [icon("dots-horizontal")]),
                 state.menu ? menu() : null,
@@ -810,6 +815,15 @@ function renderEditor() {
     const area = document.getElementById("nwe-yaml");
     const gutter = document.getElementById("nwe-gutter");
     if (area && gutter) area.addEventListener("scroll", () => { gutter.scrollTop = area.scrollTop; });
+    host.querySelectorAll("textarea.nwe-autogrow").forEach((ta) => {
+        const fit = () => {
+            ta.style.height = "auto";
+            ta.style.height = `${Math.max(78, ta.scrollHeight)}px`;
+        };
+        fit();
+        ta.addEventListener("input", fit);
+    });
+    renderModal();
 }
 
 function sectionView() {
@@ -1118,7 +1132,7 @@ function detailsView() {
         h("div", { class: "nwe-card" }, [
             h("div", { class: "nwe-grid" }, [
                 gridField("Name", h("input", { class: "form-control", "data-bind": "name", value: payload.name || "" }), "Shown on the Workflows list and launch form.", true, true),
-                gridField("Description", h("textarea", { class: "form-control", rows: "3", "data-bind": "description", value: payload.description || "" }), "Shown at the top of the launch form.", true, true),
+                gridField("Description", h("textarea", { class: "form-control nwe-autogrow", rows: "3", "data-bind": "description", value: payload.description || "" }), "Shown at the top of the launch form.", true, true),
                 gridField(
                     "Repository",
                     h("select", { class: "form-select", "data-bind": "source_repo" }, [
@@ -2034,17 +2048,17 @@ function stepEditor(phase, action, index) {
             })),
         ]),
         h("div", { class: "nwe-grid" }, [
-            gridField("Step name", h("input", { class: "form-control", "data-bind": `${base}.label`, value: action.label || "", placeholder: action.type === "awx" ? "Reboot the device" : "Check the device is reachable" }), "Shown on this card, in run history and in What happens."),
+            gridField("Step name", h("input", { class: "form-control", "data-bind": `${base}.label`, value: action.label || "", placeholder: action.type === "awx" ? "Reboot the device" : "Check the device is reachable" }), "Shown on this card, in run history and in What happens.", false, true),
             action.type === "awx"
                 ? gridField("Job template", h("div", { class: "nwe-template-pick" }, [
                     h("input", { class: `form-control nwe-template-id ${action.template_id ? "" : "is-invalid"}`, type: "number", min: "1", "data-bind": `${base}.template_id`, value: action.template_id ?? "", placeholder: "ID", "aria-label": "Job template ID" }),
                     h("input", { class: "form-control", "data-bind": `${base}.template_name`, value: action.template_name || "", placeholder: "Network · Reboot device", "aria-label": "Job template name" }),
-                ]), "Its ID in AWX, and the name people know it by (shown on this card).")
+                ]), "Its ID in AWX, and the name people know it by (shown on this card).", false, true)
                 : gridField("Script", h("select", { class: `form-select ${scriptName(action.script) || drafting ? "" : "is-invalid"}`, "data-script-pick": `${phase}:${index}`, "aria-label": "Script" }, [
                     h("option", { value: "", text: choices.length ? "Choose a script…" : "No scripts in this repository yet", selected: !action.script && !drafting }),
                     ...choices.map((item) => h("option", { value: item.path, text: item.name, selected: action.script === item.path && !drafting })),
                     h("option", { value: NEW_SCRIPT, text: "New script…", selected: drafting }),
-                ]), drafting ? "Describe it below. It’s saved to the repository when you create it." : meta ? (meta.params.length ? `${action.script} · asks for ${meta.params.length} parameter${meta.params.length === 1 ? "" : "s"}` : action.script) : "Choose which script to run, or make a new one."),
+                ]), drafting ? "Describe it below. It’s saved to the repository when you create it." : meta ? (meta.params.length ? `${action.script} · asks for ${meta.params.length} parameter${meta.params.length === 1 ? "" : "s"}` : action.script) : "Choose which script to run, or make a new one.", false, true),
             drafting ? h("div", { class: "nwe-span" }, [newScriptPanel(phase, action, index)]) : null,
             h("div", { class: "nwe-span" }, [paramsEditor(phase, action, index)]),
             action.type === "awx" ? h("div", { class: "nwe-span" }, [
@@ -2198,8 +2212,12 @@ function paramsEditor(phase, action, index) {
     const asks = declared.length ? h("div", { class: "nwe-asks" }, [
         h("span", { class: "nwe-muted", text: meta.declared ? (awx ? "This template asks for:" : "This script asks for:") : "This script reads:" }),
         ...declared.map((param) => {
-            const set = param.name in map;
-            if (set) return h("span", { class: "nwe-tag green" }, [icon("check"), param.name]);
+            const present = param.name in map;
+            const rawVal = map[param.name];
+            const filled = present && rawVal !== "" && rawVal !== null && rawVal !== undefined && (typeof rawVal !== "string" || rawVal.trim() !== "");
+            if (filled) return h("span", { class: "nwe-tag green" }, [icon("check"), param.name]);
+            if (present && param.required) return h("span", { class: "nwe-tag red", title: `${param.name} is required` }, [icon("alert-circle-outline"), param.name]);
+            if (present) return h("span", { class: "nwe-tag" }, [param.name]);
             return h("button", { type: "button", class: `nwe-tag ${param.required ? "red" : ""} nwe-tag-btn`, "data-action": "add-param", "data-key": param.name, "data-phase": phase, "data-index": String(index), title: param.required ? "Required. Click to add it." : "Optional. Click to add it." }, [icon(param.required ? "alert-circle-outline" : "plus"), param.name]);
         }),
     ]) : null;
@@ -2225,7 +2243,8 @@ function paramRow(phase, action, index, key, value, decl) {
             decl.type ? h("small", { text: PARAM_TYPE_LABEL[decl.type] || decl.type }) : null,
         ])
         : h("input", { class: "form-control form-control-sm nwe-code nwe-param-key", "data-var-key": id, "data-old": key, value: key, "aria-label": "Parameter name", spellcheck: "false" });
-    return h("div", { class: `nwe-param m-${mode}`, "data-param": key }, [
+    const emptyReq = Boolean(decl && decl.required && (value === "" || value === null || value === undefined || (typeof value === "string" && value.trim() === "")));
+    return h("div", { class: `nwe-param m-${mode}${emptyReq ? " bad" : ""}`, "data-param": key }, [
         h("div", { class: "nwe-param-top" }, [
             name,
             h("div", { class: "nwe-seg nwe-seg-sm", role: "radiogroup", "aria-label": `Where ${key} comes from` }, PARAM_MODES.map(([value_, label, glyph]) => h("button", {
@@ -2241,7 +2260,10 @@ function paramRow(phase, action, index, key, value, decl) {
             }, [icon(glyph), label]))),
             h("button", { type: "button", class: "nwe-iconbtn danger", "data-action": "rm-var", "data-phase": phase, "data-index": String(index), "data-key": key, title: "Remove", "aria-label": `Remove ${key}` }, [icon("close")]),
         ]),
-        h("div", { class: "nwe-param-value", id: rowId }, [paramValue(phase, action, index, key, value, decl, mode)]),
+        h("div", { class: "nwe-param-value", id: rowId }, [
+            paramValue(phase, action, index, key, value, decl, mode),
+            emptyReq ? h("div", { class: "invalid-feedback d-block", text: "Required" }) : null,
+        ]),
         decl && decl.help ? h("div", { class: "nwe-param-help", text: decl.help }) : null,
     ]);
 }
@@ -4293,6 +4315,8 @@ function confirmDiscard() {
     const body = document.getElementById("builder-confirm-body");
     body.textContent = "Discard the shared draft? The published version stays as it is. The draft is kept in Versions.";
     const modal = window.bootstrap.Modal.getOrCreateInstance(document.getElementById("builder-confirm-dialog"));
+    const cancel = document.getElementById("builder-confirm-cancel");
+    if (cancel) cancel.onclick = () => modal.hide();
     const ok = document.getElementById("builder-confirm-ok");
     ok.onclick = async () => {
         if (config.draft_url) await api(config.draft_url, {}, "DELETE");
