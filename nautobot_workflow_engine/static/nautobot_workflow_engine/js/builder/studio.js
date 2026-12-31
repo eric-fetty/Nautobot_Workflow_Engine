@@ -1334,9 +1334,9 @@ function inputRow(input, index) {
             condOpen ? groupConditionEditor(input, index) : null,
             !collapsed
                 ? h("div", { class: "nwe-group-box-body", "data-drop-group": String(index) }, [
-                    children.length
+                    ...(children.length
                         ? children.map((child, cIdx) => singleInputRow(child, `${index}:${cIdx}`, children.length, index))
-                        : h("div", { class: "nwe-group-empty", text: "No inputs in this group yet. Drag an input here or click below." }),
+                        : [h("div", { class: "nwe-group-empty", text: "No inputs in this group yet. Drag an input here or click below." })]),
                     h("button", { type: "button", class: "nwe-add-row", "data-action": "add-type", "data-target-group": String(index) }, [icon("plus"), "Add input to group"]),
                 ])
                 : null,
