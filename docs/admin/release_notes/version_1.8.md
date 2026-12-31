@@ -24,6 +24,13 @@ Version 1.8 is a feature release. It adds **Issues & Feedback**, an optional in-
 <!-- towncrier release notes start -->
 
 
+## v1.8.2 (2026-12-24)
+
+### Security
+
+- #74 - Hardened the workflow template sandbox as defense in depth, for both workflow runs and the builder's **Preview run**. The sandbox refuses to read credential fields such as password hashes, API token keys and secret parameters, and refuses queryset and manager lookups, filters, ordering and projections that reach those fields, including through related objects. `values()` and `values_list()` called with no field names leave credential columns out. `ObjectProxy` applies the same rules to picked objects, and Django ORM internals and methods that change data stay out of templates. Legitimate reads of ordinary fields are unchanged.
+- #73 - Updated the locked Nautobot version from 3.2.11 to 3.3.2, which includes the Nautobot 3.3.1 security fixes for three high-severity Jinja template sandbox issues and three medium-severity stored XSS issues, and updated the locked `sqlparse` from 0.6.0 to 0.6.1. CI now tests the locked Nautobot 3.3.2 and the Nautobot 3.3 compatibility job runs 3.3.2. The plugin's supported Nautobot range (`>=3.0.0,<4.0.0`) is unchanged.
+
 ## v1.8.1 (2026-12-18)
 
 ### Fixed
