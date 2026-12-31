@@ -102,7 +102,6 @@ class ActionBlocksTestCase(TestCase):
             self.assertIn("Apply changes", step["reason"])
         self.assertEqual(steps[2]["block"], "")
 
-
     def test_block_execution_true_cross_block_refs_and_phases(self):
         from unittest.mock import patch
 
@@ -118,7 +117,13 @@ class ActionBlocksTestCase(TestCase):
                     "block": "Pre checks",
                     "when": {"all": [{"var": "inputs.run_it", "op": "is_true"}]},
                     "steps": [
-                        {"type": "nautobot_script", "name": "pre_a", "label": "Pre A", "script": "scripts/a.py", "with": {"mode": "{{ inputs.tag_mode }}"}},
+                        {
+                            "type": "nautobot_script",
+                            "name": "pre_a",
+                            "label": "Pre A",
+                            "script": "scripts/a.py",
+                            "with": {"mode": "{{ inputs.tag_mode }}"},
+                        },
                     ],
                 },
             ],
@@ -127,14 +132,26 @@ class ActionBlocksTestCase(TestCase):
                     "block": "Main block 1",
                     "when": {"all": [{"var": "inputs.run_it", "op": "is_true"}]},
                     "steps": [
-                        {"type": "nautobot_script", "name": "main_a", "label": "Main A", "script": "scripts/a.py", "with": {"from_pre": "{{ results.pre_a.return_value }}"}},
+                        {
+                            "type": "nautobot_script",
+                            "name": "main_a",
+                            "label": "Main A",
+                            "script": "scripts/a.py",
+                            "with": {"from_pre": "{{ results.pre_a.return_value }}"},
+                        },
                     ],
                 },
                 {
                     "block": "Main block 2",
                     "when": "{{ results.main_a.status == 'success' }}",
                     "steps": [
-                        {"type": "nautobot_script", "name": "main_b", "label": "Main B", "script": "scripts/b.py", "with": {"prev": "{{ results.main_a.return_value }}"}},
+                        {
+                            "type": "nautobot_script",
+                            "name": "main_b",
+                            "label": "Main B",
+                            "script": "scripts/b.py",
+                            "with": {"prev": "{{ results.main_a.return_value }}"},
+                        },
                     ],
                 },
             ],
@@ -142,7 +159,13 @@ class ActionBlocksTestCase(TestCase):
                 {
                     "block": "Cleanup",
                     "steps": [
-                        {"type": "nautobot_script", "name": "post_a", "label": "Post A", "script": "scripts/c.py", "with": {"final": "{{ results.main_b.return_value }}"}},
+                        {
+                            "type": "nautobot_script",
+                            "name": "post_a",
+                            "label": "Post A",
+                            "script": "scripts/c.py",
+                            "with": {"final": "{{ results.main_b.return_value }}"},
+                        },
                     ],
                 },
             ],

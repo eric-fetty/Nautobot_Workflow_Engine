@@ -100,7 +100,10 @@ def render_phases(definition, cleaned, mocks, user, *, repo=None, max_output=DEF
         block_decisions = {}
         for action, block_name, block_when, _ptr in iter_phase_actions(definition.get(key) or [], key):
             if block_name and block_when not in (None, "", {}):
-                bkey = (block_name, json.dumps(block_when, sort_keys=True) if isinstance(block_when, dict) else str(block_when))
+                bkey = (
+                    block_name,
+                    json.dumps(block_when, sort_keys=True) if isinstance(block_when, dict) else str(block_when),
+                )
                 if bkey not in block_decisions:
                     try:
                         raw_bw = when_to_jinja(block_when)
