@@ -359,7 +359,9 @@ def _input_rows(definition):
     from nautobot_workflow_engine.schema.normalize import iter_inputs
 
     rows = []
-    for index, (item, current_group, current_group_when, _ptr) in enumerate(iter_inputs(definition.get("inputs") or [])):
+    for index, (item, current_group, current_group_when, _ptr) in enumerate(
+        iter_inputs(definition.get("inputs") or [])
+    ):
         row = WorkflowInput(
             key=item.get("key") or f"field-{index}",
             label=item.get("label") or item.get("key") or "Field",
