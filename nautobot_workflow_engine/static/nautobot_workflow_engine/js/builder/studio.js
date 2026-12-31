@@ -2113,10 +2113,10 @@ function stepCard(phase, action, ref, blockIdx = -1, listLen = null) {
             tile(action.type === "awx" ? "awx" : "nautobot"),
             h("div", { class: "nwe-step-main" }, [
                 h("div", { class: "nwe-step-title" }, [
-                    h("span", { "data-step-title": `${phase}:${index}`, text: name }),
+                    h("span", { "data-step-title": `${phase}:${refStr}`, text: name }),
                     h("span", { class: "nwe-tag", text: action.type === "awx" ? "AWX job" : "Nautobot script" }),
                 ]),
-                h("div", { class: "nwe-step-sum", "data-step-sum": `${phase}:${index}` }, [stepSummary(action)]),
+                h("div", { class: "nwe-step-sum", "data-step-sum": `${phase}:${refStr}` }, [stepSummary(action)]),
                 flags.length ? h("div", { class: "nwe-step-flags" }, flags.map(([glyph, text]) => h("span", { class: "nwe-tag blue" }, [icon(glyph), text]))) : null,
             ]),
             moveBlockSelect(phase, refStr, blockIdx, name),
@@ -2127,7 +2127,7 @@ function stepCard(phase, action, ref, blockIdx = -1, listLen = null) {
             ]),
             h("span", { class: "nwe-chev", "aria-hidden": "true" }, [icon(open ? "chevron-up" : "chevron-down")]),
         ]),
-        open ? stepEditor(phase, action, index) : null,
+        open ? stepEditor(phase, action, refStr, resolveStepRef(phase, refStr)?.basePath) : null,
     ]);
 }
 
@@ -2280,8 +2280,8 @@ async function createScript(phase, index) {
     toast(result.data.detail || "Script created.");
 }
 
-function stepEditor(phase, action, index) {
-    const base = `actions.${phase}.${index}`;
+function stepEditor(phase, action, index, baseOverride) {
+    const base = baseOverride || `actions.${phase}.${index}`;
     const scripts = (config.scripts || []).filter((item) => !payload.source_repo || item.repo === String(payload.source_repo));
     const choices = scripts.length ? scripts : (config.scripts || []);
     const meta = scriptMeta(action);
