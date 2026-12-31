@@ -1942,9 +1942,9 @@ function actionBlockBox(phase, block, index, listLen) {
         condOpen ? blockConditionEditor(phase, block, index) : null,
         !collapsed
             ? h("div", { class: "nwe-block-box-body", "data-drop-block": `${phase}:${index}` }, [
-                children.length
+                ...(children.length
                     ? children.map((child, cIdx) => stepCard(phase, child, `${index}:${cIdx}`, index, children.length))
-                    : h("div", { class: "nwe-group-empty", text: "No steps in this block yet. Drag a step here or click below." }),
+                    : [h("div", { class: "nwe-group-empty", text: "No steps in this block yet. Drag a step here or click below." })]),
                 h("button", { type: "button", class: "nwe-add-row", "data-action": "add-step", "data-phase": phase, "data-target-block": String(index) }, [icon("plus"), "Add step to block"]),
             ])
             : null,
