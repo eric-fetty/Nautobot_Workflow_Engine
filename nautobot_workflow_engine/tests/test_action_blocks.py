@@ -118,7 +118,7 @@ class ActionBlocksTestCase(TestCase):
                     "when": {"all": [{"var": "inputs.run_it", "op": "is_true"}]},
                     "steps": [
                         {
-                            "type": "nautobot_script",
+                            "type": "script",
                             "name": "pre_a",
                             "label": "Pre A",
                             "script": "scripts/a.py",
@@ -133,7 +133,7 @@ class ActionBlocksTestCase(TestCase):
                     "when": {"all": [{"var": "inputs.run_it", "op": "is_true"}]},
                     "steps": [
                         {
-                            "type": "nautobot_script",
+                            "type": "script",
                             "name": "main_a",
                             "label": "Main A",
                             "script": "scripts/a.py",
@@ -146,7 +146,7 @@ class ActionBlocksTestCase(TestCase):
                     "when": "{{ results.main_a.status == 'success' }}",
                     "steps": [
                         {
-                            "type": "nautobot_script",
+                            "type": "script",
                             "name": "main_b",
                             "label": "Main B",
                             "script": "scripts/b.py",
@@ -160,7 +160,7 @@ class ActionBlocksTestCase(TestCase):
                     "block": "Cleanup",
                     "steps": [
                         {
-                            "type": "nautobot_script",
+                            "type": "script",
                             "name": "post_a",
                             "label": "Post A",
                             "script": "scripts/c.py",
@@ -207,16 +207,16 @@ class ActionBlocksTestCase(TestCase):
                     "block": "Broken pre block",
                     "when": "{{ 1 / 0 }}",
                     "steps": [
-                        {"type": "nautobot_script", "name": "pre_bad", "label": "Pre bad", "script": "scripts/a.py"},
+                        {"type": "script", "name": "pre_bad", "label": "Pre bad", "script": "scripts/a.py"},
                     ],
                 },
-                {"type": "nautobot_script", "name": "pre_after", "label": "Pre after", "script": "scripts/a.py"},
+                {"type": "script", "name": "pre_after", "label": "Pre after", "script": "scripts/a.py"},
             ],
             "actions": [
-                {"type": "nautobot_script", "name": "main_never", "label": "Main never", "script": "scripts/a.py"},
+                {"type": "script", "name": "main_never", "label": "Main never", "script": "scripts/a.py"},
             ],
             "post_actions": [
-                {"type": "nautobot_script", "name": "post_always", "label": "Post always", "script": "scripts/a.py"},
+                {"type": "script", "name": "post_always", "label": "Post always", "script": "scripts/a.py"},
             ],
         }
         wf = save_workflow_definition(defn, source_repo=None)
@@ -246,13 +246,13 @@ class ActionBlocksTestCase(TestCase):
                 {
                     "block": "Main work",
                     "steps": [
-                        {"type": "nautobot_script", "name": "m1", "label": "M1", "script": "scripts/a.py"},
-                        {"type": "nautobot_script", "name": "m2", "label": "M2", "script": "scripts/a.py"},
+                        {"type": "script", "name": "m1", "label": "M1", "script": "scripts/a.py"},
+                        {"type": "script", "name": "m2", "label": "M2", "script": "scripts/a.py"},
                     ],
                 },
             ],
             "post_actions": [
-                {"type": "nautobot_script", "name": "cleanup", "label": "Cleanup", "script": "scripts/a.py"},
+                {"type": "script", "name": "cleanup", "label": "Cleanup", "script": "scripts/a.py"},
             ],
         }
         wf = save_workflow_definition(defn, source_repo=None)
@@ -301,4 +301,4 @@ class ActionBlocksTestCase(TestCase):
             phase_results={"main": {"results": {"step_one": {"status": "success", "return_value": "old"}}}},
         )
         panel = run_step_panel(legacy_run)
-        self.assertEqual(panel["phases"][0]["steps"][0]["state"], "success")
+        self.assertEqual(panel["phases"][0]["steps"][0]["state"], "succeeded")
