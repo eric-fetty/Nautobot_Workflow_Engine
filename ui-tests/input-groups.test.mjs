@@ -70,3 +70,19 @@ test("studio.js delegated input handlers use resolveInputRef instead of flat pay
     assert.equal(src.includes("const input = payload.inputs[Number(node.dataset.index)]"), false);
     assert.equal(src.includes("payload.inputs[Number(node.dataset.index)]."), false);
 });
+
+
+test("diffInputs recognizes canonical { group, inputs } objects without flagging moved inputs as removed", () => {
+    const published = [
+        { key: "device", label: "Device", type: "object" },
+        { key: "vlan", label: "VLAN", type: "integer" },
+    ];
+    const draft = [
+        { key: "device", label: "Device", type: "object" },
+        { group: "VLAN options", when: null, inputs: [{ key: "vlan", label: "VLAN", type: "integer" }] },
+    ];
+    const msgs = diffInputs(published, draft).map((c) => c[1]);
+    assert.ok(msgs.some((m) => m.includes("Added group 'VLAN options'")), `got: ${msgs}`);
+    assert.ok(msgs.some((m) => m.includes("Moved field VLAN into group 'VLAN options'")), `got: ${msgs}`);
+    assert.ok(!msgs.some((m) => m.includes("Removed field VLAN")), `must not flag moved field as removed: ${msgs}`);
+});

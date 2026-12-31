@@ -309,21 +309,33 @@ function localIssues() {
     if (!payload.key) buckets.details.push(["Workflow ID is required.", "key"]);
     const repoProblem = selectedRepo()?.problem;
     if (repoProblem) buckets.details.push([repoProblem, "source_repo"]);
-    payload.inputs.forEach((input, index) => {
-        const who = input.label || `Input ${index + 1}`;
-        if (!input.label) buckets.inputs.push([`${who}: add a label.`, `inputs.${index}.label`]);
-        if (!input.key) buckets.inputs.push([`${who}: add a variable name.`, `inputs.${index}.key`]);
+    let inputSeq = 0;
+    const checkInput = (input, basePath) => {
+        inputSeq += 1;
+        const who = input.label || input.key || `Input ${inputSeq}`;
+        if (!input.label) buckets.inputs.push([`${who}: add a label.`, `${basePath}.label`]);
+        if (!input.key) buckets.inputs.push([`${who}: add a variable name.`, `${basePath}.key`]);
         if ((input.type === "object" || input.type === "multiobject") && !input.model) {
-            buckets.inputs.push([`${who}: choose an object type.`, `inputs.${index}.model`]);
+            buckets.inputs.push([`${who}: choose an object type.`, `${basePath}.model`]);
         }
         if (input.type === "listdict" && !(input.columns || []).length) {
-            buckets.inputs.push(`${who}: add a column.`);
+            buckets.inputs.push([`${who}: add a column.`, `${basePath}.columns`]);
         }
-        ruleIssues(input.validators, `inputs.${index}`, `${who}:`).forEach((item) => buckets.inputs.push(item));
+        ruleIssues(input.validators, basePath, `${who}:`).forEach((item) => buckets.inputs.push(item));
         (input.columns || []).forEach((column, columnIndex) => {
             const name = column.label || column.key || `column ${columnIndex + 1}`;
-            ruleIssues(column.validators, `inputs.${index}.columns.${columnIndex}`, `${who}, ${name}:`).forEach((item) => buckets.inputs.push(item));
+            ruleIssues(column.validators, `${basePath}.columns.${columnIndex}`, `${who}, ${name}:`).forEach((item) => buckets.inputs.push(item));
         });
+    };
+    payload.inputs.forEach((item, index) => {
+        if (isInputGroup(item)) {
+            if (!String(item.group || "").trim()) {
+                buckets.inputs.push(["Group: add a heading.", `inputs.${index}.group`]);
+            }
+            (item.inputs || []).forEach((child, childIdx) => checkInput(child, `inputs.${index}.inputs.${childIdx}`));
+        } else {
+            checkInput(item, `inputs.${index}`);
+        }
     });
     PHASES.forEach(([phase]) => {
         (payload.actions[phase] || []).forEach((action, index) => {
