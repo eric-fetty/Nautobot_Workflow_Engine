@@ -71,7 +71,7 @@ class BuilderManualDurationRuleTestCase(TestCase):
             defn = self._base_definition()
             if bad_val is not None:
                 defn["manual_duration_minutes"] = bad_val
-            resp = self.client.post(url, {"source": "builder", "definition": defn}, format="json")
+            resp = self.client.post(url, {"source": "builder", "base_revision": None, "definition": defn}, format="json")
             self.assertEqual(
                 resp.status_code, 400, f"Expected 400 for {bad_val!r}, got {resp.status_code}: {resp.data}"
             )
@@ -83,6 +83,6 @@ class BuilderManualDurationRuleTestCase(TestCase):
         url = reverse(
             "plugins-api:nautobot_workflow_engine-api:workflow-publish", kwargs={"key": "manual-effort-check"}
         )
-        resp = self.client.post(url, {"source": "yaml", "definition": self._base_definition()}, format="json")
+        resp = self.client.post(url, {"source": "yaml", "base_revision": None, "definition": self._base_definition()}, format="json")
         codes = {err.get("code") for err in (resp.data.get("errors") or [])} if isinstance(resp.data, dict) else set()
         self.assertNotIn("manual_duration_required", codes)
