@@ -81,7 +81,7 @@ function evalRule(rule) {
 }
 
 function shown(spec) {
-    return evalRule(spec.section_when) && evalRule(spec.show_if);
+    return evalRule(spec.group_when) && evalRule(spec.show_if);
 }
 
 function waitingOn(spec) {
@@ -92,7 +92,7 @@ function isVisible(spec) {
     return shown(spec) && !waitingOn(spec).length;
 }
 
-const sectionGroups = [];
+const inputGroups = [];
 
 function paintVisibility() {
     specs.forEach((spec) => {
@@ -107,7 +107,7 @@ function paintVisibility() {
             wait.querySelector("[data-wait]").textContent = `Choose ${names.join(" and ")} first.`;
         }
     });
-    sectionGroups.forEach(({ fieldset, keys }) => {
+    inputGroups.forEach(({ fieldset, keys }) => {
         const anyShown = keys.some((key) => {
             const f = fields[key];
             const w = waits[key];
@@ -161,27 +161,41 @@ function onChange(key, value) {
     });
 }
 
-let activeSection = null;
+let activeGroup = null;
 specs.forEach((spec) => {
     values[spec.key] = spec.value;
     const field = createField(spec, { value: spec.value, initialLabels: spec.labels, onChange, loadOptions });
     fields[spec.key] = field;
     let target = host;
-    if (spec.section) {
-        if (!activeSection || activeSection.title !== spec.section) {
-            const inner = h("div", { class: "nwe-fields" });
-            const fieldset = h("fieldset", { class: "nwe-input-section" }, [
-                h("legend", { class: "nwe-input-section-legend", text: spec.section }),
+    if (spec.group) {
+        if (!activeGroup || activeGroup.title !== spec.group) {
+            const bodyId = "nwe-grp-body-" + inputGroups.length;
+            const inner = h("div", { class: "nwe-fields nwe-input-group-body", id: bodyId });
+            const chev = icon("chevron-down");
+            const toggle = h("button", {
+                type: "button",
+                class: "nwe-input-group-toggle",
+                "aria-expanded": "true",
+                "aria-controls": bodyId,
+            }, [chev, h("span", { text: spec.group })]);
+            toggle.addEventListener("click", () => {
+                const expanded = toggle.getAttribute("aria-expanded") !== "true";
+                toggle.setAttribute("aria-expanded", expanded ? "true" : "false");
+                inner.hidden = !expanded;
+                chev.className = "mdi mdi-" + (expanded ? "chevron-down" : "chevron-right");
+            });
+            const fieldset = h("fieldset", { class: "nwe-input-group" }, [
+                h("legend", { class: "nwe-input-group-legend" }, [toggle]),
                 inner,
             ]);
             host.append(fieldset);
-            activeSection = { title: spec.section, fieldset, inner, keys: [] };
-            sectionGroups.push(activeSection);
+            activeGroup = { title: spec.group, fieldset, inner, keys: [] };
+            inputGroups.push(activeGroup);
         }
-        activeSection.keys.push(spec.key);
-        target = activeSection.inner;
+        activeGroup.keys.push(spec.key);
+        target = activeGroup.inner;
     } else {
-        activeSection = null;
+        activeGroup = null;
     }
     target.append(field.el);
     if ((spec.depends_on || []).length) {

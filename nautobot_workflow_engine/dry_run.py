@@ -356,18 +356,10 @@ def _resolve_objects(user, rows, cleaned):
 
 
 def _input_rows(definition):
-    from nautobot_workflow_engine.schema.normalize import is_input_section
+    from nautobot_workflow_engine.schema.normalize import iter_inputs
 
     rows = []
-    current_section = ""
-    current_section_when = None
-    for index, item in enumerate(definition.get("inputs") or []):
-        if not isinstance(item, dict):
-            continue
-        if is_input_section(item):
-            current_section = str(item.get("section") or "").strip()
-            current_section_when = item.get("when") if item.get("when") not in (None, "") else None
-            continue
+    for index, (item, current_group, current_group_when, _ptr) in enumerate(iter_inputs(definition.get("inputs") or [])):
         row = WorkflowInput(
             key=item.get("key") or f"field-{index}",
             label=item.get("label") or item.get("key") or "Field",
@@ -381,8 +373,8 @@ def _input_rows(definition):
             placeholder=item.get("placeholder") or "",
             validators=item.get("validators"),
             visible_when=item.get("show_if"),
-            section=current_section,
-            section_when=current_section_when,
+            group=current_group,
+            group_when=current_group_when,
             columns=item.get("columns"),
         )
         row.content_type = _content_type(item.get("model"))

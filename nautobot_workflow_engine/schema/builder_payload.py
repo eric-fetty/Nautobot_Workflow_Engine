@@ -8,7 +8,7 @@ import yaml
 
 from . import PHASE_YAML_KEYS, PHASES, managed_keys
 from .errors import BuilderValidationError, FieldError
-from .normalize import is_action_block, is_input_section, normalize
+from .normalize import is_action_block, is_input_group, normalize
 from .validate import reserved_key_errors, validate
 from .yaml_io import to_yaml
 
@@ -390,13 +390,19 @@ def _rows_from_query(query):
 
 
 def _input_to_raw(item, pointer, errors):
-    if is_input_section(item):
-        built = {"section": str(item.get("section") or "").strip()}
+    if is_input_group(item):
+        built = {"group": str(item.get("group") or "").strip()}
         when = item.get("when")
         if isinstance(when, dict) and when:
             built["when"] = when
         elif isinstance(when, str) and when.strip():
             built["when"] = when.strip()
+        raw_children = item.get("inputs") or []
+        built["inputs"] = [
+            _input_to_raw(child, f"{pointer}/inputs/{ci}", errors)
+            for ci, child in enumerate(raw_children)
+            if isinstance(child, dict)
+        ]
         return built
     built = {
         "key": item.get("key"),
@@ -511,14 +517,6 @@ def _column_to_raw(column):
 
 
 def _action_to_raw(item):
-    if is_action_block(item):
-        built = {"block": str(item.get("block") or "").strip()}
-        when = item.get("when")
-        if isinstance(when, dict) and when:
-            built["when"] = when
-        elif isinstance(when, str) and when.strip():
-            built["when"] = when.strip()
-        return built
     built = {"type": item.get("type"), "name": item.get("name")}
     label = item.get("label")
     if isinstance(label, str):
@@ -612,11 +610,13 @@ def _schedule_for_builder(raw_schedule):
 
 
 def _input_for_builder(item):
-    if is_input_section(item):
+    if is_input_group(item):
         when = item.get("when")
+        raw_children = item.get("inputs") or []
         return {
-            "section": str(item.get("section") or ""),
+            "group": str(item.get("group") or ""),
             "when": when if isinstance(when, (dict, str)) else "",
+            "inputs": [_input_for_builder(child) for child in raw_children if isinstance(child, dict)],
         }
     validators = item.get("validators")
     if not validators and item.get("regex"):
@@ -705,12 +705,6 @@ def _column_for_builder(column):
 
 
 def _action_for_builder(item):
-    if is_action_block(item):
-        when = item.get("when")
-        return {
-            "block": str(item.get("block") or ""),
-            "when": when if isinstance(when, (dict, str)) else "",
-        }
     preserved = {key: value for key, value in item.items() if key not in _ACTION_MANAGED}
     return {
         "type": item.get("type") or "nautobot",

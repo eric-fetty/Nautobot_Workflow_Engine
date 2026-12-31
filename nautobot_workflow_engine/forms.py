@@ -540,12 +540,12 @@ class DynamicWorkflowForm(forms.Form):
             for dep in wi.depends_on or []:
                 if not cleaned_data.get(dep):
                     return False
-            section_when = getattr(wi, "section_when", None)
-            if section_when not in (None, "", {}):
+            group_when = getattr(wi, "group_when", None)
+            if group_when not in (None, "", {}):
                 from nautobot_workflow_engine.conditions import when_to_jinja
                 from nautobot_workflow_engine.executors import SafeUser, _render
 
-                expr = when_to_jinja(section_when)
+                expr = when_to_jinja(group_when)
                 if expr:
                     context = {"inputs": cleaned_data or {}}
                     request_user = getattr(getattr(self, "request", None), "user", None)

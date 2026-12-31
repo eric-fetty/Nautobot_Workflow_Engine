@@ -68,19 +68,44 @@ def _fold_phase_aliases(data):
                 data.pop(alias, None)
 
 
-def is_input_section(item):
-    """True when an entry in inputs is a section header rather than an input field."""
-    return isinstance(item, dict) and "section" in item and "key" not in item
+def is_input_group(item):
+    """True when an entry in inputs is a group container rather than an input field."""
+    return isinstance(item, dict) and "group" in item and "key" not in item
+
+
+def iter_inputs(items):
+    """Yield (input_dict, group_name, group_when, pointer) for top-level and grouped inputs."""
+    for index, item in enumerate(items or []):
+        if not isinstance(item, dict):
+            continue
+        if is_input_group(item):
+            group_name = str(item.get("group") or "").strip()
+            group_when = item.get("when") if item.get("when") not in (None, "") else None
+            children = item.get("inputs")
+            if isinstance(children, list):
+                for child_idx, child in enumerate(children):
+                    if isinstance(child, dict) and not is_input_group(child):
+                        yield child, group_name, group_when, f"/inputs/{index}/inputs/{child_idx}"
+            continue
+        yield item, "", None, f"/inputs/{index}"
 
 
 def _normalize_input(item):
-    if is_input_section(item):
-        built = {"section": str(item.get("section") or "").strip()}
+    if is_input_group(item):
+        built = {"group": str(item.get("group") or "").strip()}
         when = item.get("when")
         if is_structured(when):
             built["when"] = order_condition(when)
         elif isinstance(when, str) and when.strip():
             built["when"] = when.strip()
+        raw_children = item.get("inputs")
+        if isinstance(raw_children, list):
+            built["inputs"] = [
+                _normalize_input(child) if isinstance(child, dict) and not is_input_group(child) else child
+                for child in raw_children
+            ]
+        else:
+            built["inputs"] = [] if raw_children is None else raw_children
         return built
     built = dict(item)
     built.pop("preserved", None)
@@ -154,8 +179,25 @@ def _normalize_choices(choices):
 
 
 def is_action_block(item):
-    """True when an entry in an actions list is a block header rather than an action step."""
+    """True when an entry in an actions list is a block container rather than an action step."""
     return isinstance(item, dict) and "block" in item and "type" not in item
+
+
+def iter_phase_actions(items, phase_key="actions"):
+    """Yield (action_dict, block_name, block_when, pointer) for top-level and blocked steps."""
+    for index, item in enumerate(items or []):
+        if not isinstance(item, dict):
+            continue
+        if is_action_block(item):
+            block_name = str(item.get("block") or "").strip()
+            block_when = item.get("when") if item.get("when") not in (None, "") else None
+            children = item.get("steps")
+            if isinstance(children, list):
+                for child_idx, child in enumerate(children):
+                    if isinstance(child, dict) and not is_action_block(child):
+                        yield child, block_name, block_when, f"/{phase_key}/{index}/steps/{child_idx}"
+            continue
+        yield item, "", None, f"/{phase_key}/{index}"
 
 
 def _normalize_action(item):
@@ -166,6 +208,14 @@ def _normalize_action(item):
             built["when"] = order_condition(when)
         elif isinstance(when, str) and when.strip():
             built["when"] = when.strip()
+        raw_steps = item.get("steps")
+        if isinstance(raw_steps, list):
+            built["steps"] = [
+                _normalize_action(child) if isinstance(child, dict) and not is_action_block(child) else child
+                for child in raw_steps
+            ]
+        else:
+            built["steps"] = [] if raw_steps is None else raw_steps
         return built
     built = dict(item)
     preserved = built.pop("preserved", None)

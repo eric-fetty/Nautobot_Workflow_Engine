@@ -72,7 +72,11 @@ Add a block header entry to `pre_actions`, `actions`, or `post_actions` to group
 actions:
   - block: Apply changes
     when: "{{ inputs.apply_now }}"
-  - name: push_config
+    steps:
+      - name: push_config
+        type: awx
+        template_id: 12
+  - name: verify
     type: awx
-    template_id: 12
+    template_id: 13
 ```

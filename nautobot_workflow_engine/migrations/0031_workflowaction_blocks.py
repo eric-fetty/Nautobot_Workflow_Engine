@@ -7,7 +7,7 @@ class Migration(migrations.Migration):
     """Store action block heading and compiled block condition on actions."""
 
     dependencies = [
-        ("nautobot_workflow_engine", "0030_workflowinput_sections"),
+        ("nautobot_workflow_engine", "0030_workflowinput_groups"),
     ]
 
     operations = [
