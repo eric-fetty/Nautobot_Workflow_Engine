@@ -43,17 +43,144 @@ body.nwe-studio-body #header > .container-fluid {
 
 .nwe-panes {
     display: grid;
-    grid-template-columns: minmax(12.5rem, 14rem) minmax(0, 1fr) minmax(19rem, 23.5rem);
+    grid-template-columns: minmax(12.5rem, 14rem) minmax(0, 1fr) var(--nwe-preview-width, 27.5rem);
     gap: 1.35rem;
     align-items: start;
 }
 
 .nwe-panes.preview-hidden {
-    grid-template-columns: minmax(12.5rem, 14rem) minmax(0, 1fr);
+    grid-template-columns: minmax(12.5rem, 14rem) minmax(0, 1fr) 0;
 }
 
-.nwe-panes.preview-hidden #studio-preview {
-    display: none;
+#studio-preview {
+    position: relative;
+    min-width: 0;
+}
+
+.nwe-preview-resizer {
+    position: absolute;
+    left: -0.7rem;
+    top: 0.5rem;
+    bottom: 0.5rem;
+    width: 0.7rem;
+    cursor: col-resize;
+    z-index: 4;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 4px;
+}
+
+.nwe-preview-resizer::after {
+    content: "";
+    width: 3px;
+    height: 2.5rem;
+    border-radius: 3px;
+    background: var(--nwe-line-strong, rgba(128, 128, 128, 0.35));
+    transition: background 0.15s ease, height 0.15s ease;
+}
+
+.nwe-preview-resizer:hover::after,
+.nwe-preview-resizer:focus-visible::after {
+    background: var(--nwe-accent, #0d6efd);
+    height: 4rem;
+}
+
+.nwe-preview-resizer:focus-visible {
+    outline: 2px solid var(--nwe-accent, #0d6efd);
+    outline-offset: 1px;
+}
+
+.nwe-preview-reopen-tab {
+    position: fixed;
+    right: 0;
+    top: 50%;
+    transform: translateY(-50%);
+    z-index: 1030;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.55rem 0.7rem;
+    border: 1px solid var(--nwe-accent-line, #0d6efd);
+    border-right: 0;
+    border-radius: 0.5rem 0 0 0.5rem;
+    background: var(--nwe-surface, #ffffff);
+    color: var(--bs-emphasis-color, #111827);
+    font-weight: 600;
+    font-size: 0.85rem;
+    box-shadow: -2px 4px 16px rgba(0, 0, 0, 0.18);
+    cursor: pointer;
+}
+
+.nwe-preview-reopen-tab:hover,
+.nwe-preview-reopen-tab:focus-visible {
+    background: var(--nwe-accent-soft, #e7f1ff);
+    outline: 2px solid var(--nwe-accent, #0d6efd);
+    outline-offset: 2px;
+}
+
+/* ---------- editor modal dialog ---------- */
+.nwe-modal-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 1060;
+    background: rgba(15, 23, 42, 0.55);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1.25rem;
+}
+
+.nwe-modal-dialog {
+    width: min(52rem, 100%);
+    max-height: 88vh;
+    display: flex;
+    flex-direction: column;
+    background: var(--nwe-surface, var(--bs-body-bg));
+    color: var(--bs-body-color);
+    border: 1px solid var(--nwe-line-strong, var(--bs-border-color));
+    border-radius: var(--nwe-radius, 0.65rem);
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.32);
+    overflow: hidden;
+}
+
+.nwe-modal-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.85rem 1.15rem;
+    border-bottom: 1px solid var(--nwe-line);
+    background: var(--nwe-fill);
+}
+
+.nwe-modal-title {
+    margin: 0;
+    font-size: 1.05rem;
+    font-weight: 600;
+    color: var(--bs-emphasis-color);
+}
+
+.nwe-modal-body {
+    overflow: auto;
+    padding: 1.1rem 1.15rem;
+}
+
+.nwe-modal-body .nwe-in-body,
+.nwe-modal-body .nwe-step-body {
+    border-top: 0;
+    padding: 0;
+    margin: 0;
+}
+
+.nwe-modal-foot {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.5rem;
+    padding: 0.75rem 1.15rem;
+    border-top: 1px solid var(--nwe-line);
+    background: var(--nwe-fill);
 }
 
 #studio-editor {

@@ -7,7 +7,7 @@
 
 {% block content %}
     <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/nwe.css' %}?v33">
-    <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/workflow_builder.css' %}?v51">
+    <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/workflow_builder.css' %}?v52">
     <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/status_badges.css' %}?v2">
     <div id="builder-app" class="nwe-studio nwe-ui">
         {% if errors %}
@@ -24,6 +24,7 @@
             <main id="studio-editor"></main>
             <aside id="studio-preview"></aside>
         </div>
+        <div id="studio-modal-root"></div>
     </div>
 
     <div class="modal fade" id="builder-confirm-dialog" tabindex="-1" aria-hidden="true">
@@ -76,5 +77,5 @@
 
 {% block javascript %}
     {{ block.super }}
-    <script type="module" src="{% static 'nautobot_workflow_engine/js/builder/studio.js' %}?v57"></script>
+    <script type="module" src="{% static 'nautobot_workflow_engine/js/builder/studio.js' %}?v58"></script>
 {% endblock javascript %}

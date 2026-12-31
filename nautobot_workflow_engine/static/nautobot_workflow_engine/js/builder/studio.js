@@ -62,10 +62,13 @@ const state = {
     yaml: false,
     menu: false,
     addType: false,
-    openInput: 0,
+    openInput: -1,
     openStep: "",
+    modalTrigger: null,
+    modalFocusPending: false,
     previewTab: "form",
-    previewHidden: false,
+    previewHidden: (() => { try { return window.localStorage.getItem("nwe_builder_preview_hidden") === "1"; } catch { return false; } })(),
+    previewWidth: (() => { try { const v = Number(window.localStorage.getItem("nwe_builder_preview_width")); return Number.isFinite(v) && v >= 300 && v <= 760 ? v : 440; } catch { return 440; } })(),
     dirty: false,
     save: config.draft_at ? "saved" : "",
     savedAt: config.draft_at ? Date.parse(config.draft_at) : 0,
@@ -530,6 +533,7 @@ function renderAll() {
     renderStepper();
     renderEditor();
     renderPreview();
+    renderModal();
 }
 
 function scriptName(path) {
@@ -1101,9 +1105,7 @@ function inputsView() {
                 h("h2", { text: "Inputs" }),
                 h("p", { class: "nwe-sub", text: "The fields people fill in when they run the workflow, in this order." }),
             ]),
-            h("button", { type: "button", class: "btn nwe-btn", "data-action": "add-type" }, [icon("plus"), "Add input"]),
         ]),
-        state.addType ? typePicker() : null,
         h("div", { class: "nwe-in-list" }, payload.inputs.map((input, index) => inputRow(input, index))),
         h("button", { type: "button", class: "nwe-add-row", "data-action": "add-type" }, [icon("plus"), "Add input"]),
         h("div", { class: "nwe-list-hint", text: "Drag to reorder · click a row to edit" }),
@@ -1156,7 +1158,6 @@ function inputRow(input, index) {
             rowActions("input", index, payload.inputs.length, input.label || "input"),
             h("span", { class: "nwe-chev", "aria-hidden": "true" }, [icon(open ? "chevron-up" : "chevron-down")]),
         ]),
-        open ? inputEditor(input, index) : null,
     ]);
 }
 
@@ -1637,8 +1638,9 @@ function phaseBlock(phase) {
                 h("div", { class: "nwe-phase-help", text: meta.help }),
             ]),
         ]),
-        insertPoint(phase, 0, list.length === 0),
-        ...list.flatMap((action, index) => [stepCard(phase, action, index), insertPoint(phase, index + 1, false)]),
+        list.length === 0 ? insertPoint(phase, 0, true) : null,
+        ...list.map((action, index) => stepCard(phase, action, index)),
+        list.length > 0 ? h("button", { type: "button", class: "nwe-add-row", "data-action": "add-step", "data-phase": phase, "data-at": String(list.length) }, [icon("plus"), "Add a step"]) : null,
     ]);
 }
 
@@ -1790,7 +1792,6 @@ function stepCard(phase, action, index) {
             rowActions("step", index, list.length, name, phase),
             h("span", { class: "nwe-chev", "aria-hidden": "true" }, [icon(open ? "chevron-up" : "chevron-down")]),
         ]),
-        open ? stepEditor(phase, action, index) : null,
     ]);
 }
 
@@ -2958,16 +2959,154 @@ function yamlView() {
     ]);
 }
 
+function savePreviewPrefs() {
+    try {
+        window.localStorage.setItem("nwe_builder_preview_hidden", state.previewHidden ? "1" : "0");
+        window.localStorage.setItem("nwe_builder_preview_width", String(Math.round(state.previewWidth)));
+    } catch { /* ignore storage errors */ }
+}
+
+function setPreviewWidth(px) {
+    state.previewWidth = Math.max(300, Math.min(760, Math.round(px)));
+    const panes = document.querySelector(".nwe-panes");
+    if (panes) panes.style.setProperty("--nwe-preview-width", state.previewWidth + "px");
+    const resizer = document.querySelector(".nwe-preview-resizer");
+    if (resizer) resizer.setAttribute("aria-valuenow", String(state.previewWidth));
+}
+
+function previewResizer() {
+    const handle = h("div", {
+        class: "nwe-preview-resizer",
+        role: "separator",
+        "aria-orientation": "vertical",
+        "aria-label": "Resize preview panel",
+        "aria-valuemin": "300",
+        "aria-valuemax": "760",
+        "aria-valuenow": String(state.previewWidth),
+        tabindex: "0",
+        title: "Drag or use Left/Right arrows to resize preview",
+    });
+    handle.addEventListener("pointerdown", (ev) => {
+        ev.preventDefault();
+        const startX = ev.clientX;
+        const startW = state.previewWidth;
+        handle.setPointerCapture?.(ev.pointerId);
+        const onMove = (moveEv) => setPreviewWidth(startW + (startX - moveEv.clientX));
+        const onUp = () => {
+            window.removeEventListener("pointermove", onMove);
+            window.removeEventListener("pointerup", onUp);
+            savePreviewPrefs();
+        };
+        window.addEventListener("pointermove", onMove);
+        window.addEventListener("pointerup", onUp);
+    });
+    handle.addEventListener("keydown", (ev) => {
+        if (ev.key === "ArrowLeft") { ev.preventDefault(); setPreviewWidth(state.previewWidth + 24); savePreviewPrefs(); }
+        else if (ev.key === "ArrowRight") { ev.preventDefault(); setPreviewWidth(state.previewWidth - 24); savePreviewPrefs(); }
+        else if (ev.key === "Home") { ev.preventDefault(); setPreviewWidth(440); savePreviewPrefs(); }
+        else if (ev.key === "End") { ev.preventDefault(); setPreviewWidth(680); savePreviewPrefs(); }
+    });
+    return handle;
+}
+
+function closeEditorModal() {
+    const trigger = state.modalTrigger;
+    state.addType = false;
+    state.openInput = -1;
+    state.openStep = "";
+    state.modalTrigger = null;
+    state.modalFocusPending = false;
+    renderAll();
+    if (trigger && trigger.isConnected && typeof trigger.focus === "function") {
+        trigger.focus();
+    }
+}
+
+function renderModal() {
+    const root = document.getElementById("studio-modal-root");
+    if (!root) return;
+    let title = "";
+    let body = null;
+    let closeLabel = "Done";
+    if (state.addType) {
+        title = "Add input";
+        body = typePicker();
+        closeLabel = "Cancel";
+    } else if (state.openInput >= 0 && payload.inputs[state.openInput]) {
+        const inp = payload.inputs[state.openInput];
+        title = "Edit input · " + (inp.label || inp.key || "Untitled");
+        body = inputEditor(inp, state.openInput);
+    } else if (state.openStep) {
+        const [phase, idxStr] = state.openStep.split(":");
+        const idx = Number(idxStr);
+        const act = (payload.actions[phase] || [])[idx];
+        if (act) {
+            title = "Edit step · " + (act.label || act.name || "Untitled step");
+            body = stepEditor(phase, act, idx);
+        }
+    }
+    if (!body) {
+        root.replaceChildren();
+        return;
+    }
+    const dialog = h("div", { class: "nwe-modal-dialog", role: "dialog", "aria-modal": "true", "aria-labelledby": "nwe-modal-title", tabindex: "-1" }, [
+        h("div", { class: "nwe-modal-head" }, [
+            h("h2", { class: "nwe-modal-title", id: "nwe-modal-title", text: title }),
+            h("button", { type: "button", class: "nwe-iconbtn", "data-action": "close-modal", "aria-label": "Close dialog" }, [icon("close")]),
+        ]),
+        h("div", { class: "nwe-modal-body" }, [body]),
+        h("div", { class: "nwe-modal-foot" }, [
+            h("button", { type: "button", class: "btn btn-sm nwe-btn", "data-action": "close-modal", text: closeLabel }),
+        ]),
+    ]);
+    const backdrop = h("div", { class: "nwe-modal-backdrop", "data-action": "modal-backdrop" }, [dialog]);
+    backdrop.addEventListener("keydown", (ev) => {
+        if (ev.key === "Escape") {
+            ev.preventDefault();
+            closeEditorModal();
+            return;
+        }
+        if (ev.key === "Tab") {
+            const focusable = Array.from(dialog.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')).filter((el) => el.offsetParent !== null);
+            if (!focusable.length) return;
+            const first = focusable[0];
+            const last = focusable[focusable.length - 1];
+            if (ev.shiftKey && (document.activeElement === first || document.activeElement === dialog)) {
+                ev.preventDefault();
+                last.focus();
+            } else if (!ev.shiftKey && document.activeElement === last) {
+                ev.preventDefault();
+                first.focus();
+            }
+        }
+    });
+    root.replaceChildren(backdrop);
+    if (state.modalFocusPending) {
+        state.modalFocusPending = false;
+        const firstInput = dialog.querySelector('input:not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled])');
+        (firstInput || dialog).focus();
+    }
+}
+
 function renderPreview() {
     const panes = document.querySelector(".nwe-panes");
-    if (panes) panes.classList.toggle("preview-hidden", state.previewHidden);
+    if (panes) {
+        panes.classList.toggle("preview-hidden", state.previewHidden);
+        panes.style.setProperty("--nwe-preview-width", state.previewWidth + "px");
+    }
     const host = document.getElementById("studio-preview");
     if (state.previewHidden) {
-        host.replaceChildren();
+        host.replaceChildren(
+            h("button", { type: "button", class: "nwe-preview-reopen-tab", "data-action": "toggle-preview", "aria-label": "Show preview pane", "aria-expanded": "false" }, [
+                icon("chevron-double-left"),
+                "Preview",
+            ]),
+        );
         return;
     }
     const tab = state.previewTab;
     host.replaceChildren(
+        previewResizer(),
         h("div", { class: "nwe-preview-card" }, [
             h("div", { class: "nwe-preview-bar" }, [
                 h("span", { class: "nwe-kicker", text: "Preview" }),
@@ -3552,7 +3691,11 @@ app.addEventListener("click", (event) => {
         if (state.yaml && !state.yamlText) refreshYaml();
         renderAll();
     } else if (action === "add-type") {
-        state.addType = !state.addType;
+        state.modalTrigger = node;
+        state.modalFocusPending = true;
+        state.addType = true;
+        state.openInput = -1;
+        state.openStep = "";
         state.section = "inputs";
         renderAll();
     } else if (action === "add-input") {
@@ -3564,12 +3707,21 @@ app.addEventListener("click", (event) => {
         payload.inputs.push(input);
         state.openInput = payload.inputs.length - 1;
         state.addType = false;
+        state.modalFocusPending = true;
         renderAll();
         touch();
     } else if (action === "open-input") {
         const index = Number(node.dataset.index);
-        state.openInput = state.openInput === index ? -1 : index;
+        state.modalTrigger = node;
+        state.modalFocusPending = true;
+        state.openInput = index;
+        state.addType = false;
+        state.openStep = "";
         renderAll();
+    } else if (action === "close-modal") {
+        closeEditorModal();
+    } else if (action === "modal-backdrop") {
+        if (event.target === node) closeEditorModal();
     } else if (action === "move-input" || action === "move-step") {
         const index = Number(node.dataset.index);
         const to = index + Number(node.dataset.dir);
@@ -3667,6 +3819,10 @@ app.addEventListener("click", (event) => {
         renderAll();
         touch();
     } else if (action === "add-step") {
+        state.modalTrigger = node;
+        state.modalFocusPending = true;
+        state.openInput = -1;
+        state.addType = false;
         const actionRow = blankAction("nautobot", node.dataset.phase);
         actionRow.script = "";
         actionRow.label = "";
@@ -3810,8 +3966,11 @@ app.addEventListener("click", (event) => {
         renderAll();
         touch();
     } else if (action === "open-step") {
-        const key = `${node.dataset.phase}:${node.dataset.index}`;
-        state.openStep = state.openStep === key ? "" : key;
+        state.modalTrigger = node;
+        state.modalFocusPending = true;
+        state.openStep = `${node.dataset.phase}:${node.dataset.index}`;
+        state.openInput = -1;
+        state.addType = false;
         renderAll();
     } else if (action === "remove-step") {
         const phase = node.dataset.phase;
@@ -3834,6 +3993,7 @@ app.addEventListener("click", (event) => {
         renderPreview();
     } else if (action === "toggle-preview") {
         state.previewHidden = !state.previewHidden;
+        savePreviewPrefs();
         renderHeader();
         renderPreview();
     } else if (action === "publish") {
