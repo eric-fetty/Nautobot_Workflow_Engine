@@ -2208,7 +2208,6 @@ function stepCard(phase, action, ref, blockIdx = -1, listLen = null) {
                 h("div", { class: "nwe-step-sum", "data-step-sum": `${phase}:${refStr}` }, [stepSummary(action)]),
                 flags.length ? h("div", { class: "nwe-step-flags" }, flags.map(([glyph, text]) => h("span", { class: "nwe-tag blue" }, [icon(glyph), text]))) : null,
             ]),
-            moveBlockSelect(phase, refStr, blockIdx, name),
             h("div", { class: "nwe-row-acts", role: "group", "aria-label": `${name} actions` }, [
                 h("button", { type: "button", class: "nwe-iconbtn", "data-action": "move-step", "data-phase": phase, "data-ref": refStr, "data-index": String(localIdx), "data-dir": "-1", disabled: localIdx === 0, title: "Move up", "aria-label": `Move ${name} up` }, [icon("arrow-up")]),
                 h("button", { type: "button", class: "nwe-iconbtn", "data-action": "move-step", "data-phase": phase, "data-ref": refStr, "data-index": String(localIdx), "data-dir": "1", disabled: localIdx >= count - 1, title: "Move down", "aria-label": `Move ${name} down` }, [icon("arrow-down")]),
@@ -2387,6 +2386,7 @@ function stepEditor(phase, action, index, baseOverride) {
         ]),
         h("div", { class: "nwe-grid" }, [
             gridField("Step name", h("input", { class: "form-control", "data-bind": `${base}.label`, value: action.label || "", placeholder: action.type === "awx" ? "Reboot the device" : "Check the device is reachable" }), "Shown on this card, in run history and in What happens."),
+            (() => { const bSel = moveBlockSelect(phase, String(index), resolveStepRef(phase, index)?.blockIndex ?? -1, action.label || action.name || "step"); return bSel ? gridField("Block", bSel) : null; })(),
             action.type === "awx"
                 ? gridField("Job template", h("div", { class: "nwe-template-pick" }, [
                     h("input", { class: `form-control nwe-template-id ${action.template_id ? "" : "is-invalid"}`, type: "number", min: "1", "data-bind": `${base}.template_id`, value: action.template_id ?? "", placeholder: "ID", "aria-label": "Job template ID" }),
@@ -4613,6 +4613,7 @@ app.addEventListener("click", (event) => {
         renderAll();
         touch();
     } else if (action === "open-step") {
+        if (event.target.closest(".nwe-row-acts, button, select, input, a")) return;
         const key = `${node.dataset.phase}:${node.dataset.ref ?? node.dataset.index}`;
         state.openStep = state.openStep === key ? "" : key;
         renderAll();
