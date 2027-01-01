@@ -94,19 +94,75 @@ def render_phases(definition, cleaned, mocks, user, *, repo=None, max_output=DEF
     context = {"inputs": cleaned, "results": results, "user": user}
     simulated = set()
     phases = []
+    from nautobot_workflow_engine.schema.normalize import iter_phase_actions
+
     for phase, key in PHASES:
         steps = []
-        for action in definition.get(key) or []:
-            if isinstance(action, dict):
-                step = _render_step(action, context, env, max_output, simulated=simulated)
-                steps.append(step)
-                name = step["name"]
-                if name not in mocks:
-                    # Later conditions can test this step. Nothing ran, so assume the
-                    # outcome the preview shows: it succeeds (output unknown), is skipped, or fails.
-                    status = "failed" if step["error"] else "success" if step["will_run"] else "skipped"
-                    results[name] = {"status": status, "return_value": None}
-                    simulated.add(name)
+        block_decisions = {}
+        for action, block_name, block_when, _ptr in iter_phase_actions(definition.get(key) or [], key):
+            if block_name and block_when not in (None, "", {}):
+                bkey = (
+                    block_name,
+                    json.dumps(block_when, sort_keys=True) if isinstance(block_when, dict) else str(block_when),
+                )
+                if bkey not in block_decisions:
+                    try:
+                        raw_bw = when_to_jinja(block_when)
+                        if str(raw_bw).strip():
+                            rendered_bw, bw_err = _bounded(_render, raw_bw, context, env, max_output)
+                            if bw_err:
+                                block_decisions[bkey] = (False, bw_err)
+                            else:
+                                block_decisions[bkey] = (str(rendered_bw or "").strip().lower() in TRUTHY, "")
+                        else:
+                            block_decisions[bkey] = (True, "")
+                    except ConditionError as exc:
+                        block_decisions[bkey] = (False, f"Block condition: {exc}")
+                b_ok, b_err = block_decisions[bkey]
+                name = action.get("name") or "step"
+                if b_err:
+                    step = {
+                        "name": name,
+                        "block": block_name,
+                        "when_rendered": "",
+                        "will_run": False,
+                        "params": {},
+                        "error": b_err,
+                        "skip_reason": "",
+                        "assumption": "",
+                    }
+                    steps.append(step)
+                    if name not in mocks:
+                        results[name] = {"status": "failed", "return_value": None}
+                        simulated.add(name)
+                    continue
+                if not b_ok:
+                    step = {
+                        "name": name,
+                        "block": block_name,
+                        "when_rendered": "false",
+                        "will_run": False,
+                        "params": {},
+                        "error": "",
+                        "skip_reason": f"Block ‘{block_name}’ condition wasn’t met",
+                        "assumption": "",
+                    }
+                    steps.append(step)
+                    if name not in mocks:
+                        results[name] = {"status": "skipped", "return_value": None}
+                        simulated.add(name)
+                    continue
+            step = _render_step(action, context, env, max_output, simulated=simulated)
+            if block_name:
+                step["block"] = block_name
+            steps.append(step)
+            name = step["name"]
+            if name not in mocks:
+                # Later conditions can test this step. Nothing ran, so assume the
+                # outcome the preview shows: it succeeds (output unknown), is skipped, or fails.
+                status = "failed" if step["error"] else "success" if step["will_run"] else "skipped"
+                results[name] = {"status": status, "return_value": None}
+                simulated.add(name)
         phases.append({"phase": phase, "steps": steps})
     return phases
 

@@ -2618,3 +2618,54 @@ textarea.nwe-autogrow {
     border-top: 1px solid var(--nwe-line);
 >>>>>>> origin/develop
 }
+
+/* ---------- nested action blocks ---------- */
+.nwe-phase-actions {
+    margin-left: calc(var(--rail) + var(--rail-gap));
+}
+
+.nwe-block-box {
+    margin: 0.55rem 0 0.55rem calc(var(--rail) + var(--rail-gap));
+    padding: 0.6rem 0.8rem 0.7rem;
+    border: 1px solid var(--nwe-accent-line);
+    border-left: 3px solid var(--nwe-accent, #0d6efd);
+    border-radius: var(--nwe-radius);
+    background: var(--nwe-fill);
+}
+
+.nwe-block-box.collapsed {
+    border-style: dashed;
+}
+
+.nwe-block-box-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.nwe-block-title-input {
+    flex: 1 1 12rem;
+    min-width: 10rem;
+    font-weight: 600;
+}
+
+.nwe-block-box-body {
+    margin-top: 0.6rem;
+    padding-left: 1rem;
+    border-left: 2px dashed var(--nwe-line-strong, rgba(128, 128, 128, 0.3));
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+}
+
+.nwe-move-block {
+    width: auto;
+    max-width: 11rem;
+    font-size: 0.78rem;
+    padding: 0.15rem 1.6rem 0.15rem 0.45rem;
+}
+
+.nwe-block-box .nwe-stepcard {
+    margin-left: 0;
+}

@@ -63,3 +63,20 @@ Each step leaves a result for later steps and for run history:
 - `error`: why it failed, when it failed.
 
 A condition can use any of these. See [Conditions](conditions.md).
+
+## Grouping steps into collapsible blocks
+
+Group related steps inside `pre_actions`, `actions`, or `post_actions` into a collapsible block. In the builder, click a step row to edit it in a modal, drag steps into or out of blocks, or use the compact **Block** selector inside the step modal. An optional block `when` condition gates every step in the block (each step's own `when` still applies on top), and the run page labels each step with its block and reports block-level skips:
+
+```yaml
+actions:
+  - block: Apply changes
+    when: "{{ inputs.apply_now }}"
+    steps:
+      - name: push_config
+        type: awx
+        template_id: 12
+  - name: verify
+    type: awx
+    template_id: 13
+```

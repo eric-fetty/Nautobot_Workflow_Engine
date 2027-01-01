@@ -1507,7 +1507,62 @@ def _execute_phase_actions(workflow_run, ctx, phase, fail_fast=False):
     verbose = is_verbose_debug_log(workflow_run)
     append_log(workflow_run, f"[{phase}] Executing {actions.count()} action(s)", level="INFO", phase=phase)
     workflow_run.save(update_fields=["log", "log_index"])
+    block_decisions = {}
     for action in actions:
+        action_block = (getattr(action, "block", "") or "").strip()
+        action_block_when = (getattr(action, "block_when", "") or "").strip()
+        if action_block and action_block_when:
+            bkey = (action_block, action_block_when)
+            if bkey not in block_decisions:
+                try:
+                    rendered_block_when = env.from_string(action_block_when).render(_prepare_context(ctx))
+                    block_ok = str(rendered_block_when).strip().lower() in ("true", "1", "yes", "on", "y")
+                    block_decisions[bkey] = (block_ok, None)
+                    if not block_ok:
+                        append_log(
+                            workflow_run,
+                            f"[{phase}] Skipped block '{action_block}' (when={action_block_when!r} → False)",
+                            level="INFO",
+                            phase=phase,
+                        )
+                        workflow_run.save(update_fields=["log", "log_index"])
+                except Exception as exc:
+                    block_decisions[bkey] = (False, exc)
+                    append_log(
+                        workflow_run,
+                        f"[{phase}] Block '{action_block}' failed while evaluating when: {exc}",
+                        level="ERROR",
+                        phase=phase,
+                    )
+                    workflow_run.save(update_fields=["log", "log_index"])
+            block_ok, block_exc = block_decisions[bkey]
+            if block_exc is not None:
+                any_failed = True
+                result = {
+                    "status": "failed",
+                    "return_value": None,
+                    "error": str(block_exc),
+                    "error_type": type(block_exc).__name__,
+                    "block": action_block,
+                }
+                ctx["results"][action.name] = result
+                phase_results[action.name] = result
+                _record_step_progress(workflow_run, phase, phase_results, any_failed)
+                if fail_fast:
+                    break
+                continue
+            if not block_ok:
+                result = {
+                    "status": "skipped",
+                    "return_value": None,
+                    "block": action_block,
+                    "block_skipped": True,
+                    "block_when": action_block_when,
+                }
+                ctx["results"][action.name] = result
+                phase_results[action.name] = result
+                _record_step_progress(workflow_run, phase, phase_results, any_failed)
+                continue
         cond = (action.when or "").strip() or "true"
         try:
             rendered_when = env.from_string(cond).render(_prepare_context(ctx))
