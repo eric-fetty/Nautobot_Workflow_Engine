@@ -1,0 +1,1 @@
+Added subtle, dismissible inline dependent-choice suggestions in the workflow builder when a new Nautobot object input relates to an earlier object input.
