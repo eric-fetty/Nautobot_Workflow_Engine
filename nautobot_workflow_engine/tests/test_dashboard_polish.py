@@ -17,9 +17,9 @@ class DashboardPolishTestCase(TestCase):
         cls.admin = User.objects.create(username="dash-admin", is_superuser=True)
         cls.other = User.objects.create(username="dash-other")
         cls.lab = Workflow.objects.create(
-            name="Lab workflow", key="lab-workflow", category="Lab", manual_duration_minutes=30
+            name="Lab workflow", key="lab-workflow", category="Lab", manual_duration_minutes=30, raw_definition={},
         )
-        cls.net = Workflow.objects.create(name="Net workflow", key="net-workflow", category="Networking")
+        cls.net = Workflow.objects.create(name="Net workflow", key="net-workflow", category="Networking", raw_definition={})
         make = WorkflowRun.objects.create
         make(workflow=cls.lab, requested_by=cls.admin, status="success", form_duration_seconds=60)
         make(workflow=cls.lab, requested_by=cls.admin, status="success", form_duration_seconds=60)
