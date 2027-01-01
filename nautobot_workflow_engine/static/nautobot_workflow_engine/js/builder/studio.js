@@ -3697,9 +3697,9 @@ function renderModal() {
     } else if (state.openStep) {
         const _c = state.openStep.indexOf(":"); const phase = _c >= 0 ? state.openStep.slice(0, _c) : ""; const refStr = _c >= 0 ? state.openStep.slice(_c + 1) : "";
         const resolved = resolveStepRef(phase, refStr);
-        if (resolved && resolved.step) {
-            title = "Edit step · " + (resolved.step.label || resolved.step.name || "Untitled step");
-            body = stepEditor(phase, resolved.step, refStr, resolved.basePath);
+        if (resolved && resolved.action) {
+            title = "Edit step · " + (resolved.action.label || resolved.action.name || "Untitled step");
+            body = stepEditor(phase, resolved.action, refStr, resolved.basePath);
         }
     }
     if (!body) {
