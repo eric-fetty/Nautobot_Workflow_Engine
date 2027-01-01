@@ -1163,6 +1163,22 @@ class WorkflowViewSet(ViewSet):
                     )
                     payload["detail"] = blocker
                     return Response(payload, status=400)
+            if data.get("source") == "builder":
+                manual = definition.get("manual_duration_minutes")
+                if manual is None or isinstance(manual, bool) or not isinstance(manual, int) or manual <= 0:
+                    msg = "Manual effort per run is required and must be a positive whole number."
+                    err_payload = _errors_payload(
+                        [
+                            FieldError(
+                                "/manual_duration_minutes",
+                                "manual_duration_required",
+                                msg,
+                                path="manual_duration_minutes",
+                            )
+                        ]
+                    )
+                    err_payload["detail"] = msg
+                    return Response(err_payload, status=400)
             saved, revision = publish(
                 user=request.user,
                 workflow=workflow,

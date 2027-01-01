@@ -7,6 +7,7 @@ import threading
 
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import connections
 from jinja2 import TemplateError
 
 from .conditions import ConditionError, when_to_jinja
@@ -191,6 +192,8 @@ def _within(func, timeout):
             outcome["value"] = func()
         except Exception as exc:
             outcome["error"] = exc
+        finally:
+            connections.close_all()
 
     worker = threading.Thread(target=target, daemon=True)
     worker.start()
