@@ -260,6 +260,56 @@ class ScriptStepRecordingTestCase(SimpleTestCase):
         with self.assertRaises(ValueError):
             self.run_step(files, f"scripts/boom_{suffix}.py")
 
+    def test_a_helper_reloaded_at_the_same_address_is_still_recorded(self):
+        """A helper imported again after the snapshot counts even if it reuses a freed module's address."""
+        import sys
+        import types
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "scripts" / "lib").mkdir(parents=True)
+            helper = root / "scripts" / "lib" / "util.py"
+            helper.write_text("def fmt(value):\n    return value\n", encoding="utf-8")
+            stale = types.ModuleType("scripts.lib.util")
+            stale.__file__ = str(helper)
+            fresh = types.ModuleType("scripts.lib.util")
+            fresh.__file__ = str(helper)
+            saved = sys.modules.get("scripts.lib.util")
+            try:
+                sys.modules["scripts.lib.util"] = stale
+                before = code_used.snapshot_modules()
+                # The earlier module is unloaded, and the next import lands on a different object.
+                sys.modules["scripts.lib.util"] = fresh
+                found = code_used.imports_since(root, before)
+            finally:
+                if saved is None:
+                    sys.modules.pop("scripts.lib.util", None)
+                else:
+                    sys.modules["scripts.lib.util"] = saved
+        self.assertIsNot(stale, fresh)
+        self.assertEqual([item[0] for item in found], ["scripts/lib/util.py"])
+
+    def test_the_snapshot_keeps_earlier_modules_alive(self):
+        """Holding the earlier modules stops a later import from being allocated at their address."""
+        import gc
+        import sys
+        import types
+        import weakref
+
+        name = "wfe_snapshot_probe"
+        module = types.ModuleType(name)
+        sys.modules[name] = module
+        ref = weakref.ref(module)
+        before = code_used.snapshot_modules()
+        sys.modules.pop(name)
+        del module
+        gc.collect()
+        try:
+            self.assertIsNotNone(ref(), "snapshot_modules must keep the modules it saw")
+            self.assertIs(before[name], ref())
+        finally:
+            del before
+
 
 class FilterRecordingTestCase(SimpleTestCase):
     """A filter module is recorded when one of its filters is called, with the helpers it imports."""
