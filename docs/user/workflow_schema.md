@@ -113,6 +113,22 @@ One validation rule on a `string` or `list` input, or on a table column. The val
 | `ticket_regex` | string | Ticket pattern |  | Pattern the ticket number must match, for example CHG\d{7}. YAML key: ticket_regex. |
 | `require_approved` | boolean | Require approved |  | Only accept changes that are already approved. YAML key: require_approved. |
 
+## input_group
+
+| Field | Type | Label | Code | Description |
+| --- | --- | --- | --- | --- |
+| `group` | string | Group heading |  |  |
+| `when` | one of | Show group when |  |  |
+| `inputs` | array | Grouped inputs |  |  |
+
+## action_block
+
+| Field | Type | Label | Code | Description |
+| --- | --- | --- | --- | --- |
+| `block` | string | Block heading |  |  |
+| `when` | one of | Run block when |  |  |
+| `steps` | array | Block steps |  |  |
+
 ## Validation presets
 
 The builder's **Insert preset** menu adds one of these rules. The pattern and message stay editable.
