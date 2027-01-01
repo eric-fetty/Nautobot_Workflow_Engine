@@ -1,1 +1,0 @@
-Added collapsible action block headers (`- block: ...`) with optional `when:` conditions inside pre/main/post action lists, run-page block labels and block-skip reporting, and inline builder controls.

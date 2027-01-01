@@ -1,1 +1,0 @@
-Enhanced the builder's Python script starter file to unpack typed local variables with comments for workflow inputs and earlier step results, and added a one-click button to wire them into a new script step.
