@@ -1,5 +1,6 @@
 /** The launch form: draws the fields from the page config and posts them in the shape the server expects. */
 
+import { evaluateCondition } from "../shared/conditions.js";
 import { h, icon, plural } from "../shared/dom.js";
 import { createField } from "../shared/fields.js";
 import { fieldError, isEmpty } from "../shared/validate.js";
@@ -65,9 +66,9 @@ function asText(value) {
     return String(value ?? "");
 }
 
-function shown(spec) {
-    const rule = spec.show_if;
+function evalRule(rule) {
     if (!rule) return true;
+    if (rule.kind === "condition") return evaluateCondition(rule.tree, values);
     if (rule.kind === "truthy") return truthy(values[rule.key]);
     if (rule.kind === "map") {
         return Object.entries(rule.conditions).every(([key, allowed]) => {
@@ -79,6 +80,10 @@ function shown(spec) {
     return true;
 }
 
+function shown(spec) {
+    return evalRule(spec.group_when) && evalRule(spec.show_if);
+}
+
 function waitingOn(spec) {
     return (spec.depends_on || []).filter((dep) => byKey.has(dep) && isEmpty(values[dep]));
 }
@@ -86,6 +91,8 @@ function waitingOn(spec) {
 function isVisible(spec) {
     return shown(spec) && !waitingOn(spec).length;
 }
+
+const inputGroups = [];
 
 function paintVisibility() {
     specs.forEach((spec) => {
@@ -99,6 +106,14 @@ function paintVisibility() {
             const names = blocked.map((dep) => byKey.get(dep)?.label || dep);
             wait.querySelector("[data-wait]").textContent = `Choose ${names.join(" and ")} first.`;
         }
+    });
+    inputGroups.forEach(({ fieldset, keys }) => {
+        const anyShown = keys.some((key) => {
+            const f = fields[key];
+            const w = waits[key];
+            return (f && !f.el.hidden) || (w && !w.hidden);
+        });
+        fieldset.hidden = !anyShown;
     });
 }
 
@@ -146,18 +161,50 @@ function onChange(key, value) {
     });
 }
 
+let activeGroup = null;
 specs.forEach((spec) => {
     values[spec.key] = spec.value;
     const field = createField(spec, { value: spec.value, initialLabels: spec.labels, onChange, loadOptions });
     fields[spec.key] = field;
-    host.append(field.el);
+    let target = host;
+    if (spec.group) {
+        if (!activeGroup || activeGroup.title !== spec.group) {
+            const bodyId = "nwe-grp-body-" + inputGroups.length;
+            const inner = h("div", { class: "nwe-fields nwe-input-group-body", id: bodyId });
+            const chev = icon("chevron-down");
+            const toggle = h("button", {
+                type: "button",
+                class: "nwe-input-group-toggle",
+                "aria-expanded": "true",
+                "aria-controls": bodyId,
+            }, [chev, h("span", { text: spec.group })]);
+            toggle.addEventListener("click", () => {
+                const expanded = toggle.getAttribute("aria-expanded") !== "true";
+                toggle.setAttribute("aria-expanded", expanded ? "true" : "false");
+                inner.hidden = !expanded;
+                chev.className = "mdi mdi-" + (expanded ? "chevron-down" : "chevron-right");
+            });
+            const fieldset = h("fieldset", { class: "nwe-input-group" }, [
+                h("legend", { class: "nwe-input-group-legend" }, [toggle]),
+                inner,
+            ]);
+            host.append(fieldset);
+            activeGroup = { title: spec.group, fieldset, inner, keys: [] };
+            inputGroups.push(activeGroup);
+        }
+        activeGroup.keys.push(spec.key);
+        target = activeGroup.inner;
+    } else {
+        activeGroup = null;
+    }
+    target.append(field.el);
     if ((spec.depends_on || []).length) {
         const wait = h("div", { class: "nwe-f", "data-wait-for": spec.key, hidden: true }, [
             h("div", { class: "nwe-f-label" }, [spec.label, spec.required ? h("span", { class: "nwe-req", text: "*" }) : null]),
             h("div", { class: "nwe-f-wait" }, [icon("timer-sand"), h("span", { "data-wait": "1" })]),
         ]);
         waits[spec.key] = wait;
-        host.append(wait);
+        target.append(wait);
     }
     const posted = (config.errors || {})[spec.key];
     if (posted && posted.length) field.setError(posted.join(" "));

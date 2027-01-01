@@ -8,6 +8,7 @@ from ..conditions import is_structured, validate_condition
 from ..timezones import is_valid_timezone
 from . import ACTION_TYPES, PHASE_YAML_KEYS, TEMPLATE_SOURCE_LIMIT, load_schema
 from .errors import FieldError
+from .normalize import is_action_block, is_input_group
 from .policy import script_path_allowed
 
 # Every code validate() can emit. Tests cover each one.
@@ -181,6 +182,105 @@ def _semantic(definition, errors, *, repo, enforce_policy, check_scripts):
             errors.append(
                 FieldError(f"/inputs/{index}", "invalid_type", "Each input must be an object.", section="inputs")
             )
+            continue
+        if is_input_group(item):
+            title = str(item.get("group") or "").strip()
+            if not title:
+                errors.append(
+                    FieldError(
+                        f"/inputs/{index}/group",
+                        "min_length",
+                        "Give the group a heading.",
+                        section="inputs",
+                        field_label="Group",
+                    )
+                )
+            elif len(title) > 120:
+                errors.append(
+                    FieldError(
+                        f"/inputs/{index}/group",
+                        "max_length",
+                        "Group heading must be 120 characters or fewer.",
+                        section="inputs",
+                        item=title[:40],
+                        field_label="Group",
+                    )
+                )
+            when = item.get("when")
+            if is_structured(when):
+                for cond_err in validate_condition(when):
+                    errors.append(
+                        FieldError(
+                            f"/inputs/{index}/when",
+                            cond_err.get("code") or "condition_var",
+                            cond_err.get("message") or "Invalid group condition.",
+                            section="inputs",
+                            item=title or f"Group {index + 1}",
+                            field_label="Condition",
+                        )
+                    )
+                if "results." in str(when):
+                    errors.append(
+                        FieldError(
+                            f"/inputs/{index}/when",
+                            "condition_var",
+                            "Input group conditions can only reference workflow inputs, not step results.",
+                            section="inputs",
+                            item=title or f"Group {index + 1}",
+                            field_label="Condition",
+                        )
+                    )
+            children = item.get("inputs")
+            if children is not None and not isinstance(children, list):
+                errors.append(
+                    FieldError(
+                        f"/inputs/{index}/inputs",
+                        "invalid_type",
+                        "Group inputs must be a list.",
+                        section="inputs",
+                        item=title or f"Group {index + 1}",
+                        field_label="Inputs",
+                    )
+                )
+            elif isinstance(children, list):
+                for child_idx, child in enumerate(children):
+                    if not isinstance(child, dict):
+                        errors.append(
+                            FieldError(
+                                f"/inputs/{index}/inputs/{child_idx}",
+                                "invalid_type",
+                                "Each input must be an object.",
+                                section="inputs",
+                                item=title or f"Group {index + 1}",
+                            )
+                        )
+                        continue
+                    if is_input_group(child):
+                        errors.append(
+                            FieldError(
+                                f"/inputs/{index}/inputs/{child_idx}/group",
+                                "invalid_nesting",
+                                "Input groups cannot be nested inside another group.",
+                                section="inputs",
+                                item=title or f"Group {index + 1}",
+                                field_label="Group",
+                            )
+                        )
+                        continue
+                    child_key = child.get("key") or ""
+                    if child_key:
+                        if child_key in seen:
+                            errors.append(
+                                FieldError(
+                                    f"/inputs/{index}/inputs/{child_idx}/key",
+                                    "duplicate",
+                                    f"Duplicate input key '{child_key}'.",
+                                    section="inputs",
+                                    item=child.get("label") or child_key,
+                                    field_label="Key",
+                                )
+                            )
+                        seen.add(child_key)
             continue
         key = item.get("key") or ""
         if key:
@@ -425,6 +525,80 @@ def _actions(definition, errors, *, repo, check_scripts):  # noqa: PLR0912
             pointer = f"/{key}/{index}"
             if not isinstance(action, dict):
                 errors.append(FieldError(pointer, "invalid_type", "Each action must be an object.", section="steps"))
+                continue
+            if is_action_block(action):
+                title = str(action.get("block") or "").strip()
+                if not title:
+                    errors.append(
+                        FieldError(
+                            f"{pointer}/block",
+                            "min_length",
+                            "Give the block a heading.",
+                            section="steps",
+                            field_label="Block",
+                        )
+                    )
+                elif len(title) > 120:
+                    errors.append(
+                        FieldError(
+                            f"{pointer}/block",
+                            "max_length",
+                            "Block heading must be 120 characters or fewer.",
+                            section="steps",
+                            item=title[:40],
+                            field_label="Block",
+                        )
+                    )
+                when = action.get("when")
+                if is_structured(when):
+                    for cond_err in validate_condition(when):
+                        errors.append(
+                            FieldError(
+                                f"{pointer}/when",
+                                cond_err.get("code") or "condition_var",
+                                cond_err.get("message") or "Invalid block condition.",
+                                section="steps",
+                                item=title or f"Block {index + 1}",
+                                field_label="Condition",
+                            )
+                        )
+                steps = action.get("steps")
+                if steps is not None and not isinstance(steps, list):
+                    errors.append(
+                        FieldError(
+                            f"{pointer}/steps",
+                            "invalid_type",
+                            "Block steps must be a list.",
+                            section="steps",
+                            item=title or f"Block {index + 1}",
+                            field_label="Steps",
+                        )
+                    )
+                elif isinstance(steps, list):
+                    for s_idx, step in enumerate(steps):
+                        if not isinstance(step, dict):
+                            errors.append(
+                                FieldError(
+                                    f"{pointer}/steps/{s_idx}",
+                                    "invalid_type",
+                                    "Each action must be an object.",
+                                    section="steps",
+                                    item=title or f"Block {index + 1}",
+                                )
+                            )
+                            continue
+                        if is_action_block(step):
+                            errors.append(
+                                FieldError(
+                                    f"{pointer}/steps/{s_idx}/block",
+                                    "invalid_nesting",
+                                    "Action blocks cannot be nested inside another block.",
+                                    section="steps",
+                                    item=title or f"Block {index + 1}",
+                                    field_label="Block",
+                                )
+                            )
+                            continue
                 continue
             name = action.get("name") or ""
             action_type = action.get("type")

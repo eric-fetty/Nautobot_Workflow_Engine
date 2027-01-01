@@ -94,19 +94,75 @@ def render_phases(definition, cleaned, mocks, user, *, repo=None, max_output=DEF
     context = {"inputs": cleaned, "results": results, "user": user}
     simulated = set()
     phases = []
+    from nautobot_workflow_engine.schema.normalize import iter_phase_actions
+
     for phase, key in PHASES:
         steps = []
-        for action in definition.get(key) or []:
-            if isinstance(action, dict):
-                step = _render_step(action, context, env, max_output, simulated=simulated)
-                steps.append(step)
-                name = step["name"]
-                if name not in mocks:
-                    # Later conditions can test this step. Nothing ran, so assume the
-                    # outcome the preview shows: it succeeds (output unknown), is skipped, or fails.
-                    status = "failed" if step["error"] else "success" if step["will_run"] else "skipped"
-                    results[name] = {"status": status, "return_value": None}
-                    simulated.add(name)
+        block_decisions = {}
+        for action, block_name, block_when, _ptr in iter_phase_actions(definition.get(key) or [], key):
+            if block_name and block_when not in (None, "", {}):
+                bkey = (
+                    block_name,
+                    json.dumps(block_when, sort_keys=True) if isinstance(block_when, dict) else str(block_when),
+                )
+                if bkey not in block_decisions:
+                    try:
+                        raw_bw = when_to_jinja(block_when)
+                        if str(raw_bw).strip():
+                            rendered_bw, bw_err = _bounded(_render, raw_bw, context, env, max_output)
+                            if bw_err:
+                                block_decisions[bkey] = (False, bw_err)
+                            else:
+                                block_decisions[bkey] = (str(rendered_bw or "").strip().lower() in TRUTHY, "")
+                        else:
+                            block_decisions[bkey] = (True, "")
+                    except ConditionError as exc:
+                        block_decisions[bkey] = (False, f"Block condition: {exc}")
+                b_ok, b_err = block_decisions[bkey]
+                name = action.get("name") or "step"
+                if b_err:
+                    step = {
+                        "name": name,
+                        "block": block_name,
+                        "when_rendered": "",
+                        "will_run": False,
+                        "params": {},
+                        "error": b_err,
+                        "skip_reason": "",
+                        "assumption": "",
+                    }
+                    steps.append(step)
+                    if name not in mocks:
+                        results[name] = {"status": "failed", "return_value": None}
+                        simulated.add(name)
+                    continue
+                if not b_ok:
+                    step = {
+                        "name": name,
+                        "block": block_name,
+                        "when_rendered": "false",
+                        "will_run": False,
+                        "params": {},
+                        "error": "",
+                        "skip_reason": f"Block ‘{block_name}’ condition wasn’t met",
+                        "assumption": "",
+                    }
+                    steps.append(step)
+                    if name not in mocks:
+                        results[name] = {"status": "skipped", "return_value": None}
+                        simulated.add(name)
+                    continue
+            step = _render_step(action, context, env, max_output, simulated=simulated)
+            if block_name:
+                step["block"] = block_name
+            steps.append(step)
+            name = step["name"]
+            if name not in mocks:
+                # Later conditions can test this step. Nothing ran, so assume the
+                # outcome the preview shows: it succeeds (output unknown), is skipped, or fails.
+                status = "failed" if step["error"] else "success" if step["will_run"] else "skipped"
+                results[name] = {"status": status, "return_value": None}
+                simulated.add(name)
         phases.append({"phase": phase, "steps": steps})
     return phases
 
@@ -215,6 +271,21 @@ def _is_visible(row, values, user=None):
     for dep in row.depends_on or []:
         if not values.get(dep):
             return False
+    group_when = getattr(row, "group_when", None)
+    if group_when not in (None, "", {}):
+        from .executors import SafeUser
+
+        expr = when_to_jinja(group_when)
+        if expr:
+            context = {"inputs": values or {}}
+            if user is not None and getattr(user, "is_authenticated", False):
+                context["user"] = SafeUser.from_user(user)
+            try:
+                rendered = _render(expr, context)
+            except Exception:
+                return False
+            if str(rendered or "").strip().lower() in ("", "false", "none", "0", "no"):
+                return False
     visible_when = row.visible_when
     if isinstance(visible_when, str) and visible_when.strip():
         from .executors import SafeUser
@@ -359,10 +430,12 @@ def _resolve_objects(user, rows, cleaned):
 
 
 def _input_rows(definition):
+    from nautobot_workflow_engine.schema.normalize import iter_inputs
+
     rows = []
-    for index, item in enumerate(definition.get("inputs") or []):
-        if not isinstance(item, dict):
-            continue
+    for index, (item, current_group, current_group_when, _ptr) in enumerate(
+        iter_inputs(definition.get("inputs") or [])
+    ):
         row = WorkflowInput(
             key=item.get("key") or f"field-{index}",
             label=item.get("label") or item.get("key") or "Field",
@@ -376,6 +449,8 @@ def _input_rows(definition):
             placeholder=item.get("placeholder") or "",
             validators=item.get("validators"),
             visible_when=item.get("show_if"),
+            group=current_group,
+            group_when=current_group_when,
             columns=item.get("columns"),
         )
         row.content_type = _content_type(item.get("model"))
