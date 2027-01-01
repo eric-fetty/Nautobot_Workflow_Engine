@@ -7,6 +7,8 @@
 
 {% block extra_styles %}
     <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/status_badges.css' %}?v2">
+    <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/nwe.css' %}?v34">
+    <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/workflow_catalog.css' %}?v36">
     <style>
         html body .badge.nwe-status-pending-approval {
             --bs-badge-color: #ffffff;
@@ -17,268 +19,153 @@
     </style>
 {% endblock extra_styles %}
 
-{% block header %}
-    <div class="d-flex justify-content-between align-items-center ps-4">
-        <div class="btn-group btn-group-sm">
-            <a href="{% url 'plugins:nautobot_workflow_engine:workflow_report' %}" class="btn btn-info" >
-                <i class="mdi mdi-chart-line"></i> Dashboard
-            </a>
-        </div><hr>
-    </div>
-{% endblock header %}
+{% block header %}{% endblock header %}
 
 {% block content %}
-    <style>
-        /* Fix dropdown menus being clipped by card overflow */
-        .card {
-            overflow: visible;
-        }
-        .card-body {
-            overflow: visible;
-        }
-        /* Ensure dropdown menus appear above other content */
-        .btn-group .dropdown-menu {
-            z-index: 1050;
-        }
-    </style>
-    <!-- Filters -->
-    <div class="card" style="margin-bottom: 20px;">
-        <div class="card-header">
-            <h5 class="mb-0">Filters</h5>
-        </div>
-        <div class="card-body">
-            <form method="get" id="filterForm">
-                <input type="hidden" name="per_page" value="{{ per_page }}">
-                {% if selected_category %}
-                    <input type="hidden" name="category" value="{{ selected_category }}">
-                {% endif %}
-                {% if selected_time_range %}
-                    <input type="hidden" name="time_range" value="{{ selected_time_range }}">
-                {% endif %}
-                {% if selected_start %}
-                    <input type="hidden" name="start" value="{{ selected_start }}">
-                {% endif %}
-                {% if selected_end %}
-                    <input type="hidden" name="end" value="{{ selected_end }}">
-                {% endif %}
-                {% if referenced_object_param %}
-                    <input type="hidden" name="referenced_object" value="{{ referenced_object_param }}">
-                    {% if referenced_object_type_param %}
-                        <input type="hidden" name="referenced_object_type" value="{{ referenced_object_type_param }}">
-                    {% endif %}
-                {% endif %}
-                {% if search_query %}
-                    <input type="hidden" name="q" value="{{ search_query }}">
-                {% endif %}
-                {% if referenced_object_param %}
-                    <div class="mb-3" id="nwe-referenced-object-filter">
-                        <i class="mdi mdi-link-variant"></i> Showing runs that used {{ referenced_object_label }}.
-                        <a href="?{% if search_query %}q={{ search_query|urlencode }}&{% endif %}reset=1" class="ms-1">Show all runs</a>
-                    </div>
-                {% endif %}
-                <div class="row">
-                    <div class="col-md-3">
-                        <label class="control-label">Workflow</label>
-                        <div class="btn-group" style="width: 100%;">
-                            <button type="button" class="btn btn-secondary dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false" style="width: 100%; text-align: left;">
-                                {% if selected_workflow %}
-                                    {% for workflow in workflows %}
-                                        {% if workflow.key == selected_workflow %}{{ workflow.name }}{% endif %}
-                                    {% endfor %}
-                                {% else %}All Workflows{% endif %}
-                            </button>
-                            <ul class="dropdown-menu" style="width: 100%;">
-                                <li><a class="dropdown-item" href="#" onclick="setFilter('workflow', ''); return false;">All Workflows</a></li>
-                                {% for workflow in workflows %}
-                                    <li><a class="dropdown-item" href="#" onclick="setFilter('workflow', '{{ workflow.key }}'); return false;">{{ workflow.name }}</a></li>
-                                {% endfor %}
-                            </ul>
-                            <input type="hidden" name="workflow" value="{{ selected_workflow }}">
-                        </div>
-                    </div>
-                    <div class="col-md-3">
-                        <label class="control-label">Status</label>
-                        <div class="btn-group" style="width: 100%;">
-                            <button type="button" class="btn btn-secondary dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false" style="width: 100%; text-align: left;">
-                                {% if selected_status %}
-                                    {% for value, label in status_choices %}
-                                        {% if value == selected_status %}{{ label }}{% endif %}
-                                    {% endfor %}
-                                {% else %}All Statuses{% endif %}
-                            </button>
-                            <ul class="dropdown-menu" style="width: 100%;">
-                                <li><a class="dropdown-item" href="#" onclick="setFilter('status', ''); return false;">All Statuses</a></li>
-                                {% for value, label in status_choices %}
-                                    <li><a class="dropdown-item" href="#" onclick="setFilter('status', '{{ value }}'); return false;">{{ label }}</a></li>
-                                {% endfor %}
-                            </ul>
-                            <input type="hidden" name="status" value="{{ selected_status }}">
-                        </div>
-                    </div>
-                    <div class="col-md-3">
-                        <label class="control-label">User</label>
-                        <div class="btn-group" style="width: 100%;">
-                            <button type="button" class="btn btn-secondary dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false" style="width: 100%; text-align: left;">
-                                {% if selected_user %}{{ selected_user }}{% else %}All Users{% endif %}
-                            </button>
-                            <ul class="dropdown-menu" style="width: 100%;">
-                                <li><a class="dropdown-item" href="#" onclick="setFilter('user', ''); return false;">All Users</a></li>
-                                {% for user in users %}
-                                    <li><a class="dropdown-item" href="#" onclick="setFilter('user', '{{ user.requested_by__username }}'); return false;">{{ user.requested_by__username }}</a></li>
-                                {% endfor %}
-                            </ul>
-                            <input type="hidden" name="user" value="{{ selected_user }}">
-                        </div>
-                    </div>
-                    <div class="col-md-3">
-                        <label class="control-label">&nbsp;</label>
-                        <div class="btn-group" style="width: 100%;">
-                            {% comment %} <button type="submit" class="btn btn-primary" style="width: 48%;">
-                                <i class="mdi mdi-filter"></i> Filter
-                            </button> {% endcomment %}
-                            <a href="{% url 'plugins:nautobot_workflow_engine:workflow_run_list' %}?reset=1" class="btn btn-secondary" >
-                                <i class="mdi mdi-filter-off"></i> Clear
-                            </a>
-                        </div>
-                    </div>
-                </div>
-            </form>
+<div class="nwe-ui nwe-catalog-page nwe-runs-page">
+    <div class="d-flex align-items-end gap-3 mb-3 flex-wrap">
+        <h1 class="mb-0">Run History</h1>
+        <div class="ms-auto d-flex align-items-center gap-2">
+            <a href="{% url 'plugins:nautobot_workflow_engine:workflow_report' %}" class="btn nwe-btn">
+                <i class="mdi mdi-chart-line" aria-hidden="true"></i> Dashboard
+            </a>
         </div>
     </div>
 
-    <!-- Results -->
     <div class="card">
-        <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
-            <h5 class="mb-0">
-                Workflow Runs 
-                <span class="badge bg-secondary">{{ total_runs }}</span>
-            </h5>
-
-            <form method="get" class="d-flex align-items-center gap-2">
-                {% if selected_workflow %}<input type="hidden" name="workflow" value="{{ selected_workflow }}">{% endif %}
-                {% if selected_status %}<input type="hidden" name="status" value="{{ selected_status }}">{% endif %}
-                {% if selected_user %}<input type="hidden" name="user" value="{{ selected_user }}">{% endif %}
-                {% if selected_category %}<input type="hidden" name="category" value="{{ selected_category }}">{% endif %}
-                {% if selected_time_range %}<input type="hidden" name="time_range" value="{{ selected_time_range }}">{% endif %}
-                {% if selected_start %}<input type="hidden" name="start" value="{{ selected_start }}">{% endif %}
-                {% if selected_end %}<input type="hidden" name="end" value="{{ selected_end }}">{% endif %}
-                {% if search_query %}<input type="hidden" name="q" value="{{ search_query }}">{% endif %}
-                {% if referenced_object_param %}<input type="hidden" name="referenced_object" value="{{ referenced_object_param }}">{% endif %}
-                {% if referenced_object_type_param %}<input type="hidden" name="referenced_object_type" value="{{ referenced_object_type_param }}">{% endif %}
-
-                <label for="per-page-select" class="mb-0"><small>Items per page</small></label>
-                <select id="per-page-select" name="per_page" class="form-select form-select-sm" onchange="this.form.submit()">
-                    {% for size in per_page_options %}
-                        <option value="{{ size }}" {% if per_page == size %}selected{% endif %}>{{ size }}</option>
-                    {% endfor %}
-                </select>
-            </form>
-        </div>
         <div class="card-body">
+            <form method="get" id="filterForm" class="nwe-filterbar">
+                <input type="hidden" name="per_page" value="{{ per_page }}">
+                {% for key, value in carried_params.items %}
+                    <input type="hidden" name="{{ key }}" value="{{ value }}">
+                {% endfor %}
+                <div class="nwe-filter">
+                    <label for="nwe-filter-workflow">Workflow</label>
+                    <select id="nwe-filter-workflow" name="workflow" class="form-select form-select-sm" onchange="this.form.submit()">
+                        <option value="">All</option>
+                        {% for workflow in workflows %}
+                            <option value="{{ workflow.key }}" {% if workflow.key == selected_workflow %}selected{% endif %}>{{ workflow.name }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="nwe-filter">
+                    <label for="nwe-filter-status">Status</label>
+                    <select id="nwe-filter-status" name="status" class="form-select form-select-sm" onchange="this.form.submit()">
+                        <option value="">All</option>
+                        {% for value, label in status_choices %}
+                            <option value="{{ value }}" {% if value == selected_status %}selected{% endif %}>{{ label }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="nwe-filter">
+                    <label for="nwe-filter-user">User</label>
+                    <select id="nwe-filter-user" name="user" class="form-select form-select-sm" onchange="this.form.submit()">
+                        <option value="">All</option>
+                        {% for user in users %}
+                            <option value="{{ user.requested_by__username }}" {% if user.requested_by__username == selected_user %}selected{% endif %}>{{ user.requested_by__username }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="nwe-filter">
+                    <label for="nwe-filter-category">Category</label>
+                    <select id="nwe-filter-category" name="category" class="form-select form-select-sm" onchange="this.form.submit()">
+                        <option value="">All</option>
+                        <option value="__uncategorized__" {% if selected_category == "__uncategorized__" %}selected{% endif %}>Uncategorized</option>
+                        {% for c in categories %}
+                            <option value="{{ c }}" {% if c == selected_category %}selected{% endif %}>{{ c }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="nwe-filter">
+                    <label for="nwe-filter-range">Time range</label>
+                    <select id="nwe-filter-range" name="time_range" class="form-select form-select-sm" onchange="this.form.submit()">
+                        <option value="" {% if not selected_time_range %}selected{% endif %}>Any time</option>
+                        <option value="7d" {% if selected_time_range == "7d" %}selected{% endif %}>Last 7 days</option>
+                        <option value="30d" {% if selected_time_range == "30d" %}selected{% endif %}>Last 30 days</option>
+                        <option value="90d" {% if selected_time_range == "90d" %}selected{% endif %}>Last 90 days</option>
+                        <option value="365d" {% if selected_time_range == "365d" %}selected{% endif %}>Last 365 days</option>
+                        {% if selected_time_range == "custom" %}<option value="custom" selected>Custom</option>{% endif %}
+                    </select>
+                </div>
+                <noscript><button type="submit" class="btn btn-sm nwe-btn"><i class="mdi mdi-filter" aria-hidden="true"></i> Apply</button></noscript>
+            </form>
+
+            {% if referenced_object_param %}
+                <div class="nwe-runs-note" id="nwe-referenced-object-filter">
+                    <i class="mdi mdi-link-variant" aria-hidden="true"></i> Showing runs that used {{ referenced_object_label }}.
+                    <a href="?{% if search_query %}q={{ search_query|urlencode }}&{% endif %}reset=1" class="ms-1">Show all runs</a>
+                </div>
+            {% endif %}
+
+            <div class="d-flex flex-wrap align-items-center gap-2 my-3">
+                <div class="nwe-seg" role="group" aria-label="Status">
+                    {% for chip in status_chips %}
+                        <a class="{% if chip.active %}on{% endif %}" href="{{ chip.url }}" {% if chip.active %}aria-current="true"{% endif %}>{{ chip.label }}{% if chip.count is not None %} <span class="n">{{ chip.count }}</span>{% endif %}</a>
+                    {% endfor %}
+                </div>
+                {% if active_filters %}
+                    <div class="nwe-filter-chips" aria-label="Active filters">
+                        {% for chip in active_filters %}
+                            <span class="nwe-filter-chip" data-filter="{{ chip.key }}">
+                                <span class="nwe-filter-chip-key">{{ chip.label }}:</span> {{ chip.value }}
+                                <a href="{{ chip.remove_url }}" class="nwe-filter-chip-x" aria-label="Remove {{ chip.label }} filter" title="Remove"><i class="mdi mdi-close" aria-hidden="true"></i></a>
+                            </span>
+                        {% endfor %}
+                    </div>
+                {% endif %}
+                {% if active_filters or selected_status %}
+                    <a href="{% url 'plugins:nautobot_workflow_engine:workflow_run_list' %}?reset=1" class="btn btn-sm nwe-btn ms-auto" id="nwe-runs-clear">
+                        <i class="mdi mdi-filter-off" aria-hidden="true"></i> Clear
+                    </a>
+                {% endif %}
+            </div>
+
+            <div class="d-flex align-items-center gap-2 mb-2">
+                <span class="nwe-runs-count">Runs <span class="badge nwe-badge-neutral">{{ total_runs }}</span></span>
+            </div>
+
             {% if workflow_runs %}
                 <div class="table-responsive">
-                    <table class="table table-hover">
+                    <table class="table table-hover nwe-catalog-table nwe-runs-table">
                         <thead>
                             <tr>
-                              
-                                <th>Actions</th>
                                 <th>Workflow</th>
                                 <th>Status</th>
-                                <th>Started By</th>
+                                <th>Started by</th>
                                 <th>Started</th>
-                                {% if show_scheduled_for_column %}
-                                    <th>Scheduled For</th>
-                                {% endif %}
-                                <th>Execution Duration</th>
-                                <th>Form Duration</th>
+                                {% if show_scheduled_for_column %}<th>Scheduled for</th>{% endif %}
+                                <th>Run time</th>
+                                <th title="Time spent on the launch form">Form time</th>
                             </tr>
                         </thead>
                         <tbody>
                             {% for run in workflow_runs %}
-                                <tr>
+                                <tr class="nwe-run-row">
                                     <td>
-                                        <a href="{% url 'plugins:nautobot_workflow_engine:workflow_run' pk=run.pk %}" class="btn btn-sm btn-secondary">
-                                            <i class="mdi mdi-eye"></i> View
-                                        </a>
+                                        <a href="{% url 'plugins:nautobot_workflow_engine:workflow_run' pk=run.pk %}" class="nwe-wf-name stretched-link">{{ run.workflow.name }}</a>
+                                        {% if run.workflow.category %}<div class="nwe-pill-sub">{{ run.workflow.category }}</div>{% endif %}
                                     </td>
-                                   
-                                    <td>
-                                        <strong>{{ run.workflow.name }}</strong>
-                                        {% if run.workflow.category %}
-                                            <br><small class="text-muted">{{ run.workflow.category }}</small>
-                                        {% endif %}
-                                    </td>
-                                    <td>
-                                        {% if run.status == "success" %}
-                                            <span class="badge nwe-badge-success">
-                                                <i class="mdi mdi-check"></i> Success
-                                            </span>
-                                        {% elif run.status == "failed" %}
-                                            <span class="badge bg-danger">
-                                                <i class="mdi mdi-close"></i> Failed
-                                            </span>
-                                        {% elif run.status == "running" %}
-                                            <span class="badge nwe-badge-running">
-                                                <i class="mdi mdi-play"></i> Running
-                                            </span>
-                                        {% elif run.status == "pending" %}
-                                            <span class="badge nwe-badge-warning">
-                                                <i class="mdi mdi-clock"></i> Pending
-                                            </span>
-                                        {% elif run.status == "pending_approval" %}
-                                            <span class="badge nwe-status-pending-approval">
-                                                <i class="mdi mdi-account-check"></i> Pending Approval
-                                            </span>
-                                        {% elif run.status == "scheduled" %}
-                                            <span class="badge nwe-badge-scheduled">
-                                                <i class="mdi mdi-calendar-clock"></i> Scheduled
-                                            </span>
-                                        {% elif run.status == "canceled" %}
-                                            <span class="badge bg-secondary">
-                                                <i class="mdi mdi-cancel"></i> Canceled
-                                            </span>
-                                        {% elif run.status == "partial" %}
-                                            <span class="badge nwe-badge-warning">
-                                                <i class="mdi mdi-alert"></i> Partial
-                                            </span>
-                                        {% elif run.status == "blocked" %}
-                                            <span class="badge nwe-badge-blocked" title="{% if run.freeze_name %}Change freeze “{{ run.freeze_name }}”{% endif %}">
-                                                <i class="mdi mdi-lock-outline"></i> Blocked by freeze
-                                            </span>
-                                        {% else %}
-                                            <span class="badge bg-secondary">{{ run.status|title }}</span>
-                                        {% endif %}
-                                    </td>
-                                    <td>
-                                        <i class="mdi mdi-account"></i> {{ run.requested_by.username }}
-                                    </td>
-                                    <td>
-                                        <small>{{ run.started|date:"M d, Y H:i" }}</small>
-                                    </td>
+                                    <td>{% include "nautobot_workflow_engine/inc/run_status_badge.html" with run=run %}</td>
+                                    <td><i class="mdi mdi-account" aria-hidden="true"></i> {{ run.requested_by.username }}</td>
+                                    <td><small>{{ run.started|date:"M d, Y H:i" }}</small></td>
                                     {% if show_scheduled_for_column %}
-                                        <td>
-                                            {% if run.scheduled_for %}
-                                                <small>{{ run.scheduled_for|date:"M d, Y H:i" }} UTC</small>
-                                            {% else %}
-                                                <small class="text-muted"></small>
-                                            {% endif %}
-                                        </td>
+                                        <td>{% if run.scheduled_for %}<small>{{ run.scheduled_for|date:"M d, Y H:i" }} UTC</small>{% endif %}</td>
                                     {% endif %}
                                     <td>
                                         {% if run.finished %}
                                             {% calculate_duration run.started run.finished as duration %}
                                             <small>{{ duration }}</small>
                                         {% elif run.status == "running" %}
-                                            <small class="text-muted">Running...</small>
+                                            <small class="nwe-muted">Running…</small>
                                         {% else %}
-                                            <small class="text-muted">-</small>
+                                            <small class="nwe-muted">—</small>
                                         {% endif %}
                                     </td>
                                     <td>
                                         {% if run.form_duration_seconds is not None %}
                                             <small>{{ run.form_duration_seconds }}s</small>
                                         {% else %}
-                                            <small>60s</small>
+                                            <small class="nwe-muted" title="Not recorded">—</small>
                                         {% endif %}
                                     </td>
                                 </tr>
@@ -287,86 +174,48 @@
                     </table>
                 </div>
 
-                {% if is_paginated %}
-                    <div class="d-flex justify-content-between align-items-center mt-3">
-                        <small class="text-muted">Page {{ page_obj.number }} of {{ paginator.num_pages }}</small>
-                        <div class="btn-group btn-group-sm" role="group" aria-label="Pagination">
-                            {% if page_obj.has_previous %}
-                                <a class="btn btn-secondary" href="?{% if querystring_without_page %}{{ querystring_without_page }}&{% endif %}page={{ page_obj.previous_page_number }}">
-                                    Previous
-                                </a>
-                            {% else %}
-                                <button class="btn btn-secondary" type="button" disabled>Previous</button>
-                            {% endif %}
-
-                            {% if page_obj.has_next %}
-                                <a class="btn btn-secondary" href="?{% if querystring_without_page %}{{ querystring_without_page }}&{% endif %}page={{ page_obj.next_page_number }}">
-                                    Next
-                                </a>
-                            {% else %}
-                                <button class="btn btn-secondary" type="button" disabled>Next</button>
-                            {% endif %}
+                <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mt-3 nwe-runs-pager">
+                    <form method="get" class="d-flex align-items-center gap-2 mb-0">
+                        {% for key, value in pager_params.items %}
+                            <input type="hidden" name="{{ key }}" value="{{ value }}">
+                        {% endfor %}
+                        <label for="per-page-select" class="mb-0 small nwe-muted text-nowrap">Per page</label>
+                        <select id="per-page-select" name="per_page" class="form-select form-select-sm w-auto" onchange="this.form.submit()">
+                            {% for size in per_page_options %}
+                                <option value="{{ size }}" {% if per_page == size %}selected{% endif %}>{{ size }}</option>
+                            {% endfor %}
+                        </select>
+                    </form>
+                    {% if is_paginated %}
+                        <div class="d-flex align-items-center gap-2">
+                            <small class="nwe-muted">Page {{ page_obj.number }} of {{ paginator.num_pages }}</small>
+                            <div class="btn-group btn-group-sm" role="group" aria-label="Pagination">
+                                {% if page_obj.has_previous %}
+                                    <a class="btn nwe-btn" href="?{% if querystring_without_page %}{{ querystring_without_page }}&{% endif %}page={{ page_obj.previous_page_number }}" aria-label="Previous page"><i class="mdi mdi-chevron-left" aria-hidden="true"></i></a>
+                                {% else %}
+                                    <button class="btn nwe-btn" type="button" disabled aria-label="Previous page"><i class="mdi mdi-chevron-left" aria-hidden="true"></i></button>
+                                {% endif %}
+                                {% if page_obj.has_next %}
+                                    <a class="btn nwe-btn" href="?{% if querystring_without_page %}{{ querystring_without_page }}&{% endif %}page={{ page_obj.next_page_number }}" aria-label="Next page"><i class="mdi mdi-chevron-right" aria-hidden="true"></i></a>
+                                {% else %}
+                                    <button class="btn nwe-btn" type="button" disabled aria-label="Next page"><i class="mdi mdi-chevron-right" aria-hidden="true"></i></button>
+                                {% endif %}
+                            </div>
                         </div>
-                    </div>
-                {% endif %}
+                    {% endif %}
+                </div>
             {% else %}
-                <div class="text-center py-4">
-                    <i class="mdi mdi-information-outline text-muted" style="font-size: 3rem;"></i>
-                    <h5 class="text-muted mt-2">No workflow runs found</h5>
-                    <p class="text-muted">Try adjusting your filters or launch a new workflow.</p>
-                    <a href="{% url 'plugins:nautobot_workflow_engine:workflows_list' %}" class="btn btn-primary">
-                        <i class="mdi mdi-format-list-bulleted"></i> Workflows
+                <div class="text-center py-4 nwe-runs-empty">
+                    <i class="mdi mdi-history nwe-muted" aria-hidden="true"></i>
+                    <p class="nwe-muted mt-2 mb-2">No workflow runs found</p>
+                    <a href="{% url 'plugins:nautobot_workflow_engine:workflows_list' %}" class="btn btn-sm nwe-btn">
+                        <i class="mdi mdi-format-list-bulleted" aria-hidden="true"></i> Workflows
                     </a>
                 </div>
             {% endif %}
         </div>
     </div>
-
-    <script>
-        function setFilter(filterName, filterValue) {
-            // Update the hidden input value
-            var hiddenInput = document.querySelector('input[name="' + filterName + '"]');
-            if (hiddenInput) {
-                hiddenInput.value = filterValue;
-            }
-            
-            // Update the button text
-            var button = hiddenInput.parentNode.querySelector('.btn.dropdown-toggle');
-            var newText = filterValue;
-            
-            if (filterName === 'workflow' && filterValue) {
-                // Find the workflow name for the key
-                {% for workflow in workflows %}
-                    if ('{{ workflow.key }}' === filterValue) {
-                        newText = '{{ workflow.name }}';
-                    }
-                {% endfor %}
-            } else if (filterName === 'status' && filterValue) {
-                // Find the status label for the value
-                {% for value, label in status_choices %}
-                    if ('{{ value }}' === filterValue) {
-                        newText = '{{ label }}';
-                    }
-                {% endfor %}
-            } else if (filterName === 'user' && filterValue) {
-                newText = filterValue;
-            } else {
-                if (filterName === 'workflow') newText = 'All Workflows';
-                else if (filterName === 'status') newText = 'All Statuses';
-                else if (filterName === 'user') newText = 'All Users';
-            }
-            
-            if (button) {
-                button.innerHTML = newText;
-            }
-            
-            // Submit the form
-            var form = document.getElementById('filterForm');
-            if (form) {
-                form.submit();
-            }
-        }
-    </script>
+</div>
 <button type="button" id="dynamic_group_assignment_cancel" hidden></button>
 {% endblock content %}
 
