@@ -16,10 +16,18 @@ class RunHistoryPolishTestCase(TestCase):
     def setUpTestData(cls):
         cls.admin = User.objects.create(username="rh-admin", is_superuser=True)
         cls.lab = Workflow.objects.create(name="Lab workflow", key="lab-workflow", category="Lab", raw_definition={})
-        cls.net = Workflow.objects.create(name="Net workflow", key="net-workflow", category="Networking", raw_definition={})
-        cls.lab_failed = WorkflowRun.objects.create(workflow=cls.lab, requested_by=cls.admin, status="failed", inputs={})
+        cls.net = Workflow.objects.create(
+            name="Net workflow", key="net-workflow", category="Networking", raw_definition={}
+        )
+        cls.lab_failed = WorkflowRun.objects.create(
+            workflow=cls.lab, requested_by=cls.admin, status="failed", inputs={}
+        )
         cls.net_failed = WorkflowRun.objects.create(
-            workflow=cls.net, requested_by=cls.admin, status="failed", form_duration_seconds=12, inputs={},
+            workflow=cls.net,
+            requested_by=cls.admin,
+            status="failed",
+            form_duration_seconds=12,
+            inputs={},
         )
         cls.net_ok = WorkflowRun.objects.create(workflow=cls.net, requested_by=cls.admin, status="success", inputs={})
         cls.url = reverse("plugins:nautobot_workflow_engine:workflow_run_list")
