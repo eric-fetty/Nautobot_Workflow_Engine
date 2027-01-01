@@ -1832,7 +1832,7 @@ class WorkflowReportView(TemplateView):
         workflow_summary = (
             base_qs.values("workflow__name", "workflow__key").annotate(count=Count("id")).order_by("-count")[:10]
         )
-        context["workflow_summary"] = workflow_summary
+        context["workflow_summary"] = list(workflow_summary)
 
         # Category usage summary
         category_summary = base_qs.values("workflow__category").annotate(count=Count("id")).order_by("-count")
@@ -1959,7 +1959,115 @@ class WorkflowReportView(TemplateView):
             }
             context["window_label"] = range_map.get(selected_time_range, "Selected Period")
 
+        summary = self._dashboard_summary(
+            base_qs,
+            status_summary,
+            time_savings_data,
+            {
+                "category": selected_category,
+                "user_pk": selected_user,
+                "status": selected_status,
+                "time_range": selected_time_range,
+                "start": selected_start,
+                "end": selected_end,
+            },
+        )
+        links = summary.pop("workflow_links")
+        manual = int(time_savings_data.get("total_manual_minutes") or 0)
+        summary["manual_time_label"] = f"{manual // 60}h {manual % 60}m"
+        summary["chart_data"] = {
+            "monthly": [
+                {"label": m["month_label"], "minutes": m["total_minutes"]} for m in context["monthly_time_savings"]
+            ],
+            "categories": [
+                {
+                    "label": row["category"],
+                    "success": row["counts"].get("success", 0),
+                    "failed": row["counts"].get("failed", 0),
+                    "canceled": row["counts"].get("canceled", 0),
+                    "other": sum(v for k, v in row["counts"].items() if k not in ("success", "failed", "canceled")),
+                }
+                for row in context["success_by_category"]
+            ],
+            "users": [
+                {"label": row["requested_by__username"] or "", "count": row["count"]} for row in context["user_summary"]
+            ],
+            "usage": [{"label": row["label"], "count": row["count"]} for row in context["usage_over_time"]],
+        }
+        for row in context["workflow_summary"]:
+            row["url"] = links.get(row["workflow__key"], "")
+        for row in context["workflows_with_stats"]:
+            row["url"] = links.get(row["workflow"].key, "")
+        context.update(summary)
+
         return context
+
+    def _runs_url(self, base, **changes):
+        """Run History link that shows exactly the runs behind a dashboard number.
+
+        Every remembered Run History filter is sent explicitly (empty when not wanted),
+        so a filter left over from an earlier visit cannot hide the runs.
+        """
+        params = {"workflow": "", "status": "", "user": "", "category": "", "time_range": "", "start": "", "end": ""}
+        params.update({k: v for k, v in base.items() if v})
+        params.update(changes)
+        return f"{reverse('plugins:nautobot_workflow_engine:workflow_run_list')}?{urlencode(params)}"
+
+    def _dashboard_summary(self, base_qs, status_summary, time_savings, selected):
+        """Summary tiles and drill-down links for the dashboard."""
+        counts = {row["status"]: row["count"] for row in status_summary}
+        total = sum(counts.values())
+        rated = total - sum(counts.get(s, 0) for s in SUCCESS_RATE_EXCLUDED_STATUSES)
+        success_rate = round(counts.get("success", 0) / rated * 100) if rated else None
+
+        base = {"category": selected["category"], "time_range": selected["time_range"]}
+        if selected["time_range"] == "custom" or (selected["start"] and selected["end"]):
+            base["start"] = selected["start"]
+            base["end"] = selected["end"]
+        if selected["user_pk"]:
+            username = (
+                WorkflowRun.objects.filter(requested_by__pk=str(selected["user_pk"]))
+                .values_list("requested_by__username", flat=True)
+                .first()
+            )
+            if username:
+                base["user"] = username
+        if selected["status"]:
+            base["status"] = selected["status"]
+
+        saved = time_savings.get("time_saved_total_minutes", 0) if time_savings else 0
+        tiles = {
+            "runs": total,
+            "runs_url": self._runs_url(base),
+            "success_rate": success_rate,
+            "success_url": self._runs_url(base, status="success"),
+            "failed": counts.get("failed", 0),
+            "failed_url": self._runs_url(base, status="failed"),
+            "time_saved_minutes": saved,
+            "time_saved_hours": saved // 60 if saved > 0 else 0,
+            "time_saved_rest": saved % 60 if saved > 0 else 0,
+            "time_saved_runs": time_savings.get("runs_with_duration_count", 0) if time_savings else 0,
+        }
+
+        status_links = []
+        labels = dict(WorkflowRun.STATUS_CHOICES)
+        for status, count in counts.items():
+            status_links.append(
+                {
+                    "status": status,
+                    "label": labels.get(status, status.title()),
+                    "count": count,
+                    "url": self._runs_url(base, status=status),
+                }
+            )
+        order = ["success", "failed", "partial", "running", "pending", "pending_approval", "scheduled", "canceled"]
+        status_links.sort(key=lambda row: order.index(row["status"]) if row["status"] in order else len(order))
+
+        workflow_links = {
+            row["workflow__key"]: self._runs_url(base, workflow=row["workflow__key"])
+            for row in base_qs.values("workflow__key").distinct()
+        }
+        return {"tiles": tiles, "status_links": status_links, "workflow_links": workflow_links}
 
     def _calculate_time_savings(self, recent_runs):
         """Calculate time savings from workflow automation over the last 30 days."""
