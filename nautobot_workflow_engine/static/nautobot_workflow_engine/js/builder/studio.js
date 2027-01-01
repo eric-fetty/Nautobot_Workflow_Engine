@@ -2,8 +2,9 @@
 
 import { blankAction, blankInput, draftBody, referencesTo, setPath, slugify, tagOptions, tagTextColor, toggleTag } from "./store.js";
 import { createField } from "../shared/fields.js";
-import { asTree, compileCondition, describeCondition, evaluateCondition, isStructured, OP_LABELS, OPERATORS, referencedSteps, splitVar, STATUSES, typedValue } from "../shared/conditions.js";
-import { draftSnapshot, mergeIssues, validationGate } from "../shared/issues.js";
+import { asTree, compileCondition, describeCondition, isStructured, OP_LABELS, OPERATORS, referencedSteps, splitVar, STATUSES, typedValue } from "../shared/conditions.js";
+import { draftSnapshot, fieldKey, mergeIssues, validationGate } from "../shared/issues.js";
+
 import { jinjaEditor } from "../shared/jinja.js";
 import { fixedText, fixedValue, inputRef, isTemplate, paramMode } from "../shared/template.js";
 import { regexProblem, trySample } from "../shared/validate.js";
@@ -155,9 +156,14 @@ const state = {
     yaml: false,
     menu: false,
     addType: false,
-    openInput: 0,
+    issuesModal: false,
+    openInput: -1,
     openStep: "",
+    modalTrigger: null,
+    modalFocusPending: false,
     previewTab: "form",
+    previewHidden: (() => { try { return window.localStorage.getItem("nwe_builder_preview_hidden") === "1"; } catch { return false; } })(),
+    previewWidth: (() => { try { const v = Number(window.localStorage.getItem("nwe_builder_preview_width")); return Number.isFinite(v) && v >= 300 && v <= 760 ? v : 440; } catch { return 440; } })(),
     dirty: false,
     save: config.draft_at ? "saved" : "",
     savedAt: config.draft_at ? Date.parse(config.draft_at) : 0,
@@ -351,10 +357,14 @@ function allSteps() {
     return PHASES.flatMap(([phase]) => payload.actions[phase] || []);
 }
 
-function localIssues() {
+function rawLocalIssues() {
     const buckets = { details: [], inputs: [], steps: [], schedule: [], review: [] };
     if (!payload.name) buckets.details.push(["Name is required.", "name"]);
     if (!payload.key) buckets.details.push(["Workflow ID is required.", "key"]);
+    const manualVal = Number(payload.manual_duration_minutes);
+    if (payload.manual_duration_minutes === "" || payload.manual_duration_minutes === null || payload.manual_duration_minutes === undefined || !Number.isInteger(manualVal) || manualVal <= 0) {
+        buckets.details.push(["Manual effort per run is required and must be a positive whole number.", "manual_duration_minutes"]);
+    }
     const repoProblem = selectedRepo()?.problem;
     if (repoProblem) buckets.details.push([repoProblem, "source_repo"]);
     let inputSeq = 0;
@@ -409,7 +419,11 @@ function localIssues() {
     if (payload.schedule.enabled && zone && config.timezones?.length && zone.toUpperCase() !== "UTC" && !config.timezones.some((item) => item.name === zone)) {
         buckets.schedule.push([`“${zone}” isn’t a timezone. Choose one from the list.`, "schedule.timezone"]);
     }
-    return mergeIssues(buckets, state.serverErrors);
+    return buckets;
+}
+
+function localIssues() {
+    return mergeIssues(rawLocalIssues(), state.serverErrors);
 }
 
 /** A rule with no pattern, or one the browser can't read, has to be fixed before publishing. */
@@ -653,6 +667,7 @@ function renderAll() {
     renderStepper();
     renderEditor();
     renderPreview();
+    renderModal();
 }
 
 function scriptName(path) {
@@ -763,24 +778,32 @@ function renderHeader() {
                 ])
                 : h("span", { class: "nwe-synced" }, [icon(git.icon || "cloud-check-outline"), git.text]),
             switchRow({ "data-action": "enabled", checked: payload.enabled, disabled: !config.published_number || config.read_only }, "Enabled"),
+            state.previewHidden
+                ? h("button", { type: "button", class: "btn btn-sm nwe-btn", "data-action": "toggle-preview", "aria-label": "Show preview pane" }, [icon("dock-right"), "Show preview"])
+                : null,
             h("div", { class: "nwe-seg", role: "group", "aria-label": "Editor" }, [
                 h("button", { type: "button", class: state.yaml ? "" : "on", "data-action": "mode", "data-mode": "visual" }, [icon("view-dashboard-outline"), "Visual"]),
                 h("button", { type: "button", class: state.yaml ? "on" : "", "data-action": "mode", "data-mode": "yaml" }, [icon("code-tags"), "YAML"]),
             ]),
+            config.read_only
+                ? null
+                : (() => {
+                    const canDiscard = config.published_number ? (differs() || state.dirty) : differs();
+                    const label = config.published_number ? "Discard draft" : "Delete draft";
+                    return h("button", {
+                        type: "button",
+                        class: "nwe-iconbtn nwe-discard-btn",
+                        "data-action": "discard",
+                        disabled: !canDiscard,
+                        title: canDiscard ? label : "No draft changes to discard",
+                        "aria-label": label,
+                    }, [icon("trash-can-outline")]);
+                })(),
             h("div", { class: "position-relative" }, [
                 h("button", { type: "button", class: "nwe-iconbtn", "data-action": "menu", title: "More", "aria-label": "More actions", "aria-expanded": state.menu ? "true" : "false" }, [icon("dots-horizontal")]),
                 state.menu ? menu() : null,
             ]),
-            block && block.issues
-                ? h("button", {
-                    type: "button",
-                    class: "nwe-issues",
-                    "data-action": "goto",
-                    "data-section": block.section,
-                    title: `${block.message}. Go to the first one.`,
-                    "aria-label": `${block.message}. Go to the first one.`,
-                }, [icon("alert-circle-outline"), h("span", { text: String(block.issues) })])
-                : null,
+
             h("button", {
                 type: "button",
                 class: "btn nwe-btn-accent nwe-publish",
@@ -808,10 +831,6 @@ function menu() {
         item("test", "Preview run", "play-circle-outline"),
         item("download", "Download draft YAML", "download"),
         item("duplicate", "Duplicate", "content-copy"),
-        h("hr"),
-        config.published_number
-            ? item("discard", "Discard draft…", "trash-can-outline", true)
-            : item("discard", "Delete this draft…", "trash-can-outline", true),
     ]);
 }
 
@@ -855,7 +874,18 @@ function renderStepper() {
     const buckets = localIssues();
     host.replaceChildren(
         h("div", { class: "nwe-stepper" }, [
-            h("div", { class: "nwe-kicker nwe-stepper-title", text: "Build your workflow" }),
+            h("div", { class: "nwe-stepper-head" }, [
+                h("div", { class: "nwe-kicker nwe-stepper-title", text: "Build your workflow" }),
+                issueCount(buckets)
+                    ? h("button", {
+                        type: "button",
+                        class: "nwe-issues-trigger",
+                        "data-action": "open-issues",
+                        title: `${issueCount(buckets)} issue${issueCount(buckets) === 1 ? "" : "s"}`,
+                        "aria-label": `${issueCount(buckets)} issue${issueCount(buckets) === 1 ? "" : "s"}`,
+                    }, [icon("alert-circle-outline"), h("span", { text: String(issueCount(buckets)) })])
+                    : null,
+            ]),
             ...SECTIONS.map(([id, label], index) => {
                 const count = buckets[id].length;
                 const on = state.section === id && !state.yaml;
@@ -864,7 +894,7 @@ function renderStepper() {
                     h("span", { class: "nwe-num" }, [count ? icon("exclamation-thick") : String(index + 1)]),
                     h("span", { class: "nwe-nav-copy" }, [
                         h("b", { text: label }),
-                        h("small", { class: count ? "bad" : "", text: count ? `${count} issue${count === 1 ? "" : "s"} to fix` : summary(id) }),
+                        count ? h("small", { class: "bad", "data-action": "open-issues", text: `${count} issue${count === 1 ? "" : "s"}` }) : h("small", { text: summary(id) }),
                     ]),
                 ]);
             }),
@@ -886,7 +916,7 @@ function summary(id) {
     if (id === "steps") return `${allSteps().length} step${allSteps().length === 1 ? "" : "s"}`;
     if (id === "schedule") {
         const bits = [payload.approval_required ? "Approval" : "", payload.schedule.enabled ? "Change window" : ""].filter(Boolean);
-        return bits.join(" · ") || "Optional";
+        return bits.join(" · ");
     }
     const block = publishBlock();
     if (!block) return "Ready to publish";
@@ -914,6 +944,15 @@ function renderEditor() {
     const area = document.getElementById("nwe-yaml");
     const gutter = document.getElementById("nwe-gutter");
     if (area && gutter) area.addEventListener("scroll", () => { gutter.scrollTop = area.scrollTop; });
+    host.querySelectorAll("textarea.nwe-autogrow").forEach((ta) => {
+        const fit = () => {
+            ta.style.height = "auto";
+            ta.style.height = `${Math.max(78, ta.scrollHeight)}px`;
+        };
+        fit();
+        ta.addEventListener("input", fit);
+    });
+    renderModal();
 }
 
 function sectionView() {
@@ -925,9 +964,9 @@ function sectionView() {
     return detailsView();
 }
 
-function gridField(label, control, help, wide) {
+function gridField(label, control, help, wide, required) {
     return h("div", { class: wide ? "nwe-field nwe-span" : "nwe-field" }, [
-        label ? h("label", { class: "form-label", text: label }) : null,
+        label ? h("label", { class: required ? "form-label nb-required" : "form-label", text: label }) : null,
         control,
         help ? h("div", { class: "form-text", text: help }) : null,
     ]);
@@ -1152,14 +1191,61 @@ function tagPicker() {
 
     paintChips();
     const parts = [chips];
-    if (!config.read_only) parts.push(h("div", { class: "nwe-tag-box" }, [input, list]));
-    if (!choices.length && !config.read_only) {
-        const link = config.tag_add_url || config.tag_list_url;
-        parts.push(h("div", { class: "form-text" }, [
-            "To use a tag here, add Workflow to its content types",
-            link ? ": " : ".",
-            link ? h("a", { href: link, target: "_blank", rel: "noopener", text: config.tag_add_url ? "Add a tag" : "Open Tags" }) : null,
-        ]));
+    if (!config.read_only) {
+        const box = h("div", { class: "nwe-tag-box" }, [input, list]);
+        if (config.tag_add_url) {
+            const addBtn = h("button", {
+                type: "button",
+                class: "btn btn-primary btn-sm nwe-tag-add-btn",
+                title: "Add a new tag",
+                "aria-label": "Add a new tag",
+                "data-bs-toggle": "modal",
+                "data-bs-target": "#embedded_action_modal",
+                "hx-get": config.tag_add_url,
+                "hx-headers": JSON.stringify({ "HX-Embedded-Action": "create" }),
+                "hx-target": "#embedded_action_modal .modal-content",
+            }, [h("span", { class: "mdi mdi-plus-thick", "aria-hidden": "true" })]);
+            addBtn.addEventListener("click", () => {
+                window.nb = window.nb || {};
+                const modal = document.getElementById("embedded_action_modal");
+                const content = modal && modal.querySelector(".modal-content");
+                if (content) content.innerHTML = '<div class="spinner-border mx-auto my-4"><span class="visually-hidden">Loading…</span></div>';
+                window.nb.embeddedAction = {
+                    targetFieldName: "tags",
+                    handleStart: () => {},
+                    handleEnd: (event) => {
+                        let obj;
+                        try {
+                            const parsed = JSON.parse(event.detail.serverResponse);
+                            if (parsed && parsed.id && parsed.name) obj = parsed;
+                        } catch (_) {}
+                        if (!obj) return;
+                        event.preventDefault();
+                        const newChoice = { id: String(obj.id), name: String(obj.name), color: String(obj.color || "") };
+                        if (!choices.some((c) => c.name === newChoice.name)) {
+                            choices.push(newChoice);
+                            choices.sort((a, b) => a.name.localeCompare(b.name));
+                            colors.set(newChoice.name, newChoice.color);
+                        }
+                        if (!(payload.tags || []).includes(newChoice.name)) {
+                            payload.tags = [...(payload.tags || []), newChoice.name];
+                        }
+                        input.disabled = false;
+                        input.placeholder = "Add a tag…";
+                        paintChips();
+                        touch();
+                        if (modal && window.bootstrap?.Modal) {
+                            const inst = window.bootstrap.Modal.getInstance(modal);
+                            if (inst) inst.hide();
+                        }
+                    },
+                };
+            });
+            if (window.htmx && typeof window.htmx.process === "function") window.htmx.process(addBtn);
+            parts.push(h("div", { class: "nwe-tag-input-row" }, [box, addBtn]));
+        } else {
+            parts.push(box);
+        }
     }
     wrap.append(...parts);
     return wrap;
@@ -1174,31 +1260,45 @@ function detailsView() {
         h("p", { class: "nwe-sub", text: "How this workflow shows up for the people who run it." }),
         h("div", { class: "nwe-card" }, [
             h("div", { class: "nwe-grid" }, [
-                gridField("Name", h("input", { class: "form-control", "data-bind": "name", value: payload.name || "" }), "Start with a verb. Shown on the Workflows list and the launch form.", true),
-                gridField("Description", h("textarea", { class: "form-control", rows: "3", "data-bind": "description", value: payload.description || "" }), "Shown at the top of the launch form.", true),
-                gridField("Category · optional", h("input", { class: "form-control", "data-bind": "category", value: payload.category || "" }), "Groups related workflows on the list."),
-                gridField("Tags · optional", tagPicker(), "Kept in Nautobot, not in the YAML. Filter and bulk edit them on the Workflows list."),
-                gridField("Owners · optional", ownerPicker(), "People or groups who look after this workflow. They can read its Debug Logs and issues. Saved straight away, kept in Nautobot, not in the YAML."),
-                gridField(
-                    "Manual effort per run (minutes) · optional",
-                    h("div", { class: "input-group" }, [
-                        h("input", { class: "form-control", type: "number", min: "0", "data-bind": "manual_duration_minutes", value: payload.manual_duration_minutes ?? "" }),
-                        h("span", { class: "input-group-text", text: "minutes" }),
-                    ]),
-                    "How long this takes by hand. The dashboard calculates time saved from it.",
-                ),
+                gridField("Name", h("input", { class: "form-control", "data-bind": "name", value: payload.name || "" }), "Shown on the Workflows list and launch form.", true, true),
+                gridField("Description", h("textarea", { class: "form-control nwe-autogrow", rows: "3", "data-bind": "description", value: payload.description || "" }), "Shown at the top of the launch form.", true, true),
                 gridField(
                     "Repository",
                     h("select", { class: "form-select", "data-bind": "source_repo" }, [
                         h("option", { value: "", text: "Choose a repository…" }),
                         ...(config.repositories || []).map((repo) => h("option", { value: repo.id, text: repo.name, selected: String(payload.source_repo || "") === String(repo.id) })),
                     ]),
-                    "Published YAML is committed here. Drafts stay in Nautobot.",
+                    "Published YAML is committed here.",
+                    false,
+                    true,
+                ),
+                gridField(
+                    "Manual effort per run",
+                    h("div", { class: "input-group" }, [
+                        h("input", { class: "form-control", type: "number", min: "1", step: "1", required: "required", "data-bind": "manual_duration_minutes", value: payload.manual_duration_minutes ?? "" }),
+                        h("span", { class: "input-group-text", text: "minutes" }),
+                    ]),
+                    "Time saved on the dashboard is calculated from this.",
+                    false,
                     true,
                 ),
                 selectedRepo()?.problem
                     ? h("div", { class: "nwe-span nwe-repo-problem", role: "status" }, [icon("alert-circle-outline"), h("span", { text: selectedRepo().problem })])
                     : null,
+            ]),
+            h("div", { class: "nwe-optional-group", "aria-label": "Additional settings" }, [
+                h("div", { class: "nwe-grid" }, [
+                    gridField(
+                        "Category",
+                        h("div", {}, [
+                            h("input", { class: "form-control", list: "nwe-category-suggestions", "data-bind": "category", value: payload.category || "" }),
+                            h("datalist", { id: "nwe-category-suggestions" }, (config.category_choices || []).map((cat) => h("option", { value: cat }))),
+                        ]),
+                        "Groups related workflows on the list.",
+                    ),
+                    gridField("Tags", tagPicker(), "Stored in Nautobot for filtering and bulk editing."),
+                    gridField("Owners", ownerPicker(), "Can read Debug Logs and issues. Saved immediately in Nautobot.", true),
+                ]),
             ]),
             hours ? h("div", { class: "nwe-effort", text: `Example: 48 runs × ${manual} min by hand, minus about 4 min per automated run ≈ ${hours} hours saved a month on the dashboard.` }) : null,
             h("details", { class: "nwe-advanced" }, [
@@ -1222,12 +1322,12 @@ function inputsView() {
                 h("p", { class: "nwe-sub", text: "The fields people fill in when they run the workflow, in this order." }),
             ]),
         ]),
-        state.addType ? typePicker() : null,
         h("div", { class: "nwe-in-list", "data-drop-root": "inputs" }, payload.inputs.map((input, index) => inputRow(input, index))),
         h("div", { class: "d-flex gap-2 mt-1" }, [
             h("button", { type: "button", class: "nwe-add-row", "data-action": "add-type", "data-target-group": "-1" }, [icon("plus"), "Add input"]),
             h("button", { type: "button", class: "nwe-add-row", "data-action": "add-group" }, [icon("folder-outline"), "Add group"]),
         ]),
+
         h("div", { class: "nwe-list-hint", text: "Drag to reorder · click a row to edit" }),
     ]);
 }
@@ -1335,6 +1435,7 @@ function groupConditionEditor(group, index) {
             : h("div", {}, [
                 h("input", { class: "form-control form-control-sm font-monospace", "data-bind": `inputs.${index}.when`, value: typeof group.when === "string" ? group.when : "", placeholder: "{{ inputs.configure_vlan }}", "aria-label": "Group condition template" }),
             ]),
+
     ]);
 }
 
@@ -1384,7 +1485,6 @@ function singleInputRow(input, ref, listLen, groupIdx) {
             ]),
             h("span", { class: "nwe-chev", "aria-hidden": "true" }, [icon(open ? "chevron-up" : "chevron-down")]),
         ]),
-        open ? inputEditor(input, ref, basePath) : null,
     ]);
 }
 
@@ -1459,18 +1559,18 @@ function inputEditor(input, index, baseOverride) {
     if (object && input.model) ensureFields(input.model);
     return h("div", { class: "nwe-in-body" }, [
         h("div", { class: "nwe-grid" }, [
-            gridField("Label", h("input", { class: "form-control", "data-bind": `${base}.label`, value: input.label || "" })),
-            gridField("Field type", h("select", { class: "form-select", "data-bind": `${base}.type` }, TYPES.map(([type, label]) => h("option", { value: type, text: label, selected: input.type === type })))),
+            gridField("Label", h("input", { class: "form-control", "data-bind": `${base}.label`, value: input.label || "" }), null, false, true),
+            gridField("Field type", h("select", { class: "form-select", "data-bind": `${base}.type` }, TYPES.map(([type, label]) => h("option", { value: type, text: label, selected: input.type === type }))), null, false, true),
             (() => { const gSel = moveGroupSelect(String(index), resolveInputRef(index)?.groupIndex ?? -1, input.label || input.key || "input"); return gSel ? gridField("Group", gSel) : null; })(),
-            object ? gridField("Which kind of object?", modelPicker(input, index), input.type === "multiobject" ? "People can pick several. Steps get a list." : "") : null,
-            gridField("Help text · optional", h("input", { class: "form-control", "data-bind": `${base}.help_text`, value: input.help_text || "" }), "Shown under the field."),
+            object ? gridField("Object type", modelPicker(input, index), input.type === "multiobject" ? "Multiple selection; steps receive a list." : "", false, true) : null,
+            gridField("Help text", h("input", { class: "form-control", "data-bind": `${base}.help_text`, value: input.help_text || "" }), "Shown under the field."),
             input.type === "string" || input.type === "integer" || input.type === "list"
-                ? gridField("Example shown in the empty field · optional", h("input", { class: "form-control", "data-bind": `${base}.placeholder`, value: input.placeholder || "" }))
+                ? gridField("Placeholder", h("input", { class: "form-control", "data-bind": `${base}.placeholder`, value: input.placeholder || "" }))
                 : null,
-            input.type === "integer" ? gridField("Smallest allowed · optional", h("input", { class: "form-control", type: "number", "data-bind": `${base}.min_value`, value: input.min_value ?? "" })) : null,
-            input.type === "integer" ? gridField("Largest allowed · optional", h("input", { class: "form-control", type: "number", "data-bind": `${base}.max_value`, value: input.max_value ?? "" })) : null,
-            input.type === "list" ? gridField("At least · lines", h("input", { class: "form-control", type: "number", min: "0", "data-bind": `${base}.min_items`, value: input.min_items ?? "" })) : null,
-            input.type === "list" ? gridField("At most · lines", h("input", { class: "form-control", type: "number", min: "0", "data-bind": `${base}.max_items`, value: input.max_items ?? "" })) : null,
+            input.type === "integer" ? gridField("Minimum", h("input", { class: "form-control", type: "number", "data-bind": `${base}.min_value`, value: input.min_value ?? "" })) : null,
+            input.type === "integer" ? gridField("Maximum", h("input", { class: "form-control", type: "number", "data-bind": `${base}.max_value`, value: input.max_value ?? "" })) : null,
+            input.type === "list" ? gridField("Min lines", h("input", { class: "form-control", type: "number", min: "0", "data-bind": `${base}.min_items`, value: input.min_items ?? "" })) : null,
+            input.type === "list" ? gridField("Max lines", h("input", { class: "form-control", type: "number", min: "0", "data-bind": `${base}.max_items`, value: input.max_items ?? "" })) : null,
             input.type === "string" || input.type === "list" || (input.validators || []).length
                 ? h("div", { class: "nwe-span" }, [rulesEditor(base, input.type === "list" ? "Each line must match every rule." : "The value must match every rule.")])
                 : null,
@@ -1629,11 +1729,55 @@ function varBucket(action) {
     return action.with;
 }
 
+function inputCreateNewLabel(input) {
+    if (!input || input.type !== "object") return "";
+    const byModel = input.model ? (config.create_new_models || {})[String(input.model).toLowerCase()] : "";
+    if (byModel) return String(byModel).startsWith("+") ? String(byModel) : `+ ${byModel}`;
+    if (input.allow_create || input.create_new) return "+ Create new";
+    return "";
+}
+
+function sourceValueOptions(source, currentValue) {
+    if (!source) return null;
+    if (source.type === "boolean") return [{ value: "true", label: "Yes" }, { value: "false", label: "No" }];
+    if (Array.isArray(source.choices) && source.choices.length) {
+        const opts = source.choices.map((choice) => ({ value: String(choice.value), label: choice.label || String(choice.value) }));
+        const cur = currentValue == null ? "" : String(currentValue);
+        if (cur && !opts.some((o) => o.value === cur)) opts.push({ value: cur, label: cur });
+        return opts;
+    }
+    if (source.type === "object" || source.type === "multiobject") {
+        const createLabel = inputCreateNewLabel(source);
+        const cur = currentValue == null ? "" : String(currentValue);
+        if (createLabel || cur === "__create__") {
+            const opts = [{ value: "__create__", label: createLabel || "+ Create new" }];
+            if (cur && cur !== "__create__") opts.push({ value: cur, label: cur });
+            return opts;
+        }
+    }
+    return null;
+}
+
+function defaultShowValue(source) {
+    const opts = sourceValueOptions(source, "");
+    if (opts && opts.length) return opts[0].value;
+    return "";
+}
+
 function applyShowPart(index, part, value, rerender) {
     const input = resolveInputRef(index)?.input;
     if (!input) return;
     const row = parseShow(input.show_if) || { input: "", op: "is", value: "" };
     row[part] = value;
+    const source = inputByKey(row.input);
+    if (part === "input") {
+        const isObj = source && (source.type === "object" || source.type === "multiobject");
+        if (!isObj && (row.op === "is set" || row.op === "is empty")) row.op = "is";
+        row.value = row.op === "is set" || row.op === "is empty" ? "" : defaultShowValue(source);
+    } else if (part === "op") {
+        if (row.op === "is set" || row.op === "is empty") row.value = "";
+        else if (row.value === "" || row.value == null) row.value = defaultShowValue(source);
+    }
     input._showMode = "visual";
     input.show_if = writeShow(row);
     if (rerender) renderAll();
@@ -1647,8 +1791,14 @@ function parseShow(value) {
         return { input: entry[0], op: "is", value: entry[1] };
     }
     if (typeof value !== "string") return null;
+    const notBare = value.trim().match(/^\{\{\s*not\s+inputs\.([A-Za-z0-9_]+)\s*\}\}$/);
+    if (notBare) return { input: notBare[1], op: "is empty", value: "" };
     const bare = value.trim().match(/^\{\{\s*inputs\.([A-Za-z0-9_]+)\s*\}\}$/);
-    if (bare) return { input: bare[1], op: "is", value: true };
+    if (bare) {
+        const src = inputByKey(bare[1]);
+        if (src && (src.type === "object" || src.type === "multiobject")) return { input: bare[1], op: "is set", value: "" };
+        return { input: bare[1], op: "is", value: true };
+    }
     const match = value.trim().match(/^\{\{\s*inputs\.([A-Za-z0-9_]+)\s*(==|!=)\s*(.+?)\s*\}\}$/);
     if (!match) return null;
     let raw = match[3].trim();
@@ -1660,6 +1810,8 @@ function parseShow(value) {
 
 function writeShow(row) {
     if (!row || !row.input) return {};
+    if (row.op === "is set") return `{{ inputs.${row.input} }}`;
+    if (row.op === "is empty") return `{{ not inputs.${row.input} }}`;
     if (row.op === "is not") {
         const literal = typeof row.value === "boolean" ? String(row.value) : JSON.stringify(String(row.value ?? ""));
         return `{{ inputs.${row.input} != ${literal} }}`;
@@ -1701,6 +1853,8 @@ function visibilityEditor(input, index) {
     }
     const others = allInputs().filter((item) => item !== input && item.key);
     const source = inputByKey(row.input);
+    const isObj = Boolean(source && (source.type === "object" || source.type === "multiobject"));
+    const ops = isObj || row.op === "is set" || row.op === "is empty" ? ["is", "is not", "is set", "is empty"] : ["is", "is not"];
     return h("div", {}, [
         h("label", { class: "form-label", text: "Visibility" }),
         h("div", { class: "nwe-cond" }, [
@@ -1708,7 +1862,7 @@ function visibilityEditor(input, index) {
             h("select", { class: "form-select form-select-sm", "data-show": "input", "data-index": String(index) }, [
                 ...others.map((item) => h("option", { value: item.key, text: item.label || item.key, selected: row.input === item.key })),
             ]),
-            h("select", { class: "form-select form-select-sm", "data-show": "op", "data-index": String(index) }, ["is", "is not"].map((op) => h("option", { value: op, text: op, selected: row.op === op }))),
+            h("select", { class: "form-select form-select-sm", "data-show": "op", "data-index": String(index) }, ops.map((op) => h("option", { value: op, text: op, selected: row.op === op }))),
             showValue(source, row, index),
             h("button", { type: "button", class: "nwe-link muted", "data-action": "show-jinja", "data-index": String(index) }, [icon("code-braces"), "Advanced (Jinja)"]),
             h("button", { type: "button", class: "nwe-iconbtn danger", "data-action": "clear-show", "data-index": String(index), title: "Always show", "aria-label": "Remove the condition" }, [icon("close")]),
@@ -1717,14 +1871,11 @@ function visibilityEditor(input, index) {
 }
 
 function showValue(source, row, index) {
-    if (source && source.type === "boolean") {
-        return h("select", { class: "form-select form-select-sm", "data-show": "value", "data-index": String(index) }, [
-            h("option", { value: "true", text: "Yes", selected: row.value === true || row.value === "true" }),
-            h("option", { value: "false", text: "No", selected: row.value === false || row.value === "false" }),
-        ]);
-    }
-    if (source && (source.choices || []).length) {
-        return h("select", { class: "form-select form-select-sm", "data-show": "value", "data-index": String(index) }, source.choices.map((choice) => h("option", { value: choice.value, text: choice.label || choice.value, selected: String(row.value) === String(choice.value) })));
+    if (row.op === "is set" || row.op === "is empty") return null;
+    const opts = sourceValueOptions(source, row.value);
+    if (opts) {
+        const cur = row.value === true ? "true" : row.value === false ? "false" : String(row.value ?? "");
+        return h("select", { class: "form-select form-select-sm", "data-show": "value", "data-index": String(index) }, opts.map((opt) => h("option", { value: opt.value, text: opt.label, selected: cur === opt.value })));
     }
     return h("input", { class: "form-control form-control-sm", "data-show": "value", "data-index": String(index), value: row.value ?? "" });
 }
@@ -2215,7 +2366,6 @@ function stepCard(phase, action, ref, blockIdx = -1, listLen = null) {
             ]),
             h("span", { class: "nwe-chev", "aria-hidden": "true" }, [icon(open ? "chevron-up" : "chevron-down")]),
         ]),
-        open ? stepEditor(phase, action, refStr, resolveStepRef(phase, refStr)?.basePath) : null,
     ]);
 }
 
@@ -2239,11 +2389,21 @@ function newScriptParams(action) {
         const read = paramMode(value);
         const input = read.mode === "input" ? inputByKey(read.input) : null;
         const row = { name, required: true, type: "string" };
-        if (input && (!read.attr || (read.attr === "id" && input.type === "object"))) {
-            const map = { object: "object", multiobject: "multiobject", integer: "integer", boolean: "boolean", list: "list", multichoice: "list", choice: "choice", listdict: "list" };
-            row.type = map[input.type] || "string";
-            if (input.model) row.model = input.model;
+        if (input) {
+            row.source = "input";
+            row.required = Boolean(input.required);
             row.help = input.label || "";
+            if (!read.attr || (read.attr === "id" && input.type === "object")) {
+                const map = { object: "object", multiobject: "multiobject", integer: "integer", boolean: "boolean", list: "list", multichoice: "list", choice: "choice", listdict: "list" };
+                row.type = map[input.type] || "string";
+                if (input.model) row.model = input.model;
+            }
+        } else if (typeof value === "string" && /^\{\{\s*results\.([A-Za-z_][A-Za-z0-9_]*)(?:\.[A-Za-z0-9_.]+)?\s*\}\}$/.test(value.trim())) {
+            const stepKey = value.trim().match(/results\.([A-Za-z_][A-Za-z0-9_]*)/)[1];
+            row.source = "step";
+            row.type = "dict";
+            row.required = false;
+            row.help = `Result from ${stepLabel(stepKey)}`;
         } else if (typeof value === "boolean") {
             row.type = "boolean";
         } else if (typeof value === "number") {
@@ -2251,6 +2411,29 @@ function newScriptParams(action) {
         }
         return row;
     });
+}
+
+function starterCandidates(phase, index) {
+    const action = (payload.actions[phase] || [])[index];
+    const existing = action && action.with && typeof action.with === "object" && !Array.isArray(action.with) ? action.with : {};
+    const wiredValues = new Set(Object.values(existing).map((v) => String(v || "").trim()));
+    const out = [];
+    (payload.inputs || []).forEach((input) => {
+        if (!input || !input.key || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(input.key)) return;
+        const expr = `{{ inputs.${input.key} }}`;
+        if (Object.prototype.hasOwnProperty.call(existing, input.key) || wiredValues.has(expr)) return;
+        out.push({ name: input.key, expr });
+    });
+    earlierSteps(phase, index).forEach((step) => {
+        if (!step || !step.name || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(step.name)) return;
+        const expr = `{{ results.${step.name} }}`;
+        const paramName = Object.prototype.hasOwnProperty.call(existing, step.name) || out.some((c) => c.name === step.name)
+            ? `${step.name}_result`
+            : step.name;
+        if (Object.prototype.hasOwnProperty.call(existing, paramName) || wiredValues.has(expr)) return;
+        out.push({ name: paramName, expr });
+    });
+    return out;
 }
 
 function freeScriptName(base) {
@@ -2316,12 +2499,15 @@ function newScriptPanel(phase, action, index) {
             ]),
         ]),
         h("div", { class: "nwe-ns-params" }, [
-            h("span", { class: "nwe-muted", text: params.length ? "It will ask for:" : "No parameters yet. Add them under Parameters and they show up here." }),
+            h("span", { class: "nwe-muted", text: params.length ? "It will ask for:" : "No parameters yet. Wire them below or include workflow inputs and earlier steps." }),
             ...params.map((row) => h("span", { class: "nwe-tag" }, [row.name, h("small", { text: ` ${PARAM_TYPE_LABEL[row.type] || row.type}` })])),
+            starterCandidates(phase, index).length
+                ? h("button", { type: "button", class: "btn btn-sm nwe-btn ms-auto", "data-action": "ns-wire-starter", "data-phase": phase, "data-index": String(index) }, [icon("auto-fix"), "Include workflow inputs & earlier steps"])
+                : null,
         ]),
         canWrite
             ? h("div", { class: "nwe-field" }, [
-                h("label", { class: "form-label", for: "nwe-ns-body", text: "What it does · optional" }),
+                h("label", { class: "form-label", for: "nwe-ns-body", text: "What it does" }),
                 h("textarea", { id: "nwe-ns-body", class: "form-control nwe-code nwe-ns-body", rows: "6", "data-ns": "body", spellcheck: "false", placeholder: "Python for the inside of run(params). Leave it empty for a starter that prints each value it gets.", value: draft.body || "" }),
                 h("div", { class: "form-text", text: "Checked as you type. It isn’t run here." }),
             ])
@@ -2329,7 +2515,7 @@ function newScriptPanel(phase, action, index) {
         h("div", { class: "nwe-ns-problems", id: "nwe-ns-problems" }),
         h("div", { class: "nwe-ns-codehead" }, [
             h("span", { class: "nwe-muted small", text: canWrite ? "The file it saves" : "The file it would save (read-only)" }),
-            h("button", { type: "button", class: "nwe-link", "data-action": "ns-copy" }, [icon("content-copy"), "Copy code"]),
+            h("button", { type: "button", class: "nwe-link", "data-clipboard-target": "#nwe-ns-code" }, [icon("content-copy"), "Copy code"]),
         ]),
         h("pre", { class: "nwe-ns-code", id: "nwe-ns-code", tabindex: "0", "aria-label": "Script code, read-only" }),
         h("div", { class: "nwe-ns-note" }, [icon("shield-lock-outline"), h("span", { text: "Nothing runs in the builder. Without code of your own, the script is a starter that prints each value it gets to the run’s log. Replace that with your logic in the repository." })]),
@@ -2385,18 +2571,18 @@ function stepEditor(phase, action, index, baseOverride) {
             })),
         ]),
         h("div", { class: "nwe-grid" }, [
-            gridField("Step name", h("input", { class: "form-control", "data-bind": `${base}.label`, value: action.label || "", placeholder: action.type === "awx" ? "Reboot the device" : "Check the device is reachable" }), "Shown on this card, in run history and in What happens."),
+            gridField("Step name", h("input", { class: "form-control", "data-bind": `${base}.label`, value: action.label || "", placeholder: action.type === "awx" ? "Reboot the device" : "Check the device is reachable" }), "Shown on this card, in run history and in What happens.", false, true),
             (() => { const bSel = moveBlockSelect(phase, String(index), resolveStepRef(phase, index)?.blockIndex ?? -1, action.label || action.name || "step"); return bSel ? gridField("Block", bSel) : null; })(),
             action.type === "awx"
                 ? gridField("Job template", h("div", { class: "nwe-template-pick" }, [
                     h("input", { class: `form-control nwe-template-id ${action.template_id ? "" : "is-invalid"}`, type: "number", min: "1", "data-bind": `${base}.template_id`, value: action.template_id ?? "", placeholder: "ID", "aria-label": "Job template ID" }),
                     h("input", { class: "form-control", "data-bind": `${base}.template_name`, value: action.template_name || "", placeholder: "Network · Reboot device", "aria-label": "Job template name" }),
-                ]), "Its ID in AWX, and the name people know it by (shown on this card).")
+                ]), "Its ID in AWX, and the name people know it by (shown on this card).", false, true)
                 : gridField("Script", h("select", { class: `form-select ${scriptName(action.script) || drafting ? "" : "is-invalid"}`, "data-script-pick": `${phase}:${index}`, "aria-label": "Script" }, [
                     h("option", { value: "", text: choices.length ? "Choose a script…" : "No scripts in this repository yet", selected: !action.script && !drafting }),
                     ...choices.map((item) => h("option", { value: item.path, text: item.name, selected: action.script === item.path && !drafting })),
                     h("option", { value: NEW_SCRIPT, text: "New script…", selected: drafting }),
-                ]), drafting ? "Describe it below. It’s saved to the repository when you create it." : meta ? (meta.params.length ? `${action.script} · asks for ${meta.params.length} parameter${meta.params.length === 1 ? "" : "s"}` : action.script) : "Choose which script to run, or make a new one."),
+                ]), drafting ? "Describe it below. It’s saved to the repository when you create it." : meta ? (meta.params.length ? `${action.script} · asks for ${meta.params.length} parameter${meta.params.length === 1 ? "" : "s"}` : action.script) : "Choose which script to run, or make a new one.", false, true),
             drafting ? h("div", { class: "nwe-span" }, [newScriptPanel(phase, action, index)]) : null,
             h("div", { class: "nwe-span" }, [paramsEditor(phase, action, index)]),
             action.type === "awx" ? h("div", { class: "nwe-span" }, [
@@ -2564,8 +2750,12 @@ function paramsEditor(phase, action, index) {
     const asks = declared.length ? h("div", { class: "nwe-asks" }, [
         h("span", { class: "nwe-muted", text: meta.declared ? (awx ? "This template asks for:" : "This script asks for:") : "This script reads:" }),
         ...declared.map((param) => {
-            const set = param.name in map;
-            if (set) return h("span", { class: "nwe-tag green" }, [icon("check"), param.name]);
+            const present = param.name in map;
+            const rawVal = map[param.name];
+            const filled = present && rawVal !== "" && rawVal !== null && rawVal !== undefined && (typeof rawVal !== "string" || rawVal.trim() !== "");
+            if (filled) return h("span", { class: "nwe-tag green" }, [icon("check"), param.name]);
+            if (present && param.required) return h("span", { class: "nwe-tag red", title: `${param.name} is required` }, [icon("alert-circle-outline"), param.name]);
+            if (present) return h("span", { class: "nwe-tag" }, [param.name]);
             return h("button", { type: "button", class: `nwe-tag ${param.required ? "red" : ""} nwe-tag-btn`, "data-action": "add-param", "data-key": param.name, "data-phase": phase, "data-index": String(index), title: param.required ? "Required. Click to add it." : "Optional. Click to add it." }, [icon(param.required ? "alert-circle-outline" : "plus"), param.name]);
         }),
     ]) : null;
@@ -2591,7 +2781,8 @@ function paramRow(phase, action, index, key, value, decl) {
             decl.type ? h("small", { text: PARAM_TYPE_LABEL[decl.type] || decl.type }) : null,
         ])
         : h("input", { class: "form-control form-control-sm nwe-code nwe-param-key", "data-var-key": id, "data-old": key, value: key, "aria-label": "Parameter name", spellcheck: "false" });
-    return h("div", { class: `nwe-param m-${mode}`, "data-param": key }, [
+    const emptyReq = Boolean(decl && decl.required && (value === "" || value === null || value === undefined || (typeof value === "string" && value.trim() === "")));
+    return h("div", { class: `nwe-param m-${mode}${emptyReq ? " bad" : ""}`, "data-param": key }, [
         h("div", { class: "nwe-param-top" }, [
             name,
             h("div", { class: "nwe-seg nwe-seg-sm", role: "radiogroup", "aria-label": `Where ${key} comes from` }, PARAM_MODES.map(([value_, label, glyph]) => h("button", {
@@ -2607,7 +2798,10 @@ function paramRow(phase, action, index, key, value, decl) {
             }, [icon(glyph), label]))),
             h("button", { type: "button", class: "nwe-iconbtn danger", "data-action": "rm-var", "data-phase": phase, "data-index": String(index), "data-key": key, title: "Remove", "aria-label": `Remove ${key}` }, [icon("close")]),
         ]),
-        h("div", { class: "nwe-param-value", id: rowId }, [paramValue(phase, action, index, key, value, decl, mode)]),
+        h("div", { class: "nwe-param-value", id: rowId }, [
+            paramValue(phase, action, index, key, value, decl, mode),
+            emptyReq ? h("div", { class: "invalid-feedback d-block", text: "Required" }) : null,
+        ]),
         decl && decl.help ? h("div", { class: "nwe-param-help", text: decl.help }) : null,
     ]);
 }
@@ -2714,7 +2908,7 @@ const COND_OPS = {
     number: ["equals", "not_equals", "gt", "gte", "lt", "lte", "in", "not_in", "is_empty", "is_not_empty"],
     choice: ["equals", "not_equals", "in", "not_in", "is_empty", "is_not_empty"],
     many: ["contains", "not_contains", "is_empty", "is_not_empty"],
-    object: ["is_not_empty", "is_empty"],
+    object: ["is_not_empty", "is_empty", "equals", "not_equals"],
     any: Object.keys(OPERATORS),
 };
 const STATUS_LABELS = { success: "succeeded", failed: "failed", skipped: "was skipped" };
@@ -2745,6 +2939,10 @@ function condSubject(variable) {
 
 function condChoices(subject) {
     if (subject.kind === "status") return STATUSES.map((value) => [value, STATUS_LABELS[value], value]);
+    if (subject.kind === "object" && subject.input) {
+        const createLabel = inputCreateNewLabel(subject.input);
+        if (createLabel) return [["__create__", createLabel, "__create__"]];
+    }
     const choices = (subject.input && subject.input.choices) || [];
     return Array.isArray(choices) && choices.length ? choices.map((choice) => [String(choice.value), choice.label || String(choice.value), choice.value]) : null;
 }
@@ -2901,6 +3099,7 @@ function condAttrs(phase, index, path, part) {
 function condOpLabel(op, subject) {
     if (subject.kind === "boolean" && op === "is_true") return "is Yes";
     if (subject.kind === "boolean" && op === "is_false") return "is No";
+    if (subject.kind === "object" && op === "is_not_empty") return "is set";
     return OP_LABELS[op] || op;
 }
 
@@ -2962,7 +3161,7 @@ function condRuleParts(phase, index, rule, path) {
     const ops = [...new Set([...(COND_OPS[subject.kind] || COND_OPS.any), rule.op])].filter((op) => OPERATORS[op]);
     const opBox = h("select", { class: "form-select form-select-sm nwe-cond-op", ...attrs("op"), "aria-label": "Comparison" }, ops.map((op) => h("option", { value: op, text: condOpLabel(op, subject), selected: rule.op === op })));
     const field = subject.output
-        ? h("input", { class: "form-control form-control-sm nwe-cond-field", ...attrs("field"), value: subject.field, placeholder: "field (optional)", "aria-label": "Output field, optional. Use dots for nested fields." })
+        ? h("input", { class: "form-control form-control-sm nwe-cond-field", ...attrs("field"), value: subject.field, placeholder: "field", "aria-label": "Output field, optional. Use dots for nested fields." })
         : null;
     return [subjectBox, field, opBox, condValueBox(phase, index, path, rule, subject)];
 }
@@ -3273,16 +3472,16 @@ function reviewView() {
                         h("li", { text: `Commits ${payload.key || "workflow"}.yaml${config.repository_name ? ` to ${config.repository_name}` : ""} and pushes it.` }),
                         h("li", { text: "Makes it the version everyone runs, right away. Runs already in progress finish on their version." }),
                     ]),
-                    field("Note · optional", h("input", { class: "form-control", id: "nwe-note", "data-note": "1", value: state.note, placeholder: "Shown in Versions and used as the Git commit message." })),
+                    field("Note", h("input", { class: "form-control", id: "nwe-note", "data-note": "1", value: state.note, placeholder: "Shown in Versions and used as the Git commit message." })),
                     !config.published_number
                         ? switchRow({ id: "nwe-enable-pub", "data-action": "enable-on-publish", checked: state.enableOnPublish }, "Turn it on when it’s published", "Off means it’s published but nobody can run it yet.")
                         : null,
-                    h("div", { class: "d-flex align-items-center gap-2 mt-3" }, [
+                    h("div", { class: "nwe-publish-actions d-flex align-items-center gap-2" }, [
                         block
                             ? h("span", { class: block.issues ? "text-danger small" : "text-secondary small", text: block.issues ? "Not ready: see the checks above." : block.message })
                             : h("span", { class: "text-success small", text: "Ready to publish" }),
                         h("button", { type: "button", class: "btn nwe-btn ms-auto", "data-action": "test" }, [icon("play-circle-outline"), "Preview run"]),
-                        h("button", { type: "button", class: "btn nwe-publish", "data-action": "publish", disabled: Boolean(block), text: publishText() }),
+                        h("button", { type: "button", class: "btn nwe-btn-accent nwe-publish", "data-action": "publish", disabled: Boolean(block), text: publishText() }),
                     ]),
                 ])
                 : h("div", {}, [
@@ -3374,16 +3573,206 @@ function yamlView() {
     ]);
 }
 
+function savePreviewPrefs() {
+    try {
+        window.localStorage.setItem("nwe_builder_preview_hidden", state.previewHidden ? "1" : "0");
+        window.localStorage.setItem("nwe_builder_preview_width", String(Math.round(state.previewWidth)));
+    } catch { /* ignore storage errors */ }
+}
+
+function setPreviewWidth(px) {
+    state.previewWidth = Math.max(300, Math.min(760, Math.round(px)));
+    const panes = document.querySelector(".nwe-panes");
+    if (panes) panes.style.setProperty("--nwe-preview-width", state.previewWidth + "px");
+    const resizer = document.querySelector(".nwe-preview-resizer");
+    if (resizer) resizer.setAttribute("aria-valuenow", String(state.previewWidth));
+}
+
+function previewResizer() {
+    const handle = h("div", {
+        class: "nwe-preview-resizer",
+        role: "separator",
+        "aria-orientation": "vertical",
+        "aria-label": "Resize preview panel",
+        "aria-valuemin": "300",
+        "aria-valuemax": "760",
+        "aria-valuenow": String(state.previewWidth),
+        tabindex: "0",
+        title: "Drag or use Left/Right arrows to resize preview",
+    });
+    handle.addEventListener("pointerdown", (ev) => {
+        ev.preventDefault();
+        const startX = ev.clientX;
+        const startW = state.previewWidth;
+        handle.setPointerCapture?.(ev.pointerId);
+        const onMove = (moveEv) => setPreviewWidth(startW + (startX - moveEv.clientX));
+        const onUp = () => {
+            window.removeEventListener("pointermove", onMove);
+            window.removeEventListener("pointerup", onUp);
+            savePreviewPrefs();
+        };
+        window.addEventListener("pointermove", onMove);
+        window.addEventListener("pointerup", onUp);
+    });
+    handle.addEventListener("keydown", (ev) => {
+        if (ev.key === "ArrowLeft") { ev.preventDefault(); setPreviewWidth(state.previewWidth + 24); savePreviewPrefs(); }
+        else if (ev.key === "ArrowRight") { ev.preventDefault(); setPreviewWidth(state.previewWidth - 24); savePreviewPrefs(); }
+        else if (ev.key === "Home") { ev.preventDefault(); setPreviewWidth(440); savePreviewPrefs(); }
+        else if (ev.key === "End") { ev.preventDefault(); setPreviewWidth(680); savePreviewPrefs(); }
+    });
+    return handle;
+}
+
+function closeEditorModal() {
+    const trigger = state.modalTrigger;
+    state.issuesModal = false;
+    state.addType = false;
+    state.openInput = -1;
+    state.openStep = "";
+    state.modalTrigger = null;
+    state.modalFocusPending = false;
+    renderAll();
+    if (trigger && trigger.isConnected && typeof trigger.focus === "function") {
+        trigger.focus();
+    }
+}
+
+function renderModal() {
+    const root = document.getElementById("studio-modal-root");
+    if (!root) return;
+    let title = "";
+    let body = null;
+    let closeLabel = "Done";
+    if (state.issuesModal) {
+        const raw = rawLocalIssues();
+        const merged = mergeIssues(raw, state.serverErrors);
+        const ptrBySectionMsg = {};
+        SECTIONS.forEach(([secId]) => {
+            ptrBySectionMsg[secId] = new Map();
+            (raw[secId] || []).forEach((entry) => {
+                if (Array.isArray(entry) && entry[1]) ptrBySectionMsg[secId].set(entry[0], entry[1]);
+            });
+        });
+        (state.serverErrors || []).forEach((item) => {
+            const secId = item && item.section && ptrBySectionMsg[item.section] ? item.section : "review";
+            const msg = (item && item.message) || "Check this value.";
+            const key = fieldKey(item && item.pointer);
+            if (key && !ptrBySectionMsg[secId].has(msg)) ptrBySectionMsg[secId].set(msg, key);
+        });
+        const items = [];
+        SECTIONS.forEach(([secId, secLabel]) => {
+            (merged[secId] || []).forEach((entry) => {
+                const msg = Array.isArray(entry) ? entry[0] : String(entry);
+                const ptr = Array.isArray(entry) ? (entry[1] || "") : (ptrBySectionMsg[secId].get(msg) || "");
+                items.push(
+                    h("button", {
+                        type: "button",
+                        class: "nwe-issue-item",
+                        "data-action": "jump-issue",
+                        "data-section": secId,
+                        "data-pointer": ptr,
+                    }, [
+                        icon("alert-circle-outline"),
+                        h("span", { class: "nwe-tag", text: secLabel }),
+                        h("span", { text: msg }),
+                    ]),
+                );
+            });
+        });
+        title = `Issues (${items.length})`;
+        body = items.length
+            ? h("div", { class: "nwe-issue-list" }, items)
+            : h("div", { class: "nwe-muted", text: "No issues remaining." });
+        closeLabel = "Close";
+    } else if (state.addType) {
+        title = "Add input";
+        body = typePicker();
+        closeLabel = "Cancel";
+    } else if (state.openInput !== -1 && state.openInput !== "" && resolveInputRef(state.openInput)) {
+        const resolved = resolveInputRef(state.openInput);
+        const inp = resolved.input;
+        const basePath = resolved.groupIndex >= 0 ? `inputs.${resolved.groupIndex}.inputs.${resolved.childIndex}` : `inputs.${resolved.index}`;
+        title = "Edit input · " + (inp.label || inp.key || "Untitled");
+        body = inputEditor(inp, state.openInput, basePath);
+    } else if (state.openStep) {
+        const _c = state.openStep.indexOf(":"); const phase = _c >= 0 ? state.openStep.slice(0, _c) : ""; const refStr = _c >= 0 ? state.openStep.slice(_c + 1) : "";
+        const resolved = resolveStepRef(phase, refStr);
+        if (resolved && resolved.step) {
+            title = "Edit step · " + (resolved.step.label || resolved.step.name || "Untitled step");
+            body = stepEditor(phase, resolved.step, refStr, resolved.basePath);
+        }
+    }
+    if (!body) {
+        root.replaceChildren();
+        return;
+    }
+    const dialog = h("div", { class: "nwe-modal-dialog", role: "dialog", "aria-modal": "true", "aria-labelledby": "nwe-modal-title", tabindex: "-1" }, [
+        h("div", { class: "nwe-modal-head" }, [
+            h("h2", { class: "nwe-modal-title", id: "nwe-modal-title", text: title }),
+            h("button", { type: "button", class: "nwe-iconbtn", "data-action": "close-modal", "aria-label": "Close dialog" }, [icon("close")]),
+        ]),
+        h("div", { class: "nwe-modal-body" }, [body]),
+        h("div", { class: "nwe-modal-foot" }, [
+            h("button", { type: "button", class: `btn btn-sm ${closeLabel === "Done" ? "btn-primary" : "nwe-btn"}`, "data-action": "close-modal", text: closeLabel }),
+        ]),
+    ]);
+    const backdrop = h("div", { class: "nwe-modal-backdrop", "data-action": "modal-backdrop" }, [dialog]);
+    backdrop.addEventListener("keydown", (ev) => {
+        if (ev.key === "Escape") {
+            ev.preventDefault();
+            closeEditorModal();
+            return;
+        }
+        if (ev.key === "Tab") {
+            const focusable = Array.from(dialog.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')).filter((el) => el.offsetParent !== null);
+            if (!focusable.length) return;
+            const first = focusable[0];
+            const last = focusable[focusable.length - 1];
+            if (ev.shiftKey && (document.activeElement === first || document.activeElement === dialog)) {
+                ev.preventDefault();
+                last.focus();
+            } else if (!ev.shiftKey && document.activeElement === last) {
+                ev.preventDefault();
+                first.focus();
+            }
+        }
+    });
+    root.replaceChildren(backdrop);
+    if (state.modalFocusPending) {
+        state.modalFocusPending = false;
+        const firstInput = dialog.querySelector('input:not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled])');
+        (firstInput || dialog).focus();
+    }
+}
+
 function renderPreview() {
+    const panes = document.querySelector(".nwe-panes");
+    if (panes) {
+        panes.classList.toggle("preview-hidden", state.previewHidden);
+        panes.style.setProperty("--nwe-preview-width", state.previewWidth + "px");
+    }
     const host = document.getElementById("studio-preview");
+    if (state.previewHidden) {
+        host.replaceChildren(
+            h("button", { type: "button", class: "nwe-preview-reopen-tab", "data-action": "toggle-preview", "aria-label": "Show preview pane", "aria-expanded": "false" }, [
+                icon("chevron-double-left"),
+                "Preview",
+            ]),
+        );
+        return;
+    }
     const tab = state.previewTab;
     host.replaceChildren(
+        previewResizer(),
         h("div", { class: "nwe-preview-card" }, [
             h("div", { class: "nwe-preview-bar" }, [
                 h("span", { class: "nwe-kicker", text: "Preview" }),
-                h("div", { class: "nwe-seg" }, [
-                    h("button", { type: "button", class: tab === "form" ? "on" : "", "data-action": "preview-tab", "data-tab": "form", text: "Launch form" }),
-                    h("button", { type: "button", class: tab === "plan" ? "on" : "", "data-action": "preview-tab", "data-tab": "plan", text: "What runs" }),
+                h("div", { class: "d-flex align-items-center gap-1" }, [
+                    h("div", { class: "nwe-seg" }, [
+                        h("button", { type: "button", class: tab === "form" ? "on" : "", "data-action": "preview-tab", "data-tab": "form", text: "Launch form" }),
+                        h("button", { type: "button", class: tab === "plan" ? "on" : "", "data-action": "preview-tab", "data-tab": "plan", text: "What runs" }),
+                    ]),
+                    h("button", { type: "button", class: "nwe-iconbtn", "data-action": "toggle-preview", title: "Hide preview", "aria-label": "Hide preview pane" }, [icon("chevron-double-right")]),
                 ]),
             ]),
             h("div", { class: "nwe-preview-body" }, [
@@ -3490,6 +3879,8 @@ function previewRule(input) {
     }
     const parsed = typeof rule === "string" && rule.trim() ? parseShow(rule) : null;
     if (parsed && parsed.input) {
+        if (parsed.op === "is set") return { kind: "truthy", key: parsed.input };
+        if (parsed.op === "is empty") return { kind: "falsy", key: parsed.input };
         if (parsed.op === "is not") return { kind: "not", key: parsed.input, values: [previewText(parsed.value)] };
         if (parsed.value === true && /^\{\{\s*inputs\.[A-Za-z0-9_]+\s*\}\}$/.test(rule.trim())) return { kind: "truthy", key: parsed.input };
         return { kind: "map", conditions: { [parsed.input]: [previewText(parsed.value)] } };
@@ -3502,6 +3893,7 @@ function previewShown(input) {
     const rule = previewRule(input);
     if (!rule) return true;
     if (rule.kind === "truthy") return previewTruthy(previewValue(rule.key));
+    if (rule.kind === "falsy") return !previewTruthy(previewValue(rule.key));
     if (rule.kind === "not") {
         const current = previewValue(rule.key);
         if (Array.isArray(current)) return !current.some((item) => rule.values.includes(previewText(item)));
@@ -4119,7 +4511,11 @@ app.addEventListener("click", (event) => {
         renderAll();
     } else if (action === "add-type") {
         state.addTargetGroup = node.dataset.targetGroup !== undefined ? Number(node.dataset.targetGroup) : -1;
-        state.addType = !state.addType;
+        state.modalTrigger = node;
+        state.modalFocusPending = true;
+        state.addType = true;
+        state.openInput = -1;
+        state.openStep = "";
         state.section = "inputs";
         renderAll();
     } else if (action === "add-group") {
@@ -4226,13 +4622,60 @@ app.addEventListener("click", (event) => {
         }
         state.addTargetGroup = -1;
         state.addType = false;
+        state.modalFocusPending = true;
         renderAll();
         touch();
     } else if (action === "open-input") {
         if (event.target.closest(".nwe-row-acts, button, select, input, a")) return;
         const ref = node.dataset.ref ?? node.dataset.index;
-        state.openInput = String(state.openInput) === String(ref) ? -1 : String(ref);
+        state.modalTrigger = node;
+        state.modalFocusPending = true;
+        state.openInput = String(ref);
+        state.addType = false;
+        state.openStep = "";
         renderAll();
+    } else if (action === "open-issues") {
+        event.stopPropagation();
+        state.modalTrigger = node;
+        state.modalFocusPending = true;
+        state.issuesModal = true;
+        state.addType = false;
+        state.openInput = -1;
+        state.openStep = "";
+        renderModal();
+    } else if (action === "jump-issue") {
+        const sec = node.dataset.section || "details";
+        const ptr = node.dataset.pointer || "";
+        state.issuesModal = false;
+        state.yaml = false;
+        state.section = sec;
+        state.openInput = -1;
+        state.openStep = "";
+        if (ptr.startsWith("inputs.")) {
+            const parts = ptr.split(".");
+            if (parts[2] === "inputs" && parts.length >= 4) state.openInput = `${parts[1]}:${parts[3]}`;
+            else state.openInput = Number.isFinite(Number(parts[1])) ? Number(parts[1]) : parts[1];
+        } else if (ptr.startsWith("steps.") || ptr.startsWith("actions.")) {
+            const parts = ptr.split(".");
+            if (parts[3] === "steps" && parts.length >= 5) state.openStep = `${parts[1]}:${parts[2]}:${parts[4]}`;
+            else state.openStep = `${parts[1]}:${parts[2]}`;
+        }
+        renderAll();
+        window.requestAnimationFrame(() => {
+            const target = ptr
+                ? (document.querySelector(`[data-bind="${ptr}"]`) || document.querySelector(`[data-ref="${ptr.split(".")[1]}"]`))
+                : null;
+            if (target) {
+                target.scrollIntoView({ behavior: "smooth", block: "center" });
+                target.classList.add("nwe-issue-flash");
+                if (typeof target.focus === "function") target.focus();
+                window.setTimeout(() => target.classList.remove("nwe-issue-flash"), 2000);
+            }
+        });
+    } else if (action === "close-modal") {
+        closeEditorModal();
+    } else if (action === "modal-backdrop") {
+        if (event.target === node) closeEditorModal();
     } else if (action === "move-input" || action === "move-step") {
         const index = Number(node.dataset.index);
         const to = index + Number(node.dataset.dir);
@@ -4443,6 +4886,10 @@ app.addEventListener("click", (event) => {
         renderAll();
         touch();
     } else if (action === "add-step") {
+        state.modalTrigger = node;
+        state.modalFocusPending = true;
+        state.openInput = -1;
+        state.addType = false;
         const phase = node.dataset.phase;
         const actionRow = blankAction("nautobot", phase);
         if (node.dataset.targetBlock !== undefined) {
@@ -4614,8 +5061,11 @@ app.addEventListener("click", (event) => {
         touch();
     } else if (action === "open-step") {
         if (event.target.closest(".nwe-row-acts, button, select, input, a")) return;
-        const key = `${node.dataset.phase}:${node.dataset.ref ?? node.dataset.index}`;
-        state.openStep = state.openStep === key ? "" : key;
+        state.modalTrigger = node;
+        state.modalFocusPending = true;
+        state.openStep = `${node.dataset.phase}:${node.dataset.ref ?? node.dataset.index}`;
+        state.openInput = -1;
+        state.addType = false;
         renderAll();
     } else if (action === "remove-step") {
         const phase = node.dataset.phase;
@@ -4637,6 +5087,11 @@ app.addEventListener("click", (event) => {
     } else if (action === "preview-tab") {
         state.previewTab = node.dataset.tab;
         renderPreview();
+    } else if (action === "toggle-preview") {
+        state.previewHidden = !state.previewHidden;
+        savePreviewPrefs();
+        renderHeader();
+        renderPreview();
     } else if (action === "publish") {
         doPublish();
     } else if (action === "versions") {
@@ -4654,6 +5109,19 @@ app.addEventListener("click", (event) => {
         duplicate();
     } else if (action === "ns-create") {
         createScript(node.dataset.phase, Number(node.dataset.index));
+    } else if (action === "ns-wire-starter") {
+        const phase = node.dataset.phase;
+        const index = Number(node.dataset.index);
+        const step = (payload.actions[phase] || [])[index];
+        if (step) {
+            if (!step.with || typeof step.with !== "object" || Array.isArray(step.with)) step.with = {};
+            const candidates = starterCandidates(phase, index);
+            candidates.forEach(({ name, expr }) => {
+                step.with[name] = expr;
+            });
+            renderEditor();
+            touch();
+        }
     } else if (action === "ns-cancel") {
         state.newScript = null;
         renderEditor();
@@ -4820,6 +5288,7 @@ async function doPublish() {
         base_revision: config.base_revision,
         commit_summary: state.note,
         repository: payload.source_repo || null,
+        source: "builder",
     };
     if (!config.published_number) body.enable = state.enableOnPublish;
     const result = await api(config.publish_url, body);
@@ -4880,6 +5349,8 @@ function confirmDiscard() {
     const body = document.getElementById("builder-confirm-body");
     body.textContent = "Discard the shared draft? The published version stays as it is. The draft is kept in Versions.";
     const modal = window.bootstrap.Modal.getOrCreateInstance(document.getElementById("builder-confirm-dialog"));
+    const cancel = document.getElementById("builder-confirm-cancel");
+    if (cancel) cancel.onclick = () => modal.hide();
     const ok = document.getElementById("builder-confirm-ok");
     ok.onclick = async () => {
         if (config.draft_url) await api(config.draft_url, {}, "DELETE");

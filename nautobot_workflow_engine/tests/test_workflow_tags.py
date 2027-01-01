@@ -420,3 +420,16 @@ class WorkflowTagGitSyncTestCase(TestCase):
         workflow.refresh_from_db()
         self.assertEqual(workflow.name, "From Git")
         self.assertEqual(list(workflow.tags.values_list("name", flat=True)), ["Keep me"])
+
+    def test_category_choices_and_tag_add_url_content_type(self):
+        from nautobot_workflow_engine.views import _builder_config
+
+        user = User.objects.create(username="cat-builder", is_superuser=True)
+        Workflow.objects.create(key="wf-cat-a", name="WF A", category="Switching", enabled=True, raw_definition={})
+        Workflow.objects.create(key="wf-cat-b", name="WF B", category="Routing", enabled=True, raw_definition={})
+        Workflow.objects.create(key="wf-cat-dup", name="WF Dup", category="Switching", enabled=True, raw_definition={})
+        request = SimpleNamespace(user=user, META={}, COOKIES={})
+        with patch("nautobot_workflow_engine.views.get_token", return_value="t"):
+            config = _builder_config(request, {"tags": []}, workflow=None, is_edit=False)
+        self.assertEqual(config["category_choices"], ["Routing", "Switching"])
+        self.assertIn("content_types=", config["tag_add_url"])
