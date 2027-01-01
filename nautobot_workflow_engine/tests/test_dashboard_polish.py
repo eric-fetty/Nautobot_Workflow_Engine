@@ -21,10 +21,10 @@ class DashboardPolishTestCase(TestCase):
         )
         cls.net = Workflow.objects.create(name="Net workflow", key="net-workflow", category="Networking", raw_definition={})
         make = WorkflowRun.objects.create
-        make(workflow=cls.lab, requested_by=cls.admin, status="success", form_duration_seconds=60)
-        make(workflow=cls.lab, requested_by=cls.admin, status="success", form_duration_seconds=60)
-        make(workflow=cls.lab, requested_by=cls.other, status="failed")
-        make(workflow=cls.net, requested_by=cls.other, status="canceled")
+        make(workflow=cls.lab, requested_by=cls.admin, status="success", form_duration_seconds=60, inputs={})
+        make(workflow=cls.lab, requested_by=cls.admin, status="success", form_duration_seconds=60, inputs={})
+        make(workflow=cls.lab, requested_by=cls.other, status="failed", inputs={})
+        make(workflow=cls.net, requested_by=cls.other, status="canceled", inputs={})
         cls.url = reverse("plugins:nautobot_workflow_engine:workflow_report")
 
     def setUp(self):
