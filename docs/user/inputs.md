@@ -109,3 +109,32 @@ Steps use inputs as `{{ inputs.<name> }}`, for example `{{ inputs.device.name }}
 ## Smart dependent-choice suggestions
 
 In the visual builder, when you add a Nautobot object input whose model relates to an earlier object input (for example, an **Interface** input after a **Device** input, or a **VLAN** input after a **Location** input), the filter bar offers a single inline suggestion to link them. Accepting it adds the same dependent filter condition (`filter_query` and `depends_on`) you would write by hand; ignoring it leaves the filter untouched.
+
+## Input groups
+
+Group related fields under a collapsible heading in both the builder and the launch form. In the builder, click an input row to open its edit modal, drag rows into or out of groups (including back to the top level), or change membership using the compact **Group** selector inside the input modal.
+
+Add an optional `when` condition on a group to show or hide the whole group together. While a group is hidden, its required inputs do not block submission.
+
+```yaml
+inputs:
+  - key: device
+    label: Device
+    type: object
+    model: dcim.device
+  - key: configure_vlan
+    label: Configure VLAN
+    type: boolean
+    default: false
+  - group: VLAN options
+    when: "{{ inputs.configure_vlan }}"
+    inputs:
+      - key: vlan_id
+        label: VLAN ID
+        type: integer
+        required: true
+```
+
+### Visibility and "+ Create new" condition picker
+
+In an input's **Show only when** editor (and in group or step conditions), choosing a choice or Nautobot object input replaces the free-text value box with a picker of that field's options. For object inputs with **Allow "Create new"** enabled, pick **+ Create new** (stored as `__create__` in YAML) or use **is set** / **is empty**.
