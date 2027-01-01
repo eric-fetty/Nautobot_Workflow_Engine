@@ -2316,3 +2316,305 @@ textarea.nwe-autogrow {
     min-width: 0;
     font-style: italic;
 }
+
+/* ---------- nested input groups ---------- */
+.nwe-group-box {
+    margin-bottom: 0.85rem;
+    padding: 0.65rem 0.8rem 0.75rem;
+    border: 1px solid var(--nwe-accent-line);
+    border-left: 3px solid var(--nwe-accent, #0d6efd);
+=======
+
+/* ---------- Details & modal optional field group, required marker, discard button, inline tag + ---------- */
+.nwe-optional-group {
+    margin-top: 1.25rem;
+    padding: 1rem 1.05rem;
+    border: 1px solid var(--nwe-line);
+>>>>>>> origin/develop
+    border-radius: var(--nwe-radius);
+    background: var(--nwe-fill);
+}
+
+<<<<<<< HEAD
+.nwe-group-box-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.nwe-group-icon {
+    color: var(--nwe-accent-text);
+    font-size: 1.05rem;
+    flex: none;
+}
+
+.nwe-group-title-input {
+    flex: 1 1 12rem;
+    min-width: 10rem;
+    font-weight: 600;
+}
+
+.nwe-group-cond {
+    margin-top: 0.65rem;
+    padding-top: 0.65rem;
+    border-top: 1px solid var(--nwe-line);
+}
+
+.nwe-group-box-body {
+    margin-top: 0.65rem;
+    padding-left: 1rem;
+    border-left: 2px dashed var(--nwe-line-strong, rgba(128, 128, 128, 0.3));
+=======
+.nwe-discard-btn {
+    color: var(--bs-danger-text-emphasis, #b02a37);
+    border: 1px solid var(--bs-danger-border-subtle, #f1aeb5);
+    background: var(--nwe-surface);
+}
+
+.nwe-discard-btn:hover,
+.nwe-discard-btn:focus-visible {
+    color: #ffffff;
+    background: var(--bs-danger, #dc3545);
+    border-color: var(--bs-danger, #dc3545);
+}
+
+.nwe-tag-input-row {
+    display: flex;
+    align-items: stretch;
+    gap: 0.4rem;
+}
+
+.nwe-tag-input-row .nwe-tag-box {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.nwe-tag-add-btn {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 0.65rem;
+}
+
+
+/* ---------- shared studio button contrast (WCAG AA in both themes) ---------- */
+.nwe-studio .nwe-btn,
+.nwe-studio .nwe-add-row,
+.nwe-studio .nwe-btn-ghost {
+    background: #e9eef5;
+    border: 1px solid #b9c6d6;
+    color: #0f172a;
+    transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.nwe-studio .nwe-btn:hover,
+.nwe-studio .nwe-btn:focus-visible,
+.nwe-studio .nwe-add-row:hover,
+.nwe-studio .nwe-add-row:focus-visible,
+.nwe-studio .nwe-btn-ghost:hover,
+.nwe-studio .nwe-btn-ghost:focus-visible {
+    background: #dce5f0;
+    border-color: #8fa4bd;
+    color: #0f172a;
+}
+
+[data-bs-theme="dark"] .nwe-studio .nwe-btn,
+[data-bs-theme="dark"] .nwe-studio .nwe-add-row,
+[data-bs-theme="dark"] .nwe-studio .nwe-btn-ghost {
+    background: #27303d;
+    border: 1px solid #445063;
+    color: #f1f5f9;
+}
+
+[data-bs-theme="dark"] .nwe-studio .nwe-btn:hover,
+[data-bs-theme="dark"] .nwe-studio .nwe-btn:focus-visible,
+[data-bs-theme="dark"] .nwe-studio .nwe-add-row:hover,
+[data-bs-theme="dark"] .nwe-studio .nwe-add-row:focus-visible,
+[data-bs-theme="dark"] .nwe-studio .nwe-btn-ghost:hover,
+[data-bs-theme="dark"] .nwe-studio .nwe-btn-ghost:focus-visible {
+    background: #323d4d;
+    border-color: #607089;
+    color: #ffffff;
+}
+
+/* ---------- issues modal & input-row issue indicator ---------- */
+.nwe-stepper-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+
+.nwe-issues-trigger {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.18rem 0.5rem;
+    border-radius: 999px;
+    border: 1px solid var(--bs-danger-border-subtle, #f1aeb5);
+    background: var(--bs-danger-bg-subtle, #f8d7da);
+    color: var(--bs-danger-text-emphasis, #842029);
+    font-size: 0.78rem;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.nwe-issues-trigger:hover,
+.nwe-issues-trigger:focus-visible {
+    background: var(--bs-danger, #dc3545);
+    border-color: var(--bs-danger, #dc3545);
+    color: #ffffff;
+}
+
+.nwe-issue-list {
+>>>>>>> origin/develop
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+}
+
+<<<<<<< HEAD
+.nwe-group-empty {
+    font-size: 0.82rem;
+    color: var(--nwe-muted);
+    padding: 0.35rem 0.25rem;
+    font-style: italic;
+}
+
+.nwe-move-group {
+    width: auto;
+    max-width: 11rem;
+    font-size: 0.78rem;
+    padding: 0.15rem 1.6rem 0.15rem 0.45rem;
+}
+
+.nwe-group-del-prompt {
+    margin-top: 0.6rem;
+    padding: 0.65rem 0.75rem;
+    border: 1px solid var(--bs-warning-border-subtle, #f59e0b);
+    border-radius: var(--nwe-radius);
+    background: var(--nwe-surface);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.84rem;
+}
+
+/* Preview collapsible fieldset groups */
+.nwe-input-group {
+    margin: 0 0 0.75rem;
+    padding: 0.65rem 0.85rem 0.8rem;
+    border: 1px solid var(--nwe-line);
+    border-radius: var(--nwe-radius);
+    background: transparent;
+    min-width: 0;
+}
+
+.nwe-input-group-legend {
+    float: none;
+    width: auto;
+    margin-bottom: 0.4rem;
+    padding: 0 0.3rem;
+    font-size: 0.88rem;
+    font-weight: 600;
+    color: var(--bs-emphasis-color);
+}
+
+.nwe-input-group-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    padding: 0.1rem 0.25rem;
+    border-radius: 4px;
+    cursor: pointer;
+}
+
+.nwe-input-group-toggle:hover,
+.nwe-input-group-toggle:focus-visible {
+    background: var(--nwe-fill);
+    outline: 2px solid var(--nwe-accent, #0d6efd);
+    outline-offset: 1px;
+}
+
+.nwe-input-group-body[hidden] {
+    display: none !important;
+=======
+.nwe-issue-item {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    width: 100%;
+    text-align: left;
+    padding: 0.6rem 0.75rem;
+    border: 1px solid var(--nwe-line);
+    border-radius: var(--nwe-radius);
+    background: var(--nwe-surface);
+    color: var(--bs-body-color);
+    cursor: pointer;
+}
+
+.nwe-issue-item:hover,
+.nwe-issue-item:focus-visible {
+    border-color: var(--bs-danger, #dc3545);
+    background: var(--nwe-fill);
+}
+
+.nwe-issue-item .mdi {
+    color: var(--bs-danger, #dc3545);
+    flex: none;
+}
+
+.nwe-in.bad {
+    border-color: var(--bs-danger-border-subtle, #f1aeb5);
+}
+
+.nwe-in-issue-ico {
+    color: var(--bs-danger, #dc3545);
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+}
+
+.nwe-issue-flash {
+    outline: 2px solid var(--bs-danger, #dc3545) !important;
+    outline-offset: 2px;
+    transition: outline-color 0.4s ease;
+}
+
+.nwe-discard-btn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+    color: var(--nwe-muted);
+    border-color: var(--nwe-line);
+    background: var(--nwe-fill);
+}
+
+textarea.nwe-autogrow {
+    overflow-y: hidden;
+    resize: vertical;
+}
+
+.nwe-param.bad .form-control,
+.nwe-param.bad .form-select {
+    border-color: var(--bs-danger, #dc3545);
+}
+
+#builder-confirm-dialog .modal-body {
+    overflow: visible;
+    max-height: none;
+}
+
+
+.nwe-publish-actions {
+    margin-top: 1.25rem;
+    padding-top: 0.85rem;
+    border-top: 1px solid var(--nwe-line);
+>>>>>>> origin/develop
+}

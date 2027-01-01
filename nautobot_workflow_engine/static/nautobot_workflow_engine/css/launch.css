@@ -321,3 +321,48 @@ html[data-bs-theme="dark"] .nwe-reporter-notice {
     color: #cfe2ff;
     border-color: #2b5b84;
 }
+
+/* Collapsible input groups (fieldset + legend), spanning full width with inner responsive grid. */
+.nwe-input-group {
+    grid-column: 1 / -1;
+    margin: 0;
+    padding: 0.85rem 1.15rem 1.1rem;
+    border: 1px solid var(--nwe-line);
+    border-radius: var(--nwe-radius);
+    background: transparent;
+    min-width: 0;
+}
+
+.nwe-input-group-legend {
+    float: none;
+    width: auto;
+    margin-bottom: 0.5rem;
+    padding: 0 0.35rem;
+    font-size: 0.92rem;
+    font-weight: 600;
+    color: var(--bs-emphasis-color);
+}
+
+.nwe-input-group-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    padding: 0.1rem 0.25rem;
+    border-radius: 4px;
+    cursor: pointer;
+}
+
+.nwe-input-group-toggle:hover,
+.nwe-input-group-toggle:focus-visible {
+    background: var(--nwe-fill, rgba(128, 128, 128, 0.12));
+    outline: 2px solid var(--nwe-accent, #0d6efd);
+    outline-offset: 1px;
+}
+
+.nwe-input-group-body[hidden] {
+    display: none !important;
+}

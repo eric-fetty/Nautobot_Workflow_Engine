@@ -85,7 +85,7 @@
       "type": "integer",
       "minimum": 0,
       "title": "Manual duration",
-            "description": "Minutes this work takes by hand. The dashboard subtracts the automated run time.",
+      "description": "Minutes this work takes by hand. The dashboard subtracts the automated run time.",
       "x-ui": {
         "label": "Manual effort per run (minutes)",
         "help": "The time to do this task by hand. The dashboard subtracts the run time from this. YAML key: manual_duration_minutes.",
@@ -109,7 +109,18 @@
     "inputs": {
       "type": "array",
       "items": {
-        "$ref": "#/$defs/input"
+        "if": {
+          "type": "object",
+          "required": [
+            "group"
+          ]
+        },
+        "then": {
+          "$ref": "#/$defs/input_group"
+        },
+        "else": {
+          "$ref": "#/$defs/input"
+        }
       },
       "title": "Inputs",
       "x-ui": {
@@ -1049,6 +1060,41 @@
         "group": "schedule",
         "advanced": false,
         "code": false
+      }
+    },
+    "input_group": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "group"
+      ],
+      "properties": {
+        "group": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "title": "Group heading"
+        },
+        "when": {
+          "oneOf": [
+            {
+              "type": "string",
+              "maxLength": 10240
+            },
+            {
+              "type": "object",
+              "additionalProperties": true
+            }
+          ],
+          "title": "Show group when"
+        },
+        "inputs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/input"
+          },
+          "title": "Grouped inputs"
+        }
       }
     }
   }
