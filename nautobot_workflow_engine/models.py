@@ -316,6 +316,8 @@ class WorkflowInput(BaseModel):
     choices = models.JSONField(null=True, blank=True)
     columns = models.JSONField(null=True, blank=True)
     visible_when = models.JSONField(null=True, blank=True)
+    group = models.CharField(max_length=120, blank=True, default="")
+    group_when = models.JSONField(null=True, blank=True)
     help_text = models.CharField(max_length=500, blank=True)
     placeholder = models.CharField(max_length=200, blank=True, default="")
     min_value = models.FloatField(null=True, blank=True)
@@ -360,6 +362,8 @@ class WorkflowAction(BaseModel):
     action_type = models.CharField(max_length=20, choices=ACTION_TYPES)
     name = models.CharField(max_length=200)
     when = models.TextField(blank=True)
+    block = models.CharField(max_length=120, blank=True, default="")
+    block_when = models.TextField(blank=True, default="")
 
     # Nautobot - simplified to just reference the path
     script_path = models.CharField(max_length=255, blank=True)

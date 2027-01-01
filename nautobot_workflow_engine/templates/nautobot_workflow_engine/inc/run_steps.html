@@ -17,6 +17,7 @@
           <span class="tx">
             <span class="nwe-step-line">
               <b>{{ step.label }}</b>
+              {% if step.block %}<span class="nwe-tag">{{ step.block }}</span>{% endif %}
               <span class="nwe-step-state nwe-step-{{ step.state }}">{{ step.state_label }}</span>
             </span>
             {% if step.what %}<small>{{ step.what }}</small>{% endif %}
