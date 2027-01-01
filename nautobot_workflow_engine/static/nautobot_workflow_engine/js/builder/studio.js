@@ -3513,12 +3513,11 @@ function renderModal() {
         title = "Add input";
         body = typePicker();
         closeLabel = "Cancel";
-    } else if (state.openInput !== -1 && state.openInput !== "" && resolveInputRef(state.openInput)) {
+    } else if (state.openInput !== -1 && state.openInput !== "" && resolveInputRef(state.openInput)?.input) {
         const resolved = resolveInputRef(state.openInput);
         const inp = resolved.input;
-        const basePath = resolved.groupIndex >= 0 ? `inputs.${resolved.groupIndex}.inputs.${resolved.childIndex}` : `inputs.${resolved.index}`;
         title = "Edit input · " + (inp.label || inp.key || "Untitled");
-        body = inputEditor(inp, state.openInput, basePath);
+        body = inputEditor(inp, state.openInput, resolved.basePath);
     } else if (state.openStep) {
         const _c = state.openStep.indexOf(":"); const phase = _c >= 0 ? state.openStep.slice(0, _c) : ""; const idxStr = _c >= 0 ? state.openStep.slice(_c + 1) : "";
         const idx = Number(idxStr);
