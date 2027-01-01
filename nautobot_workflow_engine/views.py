@@ -1857,17 +1857,17 @@ class WorkflowReportView(TemplateView):
             context["window_label"] = range_map.get(selected_time_range, "Selected Period")
 
         summary = self._dashboard_summary(
-                base_qs,
-                status_summary,
-                time_savings_data,
-                {
-                    "category": selected_category,
-                    "user_pk": selected_user,
-                    "status": selected_status,
-                    "time_range": selected_time_range,
-                    "start": selected_start,
-                    "end": selected_end,
-                },
+            base_qs,
+            status_summary,
+            time_savings_data,
+            {
+                "category": selected_category,
+                "user_pk": selected_user,
+                "status": selected_status,
+                "time_range": selected_time_range,
+                "start": selected_start,
+                "end": selected_end,
+            },
         )
         links = summary.pop("workflow_links")
         manual = int(time_savings_data.get("total_manual_minutes") or 0)
@@ -1882,11 +1882,7 @@ class WorkflowReportView(TemplateView):
                     "success": row["counts"].get("success", 0),
                     "failed": row["counts"].get("failed", 0),
                     "canceled": row["counts"].get("canceled", 0),
-                    "other": sum(
-                        v
-                        for k, v in row["counts"].items()
-                        if k not in ("success", "failed", "canceled")
-                    ),
+                    "other": sum(v for k, v in row["counts"].items() if k not in ("success", "failed", "canceled")),
                 }
                 for row in context["success_by_category"]
             ],
