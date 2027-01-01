@@ -1502,6 +1502,17 @@ class WorkflowRunListView(TemplateView):
                 session_state[key] = self.request.GET.get(key, "")
                 changed = True
 
+        # A preset range (or "Any time") replaces a remembered custom start/end window.
+        if (
+            "time_range" in self.request.GET
+            and self.request.GET.get("time_range") != "custom"
+            and "start" not in self.request.GET
+            and (session_state.get("start") or session_state.get("end"))
+        ):
+            session_state["start"] = ""
+            session_state["end"] = ""
+            changed = True
+
         if changed:
             self.request.session[RUN_HISTORY_SESSION_KEY] = session_state
             self.request.session.modified = True
@@ -1650,7 +1661,99 @@ class WorkflowRunListView(TemplateView):
         context["selected_start"] = self._get_filter_value("start", "")
         context["selected_end"] = self._get_filter_value("end", "")
 
+        context["categories"] = _category_choices(self.request.user)
+        context.update(self._filter_links(context, query_params))
+
         return context
+
+    def _history_url(self, params):
+        """Run History URL for these parameters (empty values are kept so they clear a remembered filter)."""
+        base = reverse("plugins:nautobot_workflow_engine:workflow_run_list")
+        query = urlencode(params)
+        return f"{base}?{query}" if query else base
+
+    def _filter_links(self, context, query_params):
+        """Status shortcuts, active-filter chips and the hidden fields the filter forms carry."""
+        current = {k: v for k, v in query_params.items() if v not in (None, "")}
+        search_keys = ("q", "referenced_object", "referenced_object_type")
+
+        def with_changes(**changes):
+            params = dict(current)
+            for key, value in changes.items():
+                if value in (None, ""):
+                    # Send the key empty so the remembered value is cleared too.
+                    params[key] = ""
+                else:
+                    params[key] = value
+            params.pop("page", None)
+            return self._history_url(params)
+
+        # Status shortcuts keep every other filter.
+        selected_status = current.get("status", "")
+        chips = []
+        for value, label in (("", "All"), ("failed", "Failed"), ("running", "Running"), ("pending", "Pending")):
+            chips.append(
+                {
+                    "label": label,
+                    "url": with_changes(status=value),
+                    "active": selected_status == value,
+                    "count": None,
+                }
+            )
+
+        workflow_names = {wf.key: wf.name for wf in context["workflows"]}
+        status_labels = dict(WorkflowRun.STATUS_CHOICES)
+        range_labels = {
+            "7d": "Last 7 days",
+            "30d": "Last 30 days",
+            "90d": "Last 90 days",
+            "365d": "Last 365 days",
+        }
+        active = []
+
+        def add(key, label, value, **clear):
+            active.append({"key": key, "label": label, "value": value, "remove_url": with_changes(**clear)})
+
+        if current.get("workflow"):
+            key = current["workflow"]
+            add("workflow", "Workflow", workflow_names.get(key, key), workflow="")
+        if selected_status:
+            add("status", "Status", status_labels.get(selected_status, selected_status.title()), status="")
+        if current.get("user"):
+            add("user", "User", current["user"], user="")
+        if current.get("category"):
+            cat = current["category"]
+            add("category", "Category", "Uncategorized" if cat == "__uncategorized__" else cat, category="")
+        time_range = current.get("time_range", "")
+        start = current.get("start", "")
+        end = current.get("end", "")
+        if start and end:
+            add(
+                "time_range",
+                "Time range",
+                f"{start[:16].replace('T', ' ')} to {end[:16].replace('T', ' ')} UTC",
+                time_range="",
+                start="",
+                end="",
+            )
+        elif time_range:
+            add("time_range", "Time range", range_labels.get(time_range, time_range), time_range="", start="", end="")
+        if current.get("q"):
+            add("q", "Search", current["q"], q="")
+
+        carried = {k: current[k] for k in search_keys if k in current}
+        if time_range == "custom" or (start and end):
+            if start:
+                carried["start"] = start
+            if end:
+                carried["end"] = end
+        pager = {k: v for k, v in current.items() if k != "per_page"}
+        return {
+            "status_chips": chips,
+            "active_filters": active,
+            "carried_params": carried,
+            "pager_params": pager,
+        }
 
 
 class WorkflowReportView(TemplateView):
