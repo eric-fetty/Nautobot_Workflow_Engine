@@ -1670,7 +1670,8 @@ html[data-bs-theme="light"] .nwe-ui .btn.nwe-btn-outline-accent {
     --bs-btn-disabled-color: #f1f5f9;
 }
 
-/* ---------- Dashboard ---------- */
+/* ---------- Run History and Dashboard ---------- */
+.nwe-runs-page h1,
 .nwe-dash-page h1 {
     margin-bottom: 0;
     font-size: 1.6rem;
@@ -1839,4 +1840,71 @@ html[data-bs-theme="light"] .nwe-ui .btn.nwe-btn-outline-accent {
 
 .nwe-stat-sub {
     font-size: 1.2rem;
+}
+
+.nwe-filter-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+}
+
+.nwe-filter-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.1rem 0.25rem 0.1rem 0.6rem;
+    border: 1px solid var(--nwe-line);
+    border-radius: 999px;
+    background: var(--nwe-fill);
+    color: var(--bs-emphasis-color);
+    font-size: 0.8rem;
+    line-height: 1.4rem;
+}
+
+.nwe-filter-chip-key {
+    color: var(--nwe-muted);
+}
+
+.nwe-filter-chip-x {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.25rem;
+    height: 1.25rem;
+    border-radius: 50%;
+    color: var(--nwe-muted);
+    text-decoration: none;
+}
+
+.nwe-filter-chip-x:hover,
+.nwe-filter-chip-x:focus-visible {
+    background: var(--nwe-fill-2);
+    color: var(--bs-emphasis-color);
+}
+
+.nwe-runs-note {
+    margin-top: 0.75rem;
+    color: var(--nwe-muted);
+    font-size: 0.86rem;
+}
+
+.nwe-runs-count {
+    font-weight: 600;
+}
+
+.nwe-runs-table tbody tr {
+    position: relative;
+}
+
+.nwe-runs-table td {
+    vertical-align: middle;
+}
+
+.nwe-runs-empty .mdi {
+    font-size: 2.2rem;
+}
+
+.nwe-runs-pager .btn.nwe-btn {
+    padding-left: 0.45rem;
+    padding-right: 0.45rem;
 }
