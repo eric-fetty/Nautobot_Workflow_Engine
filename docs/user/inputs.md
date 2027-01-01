@@ -106,6 +106,10 @@ To hide **Import CSV** and **Download template** for one table, turn off **Allow
 
 Steps use inputs as `{{ inputs.<name> }}`, for example `{{ inputs.device.name }}`, `{{ inputs.change_ticket }}`, or `{{ inputs.vlans }}` for a whole table. The [steps page](steps.md#parameters) explains how to wire them without typing any of this.
 
+## Smart dependent-choice suggestions
+
+In the visual builder, when you add a Nautobot object input whose model relates to an earlier object input (for example, an **Interface** input after a **Device** input, or a **VLAN** input after a **Location** input), the filter bar offers a single inline suggestion to link them. Accepting it adds the same dependent filter condition (`filter_query` and `depends_on`) you would write by hand; ignoring it leaves the filter untouched.
+
 ## Input groups
 
 Group related fields under a collapsible heading in both the builder and the launch form. In the builder, click an input row to open its edit modal, drag rows into or out of groups (including back to the top level), or change membership using the compact **Group** selector inside the input modal.
