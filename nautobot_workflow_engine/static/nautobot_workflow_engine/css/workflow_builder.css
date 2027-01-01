@@ -2283,4 +2283,36 @@ textarea.nwe-autogrow {
     margin-top: 1.25rem;
     padding-top: 0.85rem;
     border-top: 1px solid var(--nwe-line);
+
+/* ---------- smart dependent-choice suggestion ---------- */
+.nwe-suggest {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    margin-bottom: 0.65rem;
+    padding: 0.5rem 0.7rem;
+    border: 1px dashed #8cb4eb;
+    border-radius: var(--nwe-radius);
+    background: #e8f1fd;
+    color: #163a6b;
+    font-size: 0.84rem;
+}
+
+[data-bs-theme="dark"] .nwe-suggest {
+    background: #142742;
+    color: #cfe2ff;
+    border-color: #3b67a8;
+}
+
+.nwe-suggest > .mdi {
+    color: inherit;
+    font-size: 1rem;
+    flex: none;
+}
+
+.nwe-suggest-text {
+    flex: 1 1 12rem;
+    min-width: 0;
+    font-style: italic;
 }
