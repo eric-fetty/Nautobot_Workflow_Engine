@@ -9,11 +9,13 @@ scope.
 
 ![Reporting dashboard overview with filters and summary panels](../assets/images/reporting/01-dashboard-overview.png)
 
+The top of the page has a compact filter bar and four summary tiles: **Runs**, **Success rate**, **Failed** and **Time saved**. Each tile opens Run History with the same filters; the Success rate and Failed tiles also narrow it to successful or failed runs. **Run History** at the top right goes back to the run list. Below the tiles, the status counts, the most-used workflows and the success-rate rows also link to the matching runs in Run History.
+
 ## What the Dashboard Shows
 
 - **Status summary** — the number of runs in each status (scheduled, pending,
   running, success, failed, canceled, partial) within the selected time window.
-- **Workflow popularity** — the top 10 workflows by total run count.
+- **Most used** — the top workflows by total run count.
 - **Category usage** — run counts grouped by workflow category.
 - **Top users** — the most active users by number of runs.
 - **Success rate by workflow** — for the top 10 workflows by run count, the total

@@ -1,7 +1,9 @@
 {% load static %}
 <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/status_badges.css' %}?v2">
+<link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/nwe.css' %}?v34">
+<link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/workflow_catalog.css' %}?v36">
 {% load helpers %}
-<table class="table table-hover nb-table-headings nwe-object-runs">
+<table class="table table-hover nb-table-headings nwe-object-runs nwe-catalog-table">
     {% if workflow_runs %}
         <thead>
             <tr>
@@ -14,7 +16,7 @@
         <tbody>
             {% for run in workflow_runs %}
                 <tr>
-                    <td><a href="{{ run.get_absolute_url }}">{{ run.workflow.name }}</a></td>
+                    <td><a href="{{ run.get_absolute_url }}" class="nwe-wf-name">{{ run.workflow.name }}</a></td>
                     <td>{% include "nautobot_workflow_engine/inc/run_status_badge.html" with run=run %}</td>
                     <td>{{ run.requested_by.username }}</td>
                     <td>{{ run.started|date:"M d, Y H:i" }}</td>

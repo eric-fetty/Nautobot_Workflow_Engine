@@ -172,7 +172,7 @@ def imports_since(pkg_root, modules_before, skip_path=""):
     found = []
     root = os.path.realpath(str(pkg_root)) + os.sep
     for name, module in list(sys.modules.items()):
-        if (name, id(module)) in modules_before:
+        if modules_before.get(name) is module:
             continue
         file_name = getattr(module, "__file__", None)
         if not file_name:
@@ -209,8 +209,13 @@ def record_script_step(run, action, script_path, script_content, pkg_root, modul
 
 
 def snapshot_modules():
-    """The (name, id) of every imported module, to compare against after a step."""
-    return {(name, id(module)) for name, module in list(sys.modules.items())}
+    """Every imported module by name, to compare against after a step.
+
+    The module objects themselves are kept, not their ``id()``. A module unloaded after the snapshot
+    can be replaced by a newly imported module allocated at the same address, and comparing ids would
+    then treat that new import as already loaded and leave it out of the record.
+    """
+    return dict(sys.modules)
 
 
 def note_filter(files):

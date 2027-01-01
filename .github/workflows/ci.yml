@@ -44,6 +44,14 @@ jobs:
       - name: "Install dependencies"
         run: "poetry install --no-interaction --without docs"
 
+      - name: "Check for unresolved merge conflict markers"
+        run: |
+          if git grep -n -I -E '^(<<<<<<< |>>>>>>> |=======$)'; then
+            echo "::error::Unresolved merge conflict markers found (see above)."
+            exit 1
+          fi
+          echo "No merge conflict markers."
+
       - name: "Linting: ruff"
         run: "poetry run invoke ruff"
 
