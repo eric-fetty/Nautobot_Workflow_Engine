@@ -1,6 +1,7 @@
 /**Workflow builder: one shared draft, five steps, live preview. */
 
 import { blankAction, blankInput, draftBody, referencesTo, setPath, slugify, tagOptions, tagTextColor, toggleTag } from "./store.js";
+import { applyInputSuggestion, findInputSuggestion } from "./suggestions.js";
 import { createField } from "../shared/fields.js";
 import { asTree, compileCondition, describeCondition, isStructured, OP_LABELS, OPERATORS, referencedSteps, splitVar, STATUSES, typedValue } from "../shared/conditions.js";
 import { draftSnapshot, fieldKey, mergeIssues, validationGate } from "../shared/issues.js";
@@ -1339,6 +1340,7 @@ function filterEditor(input, index) {
     const noun = (model ? model.label : "object").toLowerCase();
     scheduleCount(index);
     const waits = (input.filter_rows || []).filter((row) => row.source === "input" && row.input).map((row) => inputByKey(row.input)?.label || row.input);
+    const suggestion = findInputSuggestion(payload.inputs, index, state.modelFields);
     return h("div", { class: "nwe-filter" }, [
         h("div", { class: "d-flex align-items-center mb-2" }, [
             h("div", { class: "form-label m-0", text: `Only offer ${noun}s where…` }),
@@ -1360,6 +1362,22 @@ function filterEditor(input, index) {
                 },
             })
             : h("div", {}, [
+                suggestion
+                    ? h("div", { class: "nwe-suggest", role: "status" }, [
+                        icon("link-variant"),
+                        h("span", { class: "nwe-suggest-text", text: `Only show ${noun}s on the selected ${suggestion.parentLabel}?` }),
+                        h("button", {
+                            type: "button",
+                            class: "btn btn-sm nwe-btn",
+                            "data-action": "accept-suggestion",
+                            "data-index": String(index),
+                            "data-field-key": suggestion.fieldKey,
+                            "data-parent-key": suggestion.parentKey,
+                            "data-op": suggestion.op,
+                            text: "Link",
+                        }),
+                    ])
+                    : null,
                 ...(input.filter_rows || []).map((row, rowIndex) => filterRow(input, index, row, rowIndex)),
                 !(input.filter_rows || []).length ? h("div", { class: "form-text", text: `No conditions: every ${noun} is offered.` }) : null,
                 h("button", { type: "button", class: "nwe-link", "data-action": "add-filter", "data-index": String(index) }, [icon("plus"), "Add condition"]),
@@ -4060,6 +4078,19 @@ app.addEventListener("click", (event) => {
         payload.inputs[Number(node.dataset.index)].choices.splice(Number(node.dataset.choice), 1);
         renderAll();
         touch();
+    } else if (action === "accept-suggestion") {
+        const idx = Number(node.dataset.index);
+        const targetInput = payload.inputs[idx];
+        if (targetInput) {
+            applyInputSuggestion(targetInput, {
+                fieldKey: node.dataset.fieldKey,
+                parentKey: node.dataset.parentKey,
+                op: node.dataset.op || "is",
+            });
+            renderAll();
+            touch();
+            scheduleCount(idx);
+        }
     } else if (action === "add-filter") {
         const input = payload.inputs[Number(node.dataset.index)];
         input.filter_rows.push({ field: "", op: "is", source: "value", input: "", value: "" });
