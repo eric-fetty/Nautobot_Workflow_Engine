@@ -1502,6 +1502,17 @@ class WorkflowRunListView(TemplateView):
                 session_state[key] = self.request.GET.get(key, "")
                 changed = True
 
+        # A preset range (or "Any time") replaces a remembered custom start/end window.
+        if (
+            "time_range" in self.request.GET
+            and self.request.GET.get("time_range") != "custom"
+            and "start" not in self.request.GET
+            and (session_state.get("start") or session_state.get("end"))
+        ):
+            session_state["start"] = ""
+            session_state["end"] = ""
+            changed = True
+
         if changed:
             self.request.session[RUN_HISTORY_SESSION_KEY] = session_state
             self.request.session.modified = True
@@ -1650,7 +1661,99 @@ class WorkflowRunListView(TemplateView):
         context["selected_start"] = self._get_filter_value("start", "")
         context["selected_end"] = self._get_filter_value("end", "")
 
+        context["categories"] = _category_choices(self.request.user)
+        context.update(self._filter_links(context, query_params))
+
         return context
+
+    def _history_url(self, params):
+        """Run History URL for these parameters (empty values are kept so they clear a remembered filter)."""
+        base = reverse("plugins:nautobot_workflow_engine:workflow_run_list")
+        query = urlencode(params)
+        return f"{base}?{query}" if query else base
+
+    def _filter_links(self, context, query_params):
+        """Status shortcuts, active-filter chips and the hidden fields the filter forms carry."""
+        current = {k: v for k, v in query_params.items() if v not in (None, "")}
+        search_keys = ("q", "referenced_object", "referenced_object_type")
+
+        def with_changes(**changes):
+            params = dict(current)
+            for key, value in changes.items():
+                if value in (None, ""):
+                    # Send the key empty so the remembered value is cleared too.
+                    params[key] = ""
+                else:
+                    params[key] = value
+            params.pop("page", None)
+            return self._history_url(params)
+
+        # Status shortcuts keep every other filter.
+        selected_status = current.get("status", "")
+        chips = []
+        for value, label in (("", "All"), ("failed", "Failed"), ("running", "Running"), ("pending", "Pending")):
+            chips.append(
+                {
+                    "label": label,
+                    "url": with_changes(status=value),
+                    "active": selected_status == value,
+                    "count": None,
+                }
+            )
+
+        workflow_names = {wf.key: wf.name for wf in context["workflows"]}
+        status_labels = dict(WorkflowRun.STATUS_CHOICES)
+        range_labels = {
+            "7d": "Last 7 days",
+            "30d": "Last 30 days",
+            "90d": "Last 90 days",
+            "365d": "Last 365 days",
+        }
+        active = []
+
+        def add(key, label, value, **clear):
+            active.append({"key": key, "label": label, "value": value, "remove_url": with_changes(**clear)})
+
+        if current.get("workflow"):
+            key = current["workflow"]
+            add("workflow", "Workflow", workflow_names.get(key, key), workflow="")
+        if selected_status:
+            add("status", "Status", status_labels.get(selected_status, selected_status.title()), status="")
+        if current.get("user"):
+            add("user", "User", current["user"], user="")
+        if current.get("category"):
+            cat = current["category"]
+            add("category", "Category", "Uncategorized" if cat == "__uncategorized__" else cat, category="")
+        time_range = current.get("time_range", "")
+        start = current.get("start", "")
+        end = current.get("end", "")
+        if start and end:
+            add(
+                "time_range",
+                "Time range",
+                f"{start[:16].replace('T', ' ')} to {end[:16].replace('T', ' ')} UTC",
+                time_range="",
+                start="",
+                end="",
+            )
+        elif time_range:
+            add("time_range", "Time range", range_labels.get(time_range, time_range), time_range="", start="", end="")
+        if current.get("q"):
+            add("q", "Search", current["q"], q="")
+
+        carried = {k: current[k] for k in search_keys if k in current}
+        if time_range == "custom" or (start and end):
+            if start:
+                carried["start"] = start
+            if end:
+                carried["end"] = end
+        pager = {k: v for k, v in current.items() if k != "per_page"}
+        return {
+            "status_chips": chips,
+            "active_filters": active,
+            "carried_params": carried,
+            "pager_params": pager,
+        }
 
 
 class WorkflowReportView(TemplateView):
@@ -1729,7 +1832,7 @@ class WorkflowReportView(TemplateView):
         workflow_summary = (
             base_qs.values("workflow__name", "workflow__key").annotate(count=Count("id")).order_by("-count")[:10]
         )
-        context["workflow_summary"] = workflow_summary
+        context["workflow_summary"] = list(workflow_summary)
 
         # Category usage summary
         category_summary = base_qs.values("workflow__category").annotate(count=Count("id")).order_by("-count")
@@ -1856,7 +1959,115 @@ class WorkflowReportView(TemplateView):
             }
             context["window_label"] = range_map.get(selected_time_range, "Selected Period")
 
+        summary = self._dashboard_summary(
+            base_qs,
+            status_summary,
+            time_savings_data,
+            {
+                "category": selected_category,
+                "user_pk": selected_user,
+                "status": selected_status,
+                "time_range": selected_time_range,
+                "start": selected_start,
+                "end": selected_end,
+            },
+        )
+        links = summary.pop("workflow_links")
+        manual = int(time_savings_data.get("total_manual_minutes") or 0)
+        summary["manual_time_label"] = f"{manual // 60}h {manual % 60}m"
+        summary["chart_data"] = {
+            "monthly": [
+                {"label": m["month_label"], "minutes": m["total_minutes"]} for m in context["monthly_time_savings"]
+            ],
+            "categories": [
+                {
+                    "label": row["category"],
+                    "success": row["counts"].get("success", 0),
+                    "failed": row["counts"].get("failed", 0),
+                    "canceled": row["counts"].get("canceled", 0),
+                    "other": sum(v for k, v in row["counts"].items() if k not in ("success", "failed", "canceled")),
+                }
+                for row in context["success_by_category"]
+            ],
+            "users": [
+                {"label": row["requested_by__username"] or "", "count": row["count"]} for row in context["user_summary"]
+            ],
+            "usage": [{"label": row["label"], "count": row["count"]} for row in context["usage_over_time"]],
+        }
+        for row in context["workflow_summary"]:
+            row["url"] = links.get(row["workflow__key"], "")
+        for row in context["workflows_with_stats"]:
+            row["url"] = links.get(row["workflow"].key, "")
+        context.update(summary)
+
         return context
+
+    def _runs_url(self, base, **changes):
+        """Run History link that shows exactly the runs behind a dashboard number.
+
+        Every remembered Run History filter is sent explicitly (empty when not wanted),
+        so a filter left over from an earlier visit cannot hide the runs.
+        """
+        params = {"workflow": "", "status": "", "user": "", "category": "", "time_range": "", "start": "", "end": ""}
+        params.update({k: v for k, v in base.items() if v})
+        params.update(changes)
+        return f"{reverse('plugins:nautobot_workflow_engine:workflow_run_list')}?{urlencode(params)}"
+
+    def _dashboard_summary(self, base_qs, status_summary, time_savings, selected):
+        """Summary tiles and drill-down links for the dashboard."""
+        counts = {row["status"]: row["count"] for row in status_summary}
+        total = sum(counts.values())
+        rated = total - sum(counts.get(s, 0) for s in SUCCESS_RATE_EXCLUDED_STATUSES)
+        success_rate = round(counts.get("success", 0) / rated * 100) if rated else None
+
+        base = {"category": selected["category"], "time_range": selected["time_range"]}
+        if selected["time_range"] == "custom" or (selected["start"] and selected["end"]):
+            base["start"] = selected["start"]
+            base["end"] = selected["end"]
+        if selected["user_pk"]:
+            username = (
+                WorkflowRun.objects.filter(requested_by__pk=str(selected["user_pk"]))
+                .values_list("requested_by__username", flat=True)
+                .first()
+            )
+            if username:
+                base["user"] = username
+        if selected["status"]:
+            base["status"] = selected["status"]
+
+        saved = time_savings.get("time_saved_total_minutes", 0) if time_savings else 0
+        tiles = {
+            "runs": total,
+            "runs_url": self._runs_url(base),
+            "success_rate": success_rate,
+            "success_url": self._runs_url(base, status="success"),
+            "failed": counts.get("failed", 0),
+            "failed_url": self._runs_url(base, status="failed"),
+            "time_saved_minutes": saved,
+            "time_saved_hours": saved // 60 if saved > 0 else 0,
+            "time_saved_rest": saved % 60 if saved > 0 else 0,
+            "time_saved_runs": time_savings.get("runs_with_duration_count", 0) if time_savings else 0,
+        }
+
+        status_links = []
+        labels = dict(WorkflowRun.STATUS_CHOICES)
+        for status, count in counts.items():
+            status_links.append(
+                {
+                    "status": status,
+                    "label": labels.get(status, status.title()),
+                    "count": count,
+                    "url": self._runs_url(base, status=status),
+                }
+            )
+        order = ["success", "failed", "partial", "running", "pending", "pending_approval", "scheduled", "canceled"]
+        status_links.sort(key=lambda row: order.index(row["status"]) if row["status"] in order else len(order))
+
+        workflow_links = {
+            row["workflow__key"]: self._runs_url(base, workflow=row["workflow__key"])
+            for row in base_qs.values("workflow__key").distinct()
+        }
+        return {"tiles": tiles, "status_links": status_links, "workflow_links": workflow_links}
 
     def _calculate_time_savings(self, recent_runs):
         """Calculate time savings from workflow automation over the last 30 days."""
