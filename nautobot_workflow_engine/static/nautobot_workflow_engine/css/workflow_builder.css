@@ -2397,6 +2397,7 @@ textarea.nwe-autogrow {
     margin-top: 1.25rem;
     padding-top: 0.85rem;
     border-top: 1px solid var(--nwe-line);
+}
 
 /* ---------- smart dependent-choice suggestion ---------- */
 .nwe-suggest {
