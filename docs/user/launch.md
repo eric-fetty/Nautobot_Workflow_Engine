@@ -50,7 +50,9 @@ A table input is an editable grid with **Add row**, **Download template** and **
 
 ## Run history and run details
 
-**Workflows → Run History** lists runs with their status, who started them, when, and how long they took. Filter by workflow, status and user.
+**Workflows → Run History** lists runs with their workflow and category, status, who started them, when, how long the run took and how long the form took to fill in. Click anywhere on a row to open that run.
+
+The filter bar across the top narrows the list by **Workflow**, **Status**, **User**, **Category** and **Time range**, and applies each choice as soon as you pick it. Under it, the **All**, **Failed**, **Running** and **Pending** shortcuts jump to one status while keeping your other filters, and **Runs** shows how many runs match. Each active filter appears as a chip; click its **×** to remove just that filter, or **Clear** to remove them all. **Dashboard** at the top right opens the reporting dashboard.
 
 ![Run History](../assets/images/launch/05-run-history.png)
 
