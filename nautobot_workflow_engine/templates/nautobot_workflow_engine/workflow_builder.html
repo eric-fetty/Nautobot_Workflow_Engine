@@ -7,7 +7,7 @@
 
 {% block content %}
     <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/nwe.css' %}?v33">
-    <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/workflow_builder.css' %}?v50">
+    <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/workflow_builder.css' %}?v63">
     <link rel="stylesheet" href="{% static 'nautobot_workflow_engine/css/status_badges.css' %}?v2">
     <div id="builder-app" class="nwe-studio nwe-ui">
         {% if errors %}
@@ -24,6 +24,7 @@
             <main id="studio-editor"></main>
             <aside id="studio-preview"></aside>
         </div>
+        <div id="studio-modal-root"></div>
     </div>
 
     <div class="modal fade" id="builder-confirm-dialog" tabindex="-1" aria-hidden="true">
@@ -34,7 +35,7 @@
                 </div>
                 <div class="modal-body" id="builder-confirm-body"></div>
                 <div class="modal-footer">
-                    <button type="button" class="btn btn-outline-secondary" id="builder-confirm-cancel">Cancel</button>
+                    <button type="button" class="btn btn-outline-secondary" id="builder-confirm-cancel" data-bs-dismiss="modal">Cancel</button>
                     <button type="button" class="btn btn-danger" id="builder-confirm-ok">Discard draft</button>
                 </div>
             </div>
@@ -71,10 +72,25 @@
             <div class="toast-body" id="builder-toast-text"></div>
         </div>
     </div>
+    <div aria-labelledby="embedded-action-modal-title"
+         aria-modal="true"
+         class="modal fade"
+         data-bs-backdrop="static"
+         id="embedded_action_modal"
+         role="dialog"
+         tabindex="-1">
+        <div class="modal-dialog modal-xl" role="document">
+            <div
+                class="modal-content"
+                hx-on:htmx:before-swap="window.nb?.embeddedAction?.handleEnd?.(event);"
+                hx-on:htmx:load="window.jsify_form?.(this);"
+            ></div>
+        </div>
+    </div>
     {{ builder_config|json_script:"workflow-builder-config" }}
 {% endblock content %}
 
 {% block javascript %}
     {{ block.super }}
-    <script type="module" src="{% static 'nautobot_workflow_engine/js/builder/studio.js' %}?v56"></script>
+    <script type="module" src="{% static 'nautobot_workflow_engine/js/builder/studio.js' %}?v68"></script>
 {% endblock javascript %}

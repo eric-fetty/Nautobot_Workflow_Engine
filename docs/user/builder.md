@@ -32,7 +32,7 @@ The builder has three columns:
 
 - **Build your workflow** on the left. It lists the five steps: **Details**, **Inputs**, **Steps**, **Schedule & approval**, and **Review & publish**. Each shows a check, its number, or a red issue count. **Back** and **Next** at the bottom of each step move between them.
 - The step you are working on, in the middle.
-- **Preview** on the right. **Launch form** shows the form exactly as people running the workflow will see it, filled in with whatever you type there. **What runs** lists the steps in the order they run.
+- **Preview** on the right. It stays sticky while you scroll, scrolls internally for long forms, can be resized by dragging its edge, and can be collapsed with **Hide** (reopen from the sticky **« Preview** tab below the header). **Launch form** shows the form exactly as people running the workflow will see it, filled in with whatever you type there. **What runs** lists the steps in the order they run.
 
 The header holds the name and status, the Git indicator, **Enabled**, **Visual** / **YAML**, the **⋯** menu, and **Publish changes**. The **⋯** menu has **Versions**, **Preview run**, **Download draft YAML**, **Duplicate**, and **Discard draft…** (or **Delete this draft…** for a workflow that was never published).
 
@@ -56,7 +56,7 @@ Hover over or tab to the pill for a one-line explanation. See [Publishing and ve
 
 ## Issues
 
-The builder checks the draft after every change: typing, picking from a list, toggling a switch, reordering, deleting, and undo. Problems appear on the field they belong to and as a red count beside that step in the stepper. The header shows one red count for the whole workflow. Click it to jump to the first step with an issue.
+The builder checks the draft after every change: typing, picking from a list, toggling a switch, reordering, deleting, and undo. Problems appear on the field they belong to and as a red count beside that step in the stepper. The header shows one red count for the whole workflow across **Details**, **Inputs**, **Steps** (including missing required parameters and steps inside blocks), and **Schedule & approval**. Click the count to open the **Issues** modal listing every problem; clicking any issue jumps straight to its section or edit modal.
 
 ![One issue count in the header, matching the stepper](../assets/images/builder/18-issue-count.png)
 
@@ -70,7 +70,7 @@ The builder checks the draft after every change: typing, picking from a list, to
 | **Description** | Shown at the top of the launch form. |
 | **Category** | Groups related workflows on the list. Optional. |
 | **Tags** | Nautobot tags, kept in Nautobot and never in the YAML. Optional. See [Tags](#tags). |
-| **Manual effort per run (minutes)** | How long this job takes by hand. The dashboard uses it to count time saved. See [Dashboard and time saved](app_reporting.md). |
+| **Manual effort per run (minutes)** | How long this job takes by hand (positive whole number). Required when publishing from the builder; optional in Git-synced YAML. The dashboard uses it to count time saved. See [Dashboard and time saved](app_reporting.md). |
 | **Repository** | The Git repository the published workflow is written to. If the repository isn't ready for publishing, the reason shows here in plain words. See [Publishing and versions](publishing.md#getting-a-repository-ready). |
 | **Advanced · workflow ID** | The short ID used in the address of the launch page. It is made from the name and can't change after the first publish. |
 
