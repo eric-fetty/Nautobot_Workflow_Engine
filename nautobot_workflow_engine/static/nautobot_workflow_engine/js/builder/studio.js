@@ -10,7 +10,7 @@ import { jinjaEditor } from "../shared/jinja.js";
 import { fixedText, fixedValue, inputRef, isTemplate, paramMode } from "../shared/template.js";
 import { regexProblem, trySample } from "../shared/validate.js";
 import { sameOriginUrl } from "../shared/urls.js";
-import { diffInputs } from "./diff_summary.js";
+import { diffInputs, diffSteps } from "./diff_summary.js";
 
 const configNode = document.getElementById("workflow-builder-config");
 const config = configNode ? JSON.parse(configNode.textContent) : {};
@@ -49,6 +49,35 @@ function allInputs() {
     return allInputsWithGroup().map((entry) => entry.input);
 }
 
+function isActionBlock(item) {
+    return Boolean(item && typeof item === "object" && "block" in item && !item.type);
+}
+
+function resolveStepRef(phase, ref) {
+    const phaseList = payload.actions[phase] || [];
+    const s = String(ref ?? "");
+    if (s.includes(":")) {
+        const [bStr, cStr] = s.split(":");
+        const b = Number(bStr);
+        const c = Number(cStr);
+        const blk = phaseList[b];
+        if (!blk || !isActionBlock(blk)) return null;
+        blk.steps = Array.isArray(blk.steps) ? blk.steps : [];
+        return { list: blk.steps, index: c, action: blk.steps[c], basePath: `actions.${phase}.${b}.steps.${c}`, blockIndex: b, ref: `${b}:${c}` };
+    }
+    const idx = Number(s);
+    if (!Number.isFinite(idx) || idx < 0) return null;
+    return { list: phaseList, index: idx, action: phaseList[idx], basePath: `actions.${phase}.${idx}`, blockIndex: -1, ref: String(idx) };
+}
+
+function resolveStepPath(path) {
+    const parts = String(path || "").split(".");
+    if (parts[0] !== "actions" || parts.length < 3) return null;
+    const phase = parts[1];
+    if (parts[3] === "steps" && parts.length >= 5) return { phase, ...resolveStepRef(phase, `${parts[2]}:${parts[4]}`) };
+    return { phase, ...resolveStepRef(phase, parts[2]) };
+}
+
 function resolveInputRef(ref) {
     const s = String(ref ?? "");
     if (s.includes(":")) {
@@ -80,12 +109,20 @@ payload.inputs.forEach((item) => {
         initInputDefaults(item);
     }
 });
+function initActionDefaults(action) {
+    if (!action.label) action.label = action.name || "";
+    action._origName = action.name || "";
+    action._nameTouched = Boolean(action.name) && action.name !== keyFrom(action.label);
+}
+
 ["pre", "main", "post"].forEach((phase) => {
-    (payload.actions[phase] || []).forEach((action) => {
-        if (!action.label) action.label = action.name || "";
-        // The key keeps following the label until someone edits it by hand.
-        action._origName = action.name || "";
-        action._nameTouched = Boolean(action.name) && action.name !== keyFrom(action.label);
+    (payload.actions[phase] || []).forEach((item) => {
+        if (isActionBlock(item)) {
+            item.steps = Array.isArray(item.steps) ? item.steps : [];
+            item.steps.forEach(initActionDefaults);
+        } else if (item && typeof item === "object") {
+            initActionDefaults(item);
+        }
     });
 });
 
@@ -141,6 +178,9 @@ const state = {
     openGroupCond: -1,
     pendingGroupDelete: -1,
     addTargetGroup: -1,
+    collapsedBlocks: new Set(),
+    openBlockCond: "",
+    pendingBlockDelete: "",
     note: "",
     enableOnPublish: true,
     gitStatus: config.git_status || "",
@@ -231,7 +271,7 @@ function stepReferences(name, self) {
 
 /** Keep an unpublished step's key in step with its label, and point later references at the new key. */
 function followLabel(phase, index) {
-    const action = payload.actions[phase][index];
+    const action = resolveStepRef(phase, index)?.action;
     if (!action || action._nameTouched || stepLocked(action)) return;
     const others = allSteps().filter((item) => item !== action).map((item) => item.name);
     const next = uniqueKey(keyFrom(action.label) || "step", others);
@@ -242,7 +282,7 @@ function followLabel(phase, index) {
 }
 
 function paintKey(phase, index) {
-    const action = payload.actions[phase][index];
+    const action = resolveStepRef(phase, index)?.action;
     const id = `${phase}:${index}`;
     const box = app.querySelector(`[data-step-key="${id}"]`);
     if (box && box !== document.activeElement) box.value = action.name || "";
@@ -279,7 +319,8 @@ function sentence(text) {
 }
 
 function changeStepType(phase, index, type) {
-    const row = payload.actions[phase][index];
+    const stepRes = resolveStepRef(phase, index);
+    const row = stepRes?.action;
     if (!row || (row.type || "nautobot") === type) return;
     const before = cloneRow(row);
     const params = paramEntries(row).length;
@@ -306,7 +347,7 @@ function changeStepType(phase, index, type) {
     touch();
     if (lose.length) {
         toast(`Changed to ${target}.`, () => {
-            payload.actions[phase][index] = before;
+            if (stepRes) stepRes.list[stepRes.index] = before;
             renderAll();
             touch();
         });
@@ -356,12 +397,20 @@ function rawLocalIssues() {
         }
     });
     PHASES.forEach(([phase]) => {
-        (payload.actions[phase] || []).forEach((action, index) => {
+        const checkStep = (action, basePath) => {
             const who = action.label || action.name || "Step";
-            if (!action.name) buckets.steps.push([`${who}: add a step key.`, `steps.${phase}.${index}.name`]);
-            if (action.type === "awx" && !action.template_name && !action.template_id) buckets.steps.push([`${who}: choose an AWX job template.`, `steps.${phase}.${index}.template_id`]);
-            if (action.type !== "awx" && !scriptName(action.script)) buckets.steps.push([`${who}: choose a script.`, `steps.${phase}.${index}.script`]);
-            missingParams(action).forEach((param) => buckets.steps.push([`${who}: needs ${param.name}.`, `steps.${phase}.${index}.with.${param.name}`]));
+            if (!action.name) buckets.steps.push([`${who}: add a step key.`, `${basePath}.name`]);
+            if (action.type === "awx" && !action.template_name && !action.template_id) buckets.steps.push([`${who}: choose an AWX job template.`, `${basePath}.template_id`]);
+            if (action.type !== "awx" && !scriptName(action.script)) buckets.steps.push([`${who}: choose a script.`, `${basePath}.script`]);
+            missingParams(action).forEach((param) => buckets.steps.push([`${who}: needs ${param.name}.`, `${basePath}.with.${param.name}`]));
+        };
+        (payload.actions[phase] || []).forEach((item, index) => {
+            if (isActionBlock(item)) {
+                if (!String(item.block || "").trim()) buckets.steps.push(["Block: add a heading.", `actions.${phase}.${index}.block`]);
+                (item.steps || []).forEach((child, cIdx) => checkStep(child, `actions.${phase}.${index}.steps.${cIdx}`));
+            } else {
+                checkStep(item, `steps.${phase}.${index}`);
+            }
         });
     });
     if (payload.schedule.enabled && !payload.schedule.integration_name) {
@@ -2043,20 +2092,140 @@ function stepsView() {
     ]);
 }
 
+function moveBlockSelect(phase, ref, currentBlockIdx, label) {
+    const list = payload.actions[phase] || [];
+    const blocks = [];
+    list.forEach((it, idx) => { if (isActionBlock(it)) blocks.push({ idx, name: it.block || `Block ${idx + 1}` }); });
+    if (!blocks.length) return null;
+    return h("select", {
+        class: "form-select form-select-sm nwe-move-block",
+        "data-move-to-block": `${phase}|${ref}`,
+        "aria-label": `Move ${label} to block`,
+        title: "Move to block",
+    }, [
+        h("option", { value: "-1", text: "No block (top level)", selected: currentBlockIdx === -1 }),
+        ...blocks.map((b) => h("option", { value: String(b.idx), text: `Block: ${b.name}`, selected: currentBlockIdx === b.idx })),
+    ]);
+}
+
+function blockConditionEditor(phase, block, index) {
+    const hasCond = Boolean(block.when && (typeof block.when === "string" ? block.when.trim() : Object.keys(block.when).length));
+    const tree = asTree(block.when);
+    const inputChoices = allInputs().filter((it) => it.key);
+    const rules = tree && Array.isArray(tree.all) ? tree.all : tree && Array.isArray(tree.any) ? tree.any : tree && tree.var ? [tree] : [];
+    const mode = tree && Array.isArray(tree.any) ? "any" : "all";
+    return h("div", { class: "nwe-group-cond" }, [
+        h("div", { class: "d-flex align-items-center gap-2 mb-2" }, [
+            h("span", { class: "small fw-semibold", text: "Run this block when:" }),
+            rules.length > 1
+                ? h("select", { class: "form-select form-select-sm w-auto", "data-blk-comb": `${phase}:${index}`, "aria-label": "Match all or any" }, [
+                    h("option", { value: "all", text: "All rules match (AND)", selected: mode === "all" }),
+                    h("option", { value: "any", text: "Any rule matches (OR)", selected: mode === "any" }),
+                ])
+                : null,
+            hasCond ? h("button", { type: "button", class: "nwe-link muted ms-auto", "data-action": "blk-cond-clear", "data-phase": phase, "data-index": String(index), text: "Clear condition" }) : null,
+        ]),
+        tree || !hasCond
+            ? h("div", { class: "d-flex flex-column gap-2" }, [
+                ...rules.map((rule, rIdx) => {
+                    const key = String(rule.var || "").replace(/^inputs\./, "");
+                    const subject = condSubject(rule.var || "");
+                    const ops = COND_OPS[subject.kind] || Object.keys(OP_LABELS);
+                    const op = rule.op || ops[0] || "is_true";
+                    const opList = ops.includes(op) ? ops : [op, ...ops];
+                    const needVal = !["is_true", "is_false", "is_empty", "is_not_empty"].includes(op);
+                    const valOpts = needVal && subject.input ? condRuleValueOptions(subject.input, rule.value) : null;
+                    const curVal = rule.value === true ? "true" : rule.value === false ? "false" : Array.isArray(rule.value) ? rule.value.join(", ") : String(rule.value ?? "");
+                    return h("div", { class: "d-flex flex-wrap align-items-center gap-2" }, [
+                        h("select", { class: "form-select form-select-sm w-auto", "data-blk-rule": `${phase}:${index}:${rIdx}:var`, "aria-label": "Input" }, [
+                            h("option", { value: "", text: "Choose input…", selected: !key }),
+                            ...inputChoices.map((it) => h("option", { value: `inputs.${it.key}`, text: it.label || it.key, selected: key === it.key })),
+                        ]),
+                        h("select", { class: "form-select form-select-sm w-auto", "data-blk-rule": `${phase}:${index}:${rIdx}:op`, "aria-label": "Operator" }, opList.map((k) => h("option", { value: k, text: condOpLabel(k, subject), selected: op === k }))),
+                        needVal
+                            ? (valOpts
+                                ? h("select", { class: "form-select form-select-sm w-auto", "data-blk-rule": `${phase}:${index}:${rIdx}:value`, "aria-label": "Value" }, valOpts.map((o) => h("option", { value: o.value, text: o.label, selected: curVal === o.value })))
+                                : h("input", { class: "form-control form-control-sm w-auto", "data-blk-rule": `${phase}:${index}:${rIdx}:value`, value: curVal, placeholder: "Value", "aria-label": "Value" }))
+                            : null,
+                        h("button", { type: "button", class: "nwe-iconbtn danger", "data-action": "blk-cond-del", "data-phase": phase, "data-index": String(index), "data-rule": String(rIdx), title: "Remove rule", "aria-label": "Remove rule" }, [icon("close")]),
+                    ]);
+                }),
+                h("div", {}, [
+                    h("button", { type: "button", class: "nwe-link", "data-action": "blk-cond-add", "data-phase": phase, "data-index": String(index) }, [icon("plus"), rules.length ? "Add another rule" : "Add condition rule"]),
+                ]),
+            ])
+            : h("div", {}, [
+                h("input", { class: "form-control form-control-sm font-monospace", "data-bind": `actions.${phase}.${index}.when`, value: typeof block.when === "string" ? block.when : "", placeholder: "{{ inputs.apply_now }}", "aria-label": "Block condition template" }),
+            ]),
+    ]);
+}
+
+function actionBlockBox(phase, block, index, listLen) {
+    const bKey = `${phase}:${index}`;
+    const collapsed = state.collapsedBlocks.has(bKey);
+    const condOpen = state.openBlockCond === bKey;
+    const confirmingDelete = state.pendingBlockDelete === bKey;
+    const children = Array.isArray(block.steps) ? block.steps : [];
+    const hasCond = Boolean(block.when && (typeof block.when === "string" ? block.when.trim() : Object.keys(block.when).length));
+    return h("div", {
+        class: `nwe-block-box ${collapsed ? "collapsed" : ""}`,
+        draggable: "true",
+        "data-drag": "block",
+        "data-phase": phase,
+        "data-drop-block": `${phase}:${index}`,
+        "data-index": String(index),
+    }, [
+        h("div", { class: "nwe-block-box-head" }, [
+            h("span", { class: "nwe-grip", title: "Drag to reorder block", "aria-hidden": "true" }, [icon("drag-vertical")]),
+            h("button", { type: "button", class: "nwe-iconbtn", "data-action": "toggle-block-collapse", "data-phase": phase, "data-index": String(index), "aria-expanded": collapsed ? "false" : "true", "aria-label": collapsed ? "Expand block" : "Collapse block" }, [icon(collapsed ? "chevron-right" : "chevron-down")]),
+            h("span", { class: "nwe-group-icon", "aria-hidden": "true" }, [icon("layers-outline")]),
+            h("input", { type: "text", class: "form-control form-control-sm nwe-block-title-input", "data-bind": `actions.${phase}.${index}.block`, "data-block-input": bKey, value: block.block || "", placeholder: "Block heading", "aria-label": "Block heading" }),
+            h("span", { class: "nwe-tag", text: children.length === 1 ? "1 step" : `${children.length} steps` }),
+            hasCond ? h("span", { class: "nwe-tag blue", text: "Conditional" }) : null,
+            h("button", { type: "button", class: "btn btn-sm nwe-btn", "data-action": "toggle-block-cond", "data-phase": phase, "data-index": String(index), "aria-expanded": condOpen ? "true" : "false" }, [icon("call-split"), hasCond ? "Edit condition" : "Condition"]),
+            h("div", { class: "nwe-row-acts", role: "group", "aria-label": `${block.block || "block"} actions` }, [
+                h("button", { type: "button", class: "nwe-iconbtn", "data-action": "move-block", "data-phase": phase, "data-dir": "-1", "data-index": String(index), disabled: index === 0, title: "Move block up", "aria-label": "Move block up" }, [icon("arrow-up")]),
+                h("button", { type: "button", class: "nwe-iconbtn", "data-action": "move-block", "data-phase": phase, "data-dir": "1", "data-index": String(index), disabled: index >= listLen - 1, title: "Move block down", "aria-label": "Move block down" }, [icon("arrow-down")]),
+                h("button", { type: "button", class: "nwe-iconbtn danger", "data-action": "remove-block", "data-phase": phase, "data-index": String(index), title: "Delete block", "aria-label": "Delete block" }, [icon("trash-can-outline")]),
+            ]),
+        ]),
+        confirmingDelete
+            ? h("div", { class: "nwe-group-del-prompt", role: "alertdialog", "aria-label": "Delete block options" }, [
+                h("span", { text: `Delete "${block.block || "this block"}" (${children.length} step${children.length === 1 ? "" : "s"})?` }),
+                h("button", { type: "button", class: "btn btn-sm nwe-btn", "data-action": "confirm-block-delete", "data-phase": phase, "data-index": String(index), "data-keep": "1", text: "Keep steps (move out)" }),
+                h("button", { type: "button", class: "btn btn-sm btn-danger", "data-action": "confirm-block-delete", "data-phase": phase, "data-index": String(index), "data-keep": "0", text: "Delete block & steps" }),
+                h("button", { type: "button", class: "btn btn-sm nwe-btn", "data-action": "cancel-block-delete", text: "Cancel" }),
+            ])
+            : null,
+        condOpen ? blockConditionEditor(phase, block, index) : null,
+        !collapsed
+            ? h("div", { class: "nwe-block-box-body", "data-drop-block": `${phase}:${index}` }, [
+                ...(children.length
+                    ? children.map((child, cIdx) => stepCard(phase, child, `${index}:${cIdx}`, index, children.length))
+                    : [h("div", { class: "nwe-group-empty", text: "No steps in this block yet. Drag a step here or click below." })]),
+                h("button", { type: "button", class: "nwe-add-row", "data-action": "add-step", "data-phase": phase, "data-target-block": String(index) }, [icon("plus"), "Add step to block"]),
+            ])
+            : null,
+    ]);
+}
+
 function phaseBlock(phase) {
     const meta = PHASE_META[phase];
     const list = payload.actions[phase] || [];
-    return h("section", { class: `nwe-phase ph-${phase}`, "aria-label": meta.label }, [
+    const totalSteps = list.reduce((n, item) => n + (isActionBlock(item) ? (item.steps || []).length : 1), 0);
+    return h("section", { class: `nwe-phase ph-${phase}`, "aria-label": meta.label, "data-drop-root": `steps:${phase}` }, [
         h("div", { class: "nwe-phase-head" }, [
             h("span", { class: "nwe-node nwe-phase-ico", "aria-hidden": "true" }, [icon(meta.icon)]),
             h("div", { class: "nwe-phase-copy" }, [
-                h("div", { class: "nwe-phase-title" }, [meta.label, h("span", { class: "nwe-phase-count", text: list.length === 1 ? "1 step" : `${list.length} steps` })]),
+                h("div", { class: "nwe-phase-title" }, [meta.label, h("span", { class: "nwe-phase-count", text: totalSteps === 1 ? "1 step" : `${totalSteps} steps` })]),
                 h("div", { class: "nwe-phase-help", text: meta.help }),
             ]),
         ]),
-        list.length === 0 ? insertPoint(phase, 0, true) : null,
-        ...list.map((action, index) => stepCard(phase, action, index)),
-        list.length > 0 ? h("button", { type: "button", class: "nwe-add-row", "data-action": "add-step", "data-phase": phase, "data-at": String(list.length) }, [icon("plus"), "Add a step"]) : null,
+        ...list.map((item, index) => isActionBlock(item) ? actionBlockBox(phase, item, index, list.length) : stepCard(phase, item, String(index), -1, list.length)),
+        h("div", { class: "nwe-phase-actions d-flex gap-2 mt-1" }, [
+            h("button", { type: "button", class: "nwe-add-row", "data-action": "add-step", "data-phase": phase, "data-at": String(list.length) }, [icon("plus"), "Add a step"]),
+            h("button", { type: "button", class: "nwe-add-row", "data-action": "add-block", "data-phase": phase }, [icon("layers-outline"), "Add block"]),
+        ]),
     ]);
 }
 
@@ -2185,27 +2354,34 @@ function rowActions(kind, index, count, name, phase) {
     ]);
 }
 
-function stepCard(phase, action, index) {
-    const open = state.openStep === `${phase}:${index}`;
+function stepCard(phase, action, ref, blockIdx = -1, listLen = null) {
+    const refStr = String(ref);
+    const localIdx = blockIdx >= 0 ? Number(refStr.split(":")[1]) : Number(refStr);
+    const open = state.openStep === `${phase}:${refStr}`;
     const missing = action.type === "awx" ? !action.template_id : !scriptName(action.script);
     const list = payload.actions[phase] || [];
+    const count = listLen ?? list.length;
     const name = action.label || action.name || "Untitled step";
     const flags = [];
     if (action.when) flags.push(["call-split", `Only if ${whenPlain(action)}`]);
     if (action.type === "awx" && action.monitor !== false) flags.push(["timer-sand", "Waits for the job to finish"]);
-    return h("div", { class: `nwe-stepcard ${open ? "open" : ""} ${missing ? "bad" : ""}`, draggable: "true", "data-drag": "step", "data-phase": phase, "data-index": String(index) }, [
-        h("div", { class: "nwe-step-head", "data-action": "open-step", "data-phase": phase, "data-index": String(index), "aria-expanded": open ? "true" : "false" }, [
+    return h("div", { class: `nwe-stepcard ${open ? "open" : ""} ${missing ? "bad" : ""}`, draggable: "true", "data-drag": "step", "data-phase": phase, "data-ref": refStr, "data-index": String(localIdx) }, [
+        h("div", { class: "nwe-step-head", "data-action": "open-step", "data-phase": phase, "data-ref": refStr, "data-index": String(localIdx), "aria-expanded": open ? "true" : "false" }, [
             h("span", { class: "nwe-grip", title: "Drag to reorder", "aria-hidden": "true" }, [icon("drag-vertical")]),
             tile(action.type === "awx" ? "awx" : "nautobot"),
             h("div", { class: "nwe-step-main" }, [
                 h("div", { class: "nwe-step-title" }, [
-                    h("span", { "data-step-title": `${phase}:${index}`, text: name }),
+                    h("span", { "data-step-title": `${phase}:${refStr}`, text: name }),
                     h("span", { class: "nwe-tag", text: action.type === "awx" ? "AWX job" : "Nautobot script" }),
                 ]),
-                h("div", { class: "nwe-step-sum", "data-step-sum": `${phase}:${index}` }, [stepSummary(action)]),
+                h("div", { class: "nwe-step-sum", "data-step-sum": `${phase}:${refStr}` }, [stepSummary(action)]),
                 flags.length ? h("div", { class: "nwe-step-flags" }, flags.map(([glyph, text]) => h("span", { class: "nwe-tag blue" }, [icon(glyph), text]))) : null,
             ]),
-            rowActions("step", index, list.length, name, phase),
+            h("div", { class: "nwe-row-acts", role: "group", "aria-label": `${name} actions` }, [
+                h("button", { type: "button", class: "nwe-iconbtn", "data-action": "move-step", "data-phase": phase, "data-ref": refStr, "data-index": String(localIdx), "data-dir": "-1", disabled: localIdx === 0, title: "Move up", "aria-label": `Move ${name} up` }, [icon("arrow-up")]),
+                h("button", { type: "button", class: "nwe-iconbtn", "data-action": "move-step", "data-phase": phase, "data-ref": refStr, "data-index": String(localIdx), "data-dir": "1", disabled: localIdx >= count - 1, title: "Move down", "aria-label": `Move ${name} down` }, [icon("arrow-down")]),
+                h("button", { type: "button", class: "nwe-iconbtn danger", "data-action": "remove-step", "data-phase": phase, "data-ref": refStr, "data-index": String(localIdx), title: "Delete step", "aria-label": `Delete ${name}` }, [icon("trash-can-outline")]),
+            ]),
             h("span", { class: "nwe-chev", "aria-hidden": "true" }, [icon(open ? "chevron-up" : "chevron-down")]),
         ]),
     ]);
@@ -2396,8 +2572,8 @@ async function createScript(phase, index) {
     toast(result.data.detail || "Script created.");
 }
 
-function stepEditor(phase, action, index) {
-    const base = `actions.${phase}.${index}`;
+function stepEditor(phase, action, index, baseOverride) {
+    const base = baseOverride || `actions.${phase}.${index}`;
     const scripts = (config.scripts || []).filter((item) => !payload.source_repo || item.repo === String(payload.source_repo));
     const choices = scripts.length ? scripts : (config.scripts || []);
     const meta = scriptMeta(action);
@@ -2414,6 +2590,7 @@ function stepEditor(phase, action, index) {
         ]),
         h("div", { class: "nwe-grid" }, [
             gridField("Step name", h("input", { class: "form-control", "data-bind": `${base}.label`, value: action.label || "", placeholder: action.type === "awx" ? "Reboot the device" : "Check the device is reachable" }), "Shown on this card, in run history and in What happens.", false, true),
+            (() => { const bSel = moveBlockSelect(phase, String(index), resolveStepRef(phase, index)?.blockIndex ?? -1, action.label || action.name || "step"); return bSel ? gridField("Block", bSel) : null; })(),
             action.type === "awx"
                 ? gridField("Job template", h("div", { class: "nwe-template-pick" }, [
                     h("input", { class: `form-control nwe-template-id ${action.template_id ? "" : "is-invalid"}`, type: "number", min: "1", "data-bind": `${base}.template_id`, value: action.template_id ?? "", placeholder: "ID", "aria-label": "Job template ID" }),
@@ -2481,11 +2658,25 @@ function referencesFor(phase, index) {
 function earlierSteps(phase, index) {
     const order = PHASES.map(([name]) => name);
     const stop = order.indexOf(phase);
+    const stopRef = String(index ?? "");
     const found = [];
     order.forEach((name, phaseIndex) => {
-        (payload.actions[name] || []).forEach((action, actionIndex) => {
-            if (!action.name) return;
-            if (phaseIndex < stop || (phaseIndex === stop && actionIndex < index)) found.push(action);
+        if (phaseIndex > stop) return;
+        let hitStop = false;
+        (payload.actions[name] || []).forEach((item, idx) => {
+            if (hitStop) return;
+            if (isActionBlock(item)) {
+                (item.steps || []).forEach((child, cIdx) => {
+                    if (hitStop) return;
+                    const ref = `${idx}:${cIdx}`;
+                    if (phaseIndex === stop && ref === stopRef) { hitStop = true; return; }
+                    if (child && child.name) found.push(child);
+                });
+            } else {
+                const ref = String(idx);
+                if (phaseIndex === stop && ref === stopRef) { hitStop = true; return; }
+                if (item && item.name) found.push(item);
+            }
         });
     });
     return found;
@@ -2709,7 +2900,7 @@ function declFor(action, key) {
 }
 
 function setParamMode(phase, index, key, mode) {
-    const action = payload.actions[phase][index];
+    const action = resolveStepRef(phase, index)?.action;
     const map = varBucket(action);
     const decl = declFor(action, key);
     const value = map[key];
@@ -2828,7 +3019,7 @@ function condStore(action, tree) {
 }
 
 function condEdit(phase, index, change, rerender = true) {
-    const action = payload.actions[phase] && payload.actions[phase][index];
+    const action = resolveStepRef(phase, index)?.action;
     if (!action) return;
     const tree = condTree(action);
     if (!tree) return;
@@ -3354,29 +3545,13 @@ function changeList() {
         ];
     }
     const out = [...diffInputs(published.inputs || [], payload.inputs)];
-    const oldNames = new Set(PHASES.flatMap(([phase]) => ((published.actions || {})[phase] || []).map((action) => action.name)));
-    allSteps().forEach((action) => {
-        if (action.name && !oldNames.has(action.name)) out.push(["+", `New step ${action.label || action.name}`]);
-    });
+    out.push(...diffSteps(published.actions || {}, payload.actions || {}, PHASES.map(([p]) => p)));
     if ((published.description || "") !== (payload.description || "")) {
         out.push(["~", "The description changed"]);
     }
     if ((published.manual_duration_minutes || "") !== (payload.manual_duration_minutes || "")) {
         out.push(["~", `Manual effort per run: ${published.manual_duration_minutes ?? "—"} → ${payload.manual_duration_minutes ?? "—"} minutes`]);
     }
-    PHASES.forEach(([phase]) => {
-        const previous = new Map(((published.actions || {})[phase] || []).map((action) => [action.name, action]));
-        (payload.actions[phase] || []).forEach((action) => {
-            const old = previous.get(action.name);
-            if (!old) return;
-            if ((old.script || "") !== (action.script || "")) {
-                out.push(["~", `${action.label || action.name}: the script changed`]);
-            }
-            if ((old.template_id || "") !== (action.template_id || "") && action.type === "awx") {
-                out.push(["~", `${action.label || action.name}: the AWX template changed`]);
-            }
-        });
-    });
     if (!out.length) out.push(["~", "No changes people would notice, or only details inside a field."]);
     return out;
 }
@@ -3537,12 +3712,11 @@ function renderModal() {
         title = "Edit input · " + (inp.label || inp.key || "Untitled");
         body = inputEditor(inp, state.openInput, resolved.basePath);
     } else if (state.openStep) {
-        const _c = state.openStep.indexOf(":"); const phase = _c >= 0 ? state.openStep.slice(0, _c) : ""; const idxStr = _c >= 0 ? state.openStep.slice(_c + 1) : "";
-        const idx = Number(idxStr);
-        const act = (payload.actions[phase] || [])[idx];
-        if (act) {
-            title = "Edit step · " + (act.label || act.name || "Untitled step");
-            body = stepEditor(phase, act, idx);
+        const _c = state.openStep.indexOf(":"); const phase = _c >= 0 ? state.openStep.slice(0, _c) : ""; const refStr = _c >= 0 ? state.openStep.slice(_c + 1) : "";
+        const resolved = resolveStepRef(phase, refStr);
+        if (resolved && resolved.action) {
+            title = "Edit step · " + (resolved.action.label || resolved.action.name || "Untitled step");
+            body = stepEditor(phase, resolved.action, refStr, resolved.basePath);
         }
     }
     if (!body) {
@@ -3930,16 +4104,19 @@ function assign(path, value) {
     if (path === "key") payload._keyTouched = true;
     if (path.endsWith(".key") && path.startsWith("inputs.")) { const res = resolveInputPath(path); if (res?.input) res.input._keyTouched = true; }
     if (path.endsWith(".label") && path.startsWith("actions.")) {
-        const [, phase, index] = path.split(".");
-        followLabel(phase, Number(index));
-        const title = app.querySelector(`[data-step-title="${phase}:${index}"]`);
-        if (title) title.textContent = value || "Untitled step";
+        const res = resolveStepPath(path);
+        if (res && res.action) {
+            followLabel(res.phase, res.ref);
+            const title = app.querySelector(`[data-step-title="${res.phase}:${res.ref}"]`);
+            if (title) title.textContent = value || "Untitled step";
+        }
     }
     if (path.endsWith(".name") && path.startsWith("actions.")) {
-        const [, phase, index] = path.split(".");
-        const action = payload.actions[phase][Number(index)];
-        action._nameTouched = true;
-        paintKey(phase, Number(index));
+        const res = resolveStepPath(path);
+        if (res && res.action) {
+            res.action._nameTouched = true;
+            paintKey(res.phase, res.ref);
+        }
     }
     if (path === "name") {
         const title = document.getElementById("nwe-title");
@@ -4037,7 +4214,7 @@ app.addEventListener("input", (event) => {
     if (target.dataset.ns && state.newScript) {
         state.newScript[target.dataset.ns] = target.value;
         const [phase, index] = state.newScript.id.split(":");
-        refreshScriptPreview(payload.actions[phase][Number(index)]);
+        refreshScriptPreview(resolveStepRef(phase, index)?.action);
         return;
     }
     if (target.dataset.modelSearch != null) {
@@ -4056,23 +4233,23 @@ app.addEventListener("input", (event) => {
         return;
     }
     if (target.dataset.cond) {
-        applyCondPart(target.dataset.phase, Number(target.dataset.index), target.dataset.condPath, target.dataset.cond, target.value, target.tagName === "SELECT");
+        applyCondPart(target.dataset.phase, target.dataset.index, target.dataset.condPath, target.dataset.cond, target.value, target.tagName === "SELECT");
         return;
     }
     if (target.dataset.paramFixed && target.tagName === "INPUT") {
-        const action = payload.actions[target.dataset.phase][Number(target.dataset.index)];
+        const action = resolveStepRef(target.dataset.phase, target.dataset.ref ?? target.dataset.index)?.action;
         const key = target.dataset.paramKey;
         const map = varBucket(action);
         const decl = declFor(action, key);
         map[key] = fixedValue(target.value, decl && decl.type, map[key]);
         action._modes = { ...(action._modes || {}), [key]: "fixed" };
         touch();
-        paintStepSummary(target.dataset.phase, Number(target.dataset.index));
+        paintStepSummary(target.dataset.phase, target.dataset.index);
         return;
     }
     if (target.dataset.varVal) {
         const [phase, index] = target.dataset.varVal.split(":");
-        varBucket(payload.actions[phase][Number(index)])[target.dataset.old] = target.value;
+        varBucket(resolveStepRef(phase, index)?.action)[target.dataset.old] = target.value;
         touch();
         return;
     }
@@ -4125,6 +4302,60 @@ app.addEventListener("change", (event) => {
         }
         return;
     }
+    if (target.dataset.moveToBlock !== undefined) {
+        const [phase, refStr] = target.dataset.moveToBlock.split("|");
+        const resolved = resolveStepRef(phase, refStr);
+        const destBlockIdx = Number(target.value);
+        if (resolved && resolved.action && destBlockIdx !== resolved.blockIndex) {
+            const [moved] = resolved.list.splice(resolved.index, 1);
+            const phaseList = payload.actions[phase] || [];
+            if (destBlockIdx >= 0 && phaseList[destBlockIdx] && isActionBlock(phaseList[destBlockIdx])) {
+                phaseList[destBlockIdx].steps = phaseList[destBlockIdx].steps || [];
+                phaseList[destBlockIdx].steps.push(moved);
+            } else {
+                phaseList.push(moved);
+            }
+            state.openStep = "";
+            renderAll();
+            touch();
+        }
+        return;
+    }
+    if (target.dataset.blkComb) {
+        const [phase, idxStr] = target.dataset.blkComb.split(":");
+        const blk = (payload.actions[phase] || [])[Number(idxStr)];
+        const tree = asTree(blk && blk.when);
+        if (tree) {
+            const list = Array.isArray(tree.all) ? tree.all : Array.isArray(tree.any) ? tree.any : [tree];
+            blk.when = { [target.value === "any" ? "any" : "all"]: list };
+            renderAll();
+            touch();
+        }
+        return;
+    }
+    if (target.dataset.blkRule) {
+        const [phase, idxStr, rIdxStr, part] = target.dataset.blkRule.split(":");
+        const blk = (payload.actions[phase] || [])[Number(idxStr)];
+        const tree = asTree(blk && blk.when);
+        if (tree) {
+            const key = Array.isArray(tree.any) ? "any" : "all";
+            const list = Array.isArray(tree[key]) ? tree[key].map((r) => ({ ...r })) : [{ ...tree }];
+            const rule = list[Number(rIdxStr)];
+            if (rule) {
+                if (part === "var") rule.var = target.value;
+                else if (part === "op") {
+                    rule.op = target.value;
+                    if (["is_true", "is_false", "is_empty", "is_not_empty"].includes(rule.op)) delete rule.value;
+                } else if (part === "value") {
+                    rule.value = ["in", "not_in"].includes(rule.op) ? target.value.split(",").map((s) => s.trim()).filter(Boolean) : target.value;
+                }
+                blk.when = { [key]: list };
+                renderPreview();
+                touch();
+            }
+        }
+        return;
+    }
     if (target.dataset.grpComb) {
         const grp = payload.inputs[Number(target.dataset.grpComb)];
         const tree = asTree(grp && grp.when);
@@ -4161,7 +4392,7 @@ app.addEventListener("change", (event) => {
     }
     if (target.dataset.scriptPick) {
         const [phase, index] = target.dataset.scriptPick.split(":");
-        const action = payload.actions[phase][Number(index)];
+        const action = resolveStepRef(phase, index)?.action;
         if (target.value === NEW_SCRIPT) {
             state.newScript = { id: target.dataset.scriptPick, name: freeScriptName(action.label || action.name || "new script"), body: "", code: "", path: "", problems: [] };
         } else {
@@ -4200,18 +4431,18 @@ app.addEventListener("change", (event) => {
         return;
     }
     if (target.dataset.cond) {
-        applyCondPart(target.dataset.phase, Number(target.dataset.index), target.dataset.condPath, target.dataset.cond, target.value, true);
+        applyCondPart(target.dataset.phase, target.dataset.index, target.dataset.condPath, target.dataset.cond, target.value, true);
         return;
     }
     if (target.dataset.condChip !== undefined) {
         const path = target.dataset.condChip;
         const boxes = Array.from(app.querySelectorAll(`[data-cond-chip="${CSS.escape(path)}"][data-phase="${target.dataset.phase}"][data-index="${target.dataset.index}"]`));
-        applyCondPart(target.dataset.phase, Number(target.dataset.index), path, "value", boxes.filter((box) => box.checked).map((box) => box.value).join(", "), true);
+        applyCondPart(target.dataset.phase, target.dataset.index, path, "value", boxes.filter((box) => box.checked).map((box) => box.value).join(", "), true);
         return;
     }
     if (target.dataset.paramInput || target.dataset.paramAttr || (target.dataset.paramFixed && target.tagName === "SELECT")) {
         const phase = target.dataset.phase;
-        const index = Number(target.dataset.index);
+        const index = target.dataset.index;
         const action = payload.actions[phase][index];
         const key = target.dataset.paramKey;
         const map = varBucket(action);
@@ -4228,7 +4459,7 @@ app.addEventListener("change", (event) => {
     }
     if (target.dataset.varKey) {
         const [phase, index] = target.dataset.varKey.split(":");
-        const action = payload.actions[phase][Number(index)];
+        const action = resolveStepRef(phase, index)?.action;
         const map = varBucket(action);
         const value = map[target.dataset.old];
         const next = target.value.trim();
@@ -4597,12 +4828,117 @@ app.addEventListener("click", (event) => {
         input.columns.splice(Number(node.dataset.column), 1);
         renderAll();
         touch();
+    } else if (action === "add-block") {
+        const phase = node.dataset.phase;
+        payload.actions[phase] = payload.actions[phase] || [];
+        payload.actions[phase].push({ block: "New block", when: "", steps: [] });
+        state.openStep = "";
+        renderAll();
+        touch();
+        const el = app.querySelector(`[data-block-input="${phase}:${payload.actions[phase].length - 1}"]`);
+        if (el) { el.focus(); el.select(); }
+    } else if (action === "toggle-block-collapse") {
+        const bKey = `${node.dataset.phase}:${node.dataset.index}`;
+        if (state.collapsedBlocks.has(bKey)) state.collapsedBlocks.delete(bKey);
+        else state.collapsedBlocks.add(bKey);
+        renderEditor();
+    } else if (action === "toggle-block-cond") {
+        const bKey = `${node.dataset.phase}:${node.dataset.index}`;
+        state.openBlockCond = state.openBlockCond === bKey ? "" : bKey;
+        renderEditor();
+    } else if (action === "move-block") {
+        const phase = node.dataset.phase;
+        const list = payload.actions[phase] || [];
+        const idx = Number(node.dataset.index);
+        const to = idx + Number(node.dataset.dir);
+        if (to >= 0 && to < list.length) {
+            const [moved] = list.splice(idx, 1);
+            list.splice(to, 0, moved);
+            renderAll();
+            touch();
+        }
+    } else if (action === "remove-block") {
+        const phase = node.dataset.phase;
+        const idx = Number(node.dataset.index);
+        const blk = (payload.actions[phase] || [])[idx];
+        const children = (blk && Array.isArray(blk.steps)) ? blk.steps : [];
+        if (!children.length) {
+            payload.actions[phase].splice(idx, 1);
+            state.pendingBlockDelete = "";
+            renderAll();
+            touch();
+        } else {
+            state.pendingBlockDelete = `${phase}:${idx}`;
+            renderEditor();
+        }
+    } else if (action === "confirm-block-delete") {
+        const phase = node.dataset.phase;
+        const idx = Number(node.dataset.index);
+        const keep = node.dataset.keep === "1";
+        const blk = (payload.actions[phase] || [])[idx];
+        const children = (blk && Array.isArray(blk.steps)) ? blk.steps : [];
+        if (keep) payload.actions[phase].splice(idx, 1, ...children);
+        else payload.actions[phase].splice(idx, 1);
+        state.pendingBlockDelete = "";
+        state.openStep = "";
+        renderAll();
+        touch();
+    } else if (action === "cancel-block-delete") {
+        state.pendingBlockDelete = "";
+        renderEditor();
+    } else if (action === "blk-cond-add") {
+        const phase = node.dataset.phase;
+        const blk = (payload.actions[phase] || [])[Number(node.dataset.index)];
+        const firstKey = (allInputs().find((it) => it.key) || {}).key || "";
+        const rule = { var: firstKey ? `inputs.${firstKey}` : "", op: "is_true" };
+        const tree = asTree(blk.when);
+        if (!tree) blk.when = { all: [rule] };
+        else if (Array.isArray(tree.all)) blk.when = { all: [...tree.all, rule] };
+        else if (Array.isArray(tree.any)) blk.when = { any: [...tree.any, rule] };
+        else blk.when = { all: [tree, rule] };
+        renderAll();
+        touch();
+    } else if (action === "blk-cond-del") {
+        const phase = node.dataset.phase;
+        const blk = (payload.actions[phase] || [])[Number(node.dataset.index)];
+        const rIdx = Number(node.dataset.rule);
+        const tree = asTree(blk.when);
+        if (tree) {
+            const key = Array.isArray(tree.any) ? "any" : "all";
+            const list = (Array.isArray(tree[key]) ? [...tree[key]] : [tree]).filter((_, i) => i !== rIdx);
+            blk.when = list.length ? { [key]: list } : "";
+        }
+        renderAll();
+        touch();
+    } else if (action === "blk-cond-clear") {
+        const blk = (payload.actions[node.dataset.phase] || [])[Number(node.dataset.index)];
+        if (blk) blk.when = "";
+        renderAll();
+        touch();
     } else if (action === "add-step") {
         state.modalTrigger = node;
         state.modalFocusPending = true;
         state.openInput = -1;
         state.addType = false;
-        const actionRow = blankAction("nautobot", node.dataset.phase);
+        const phase = node.dataset.phase;
+        const actionRow = blankAction("nautobot", phase);
+        if (node.dataset.targetBlock !== undefined) {
+            actionRow.script = "";
+            actionRow.label = "";
+            actionRow.template_name = "";
+            actionRow.extra_vars = {};
+            actionRow.with = {};
+            const bIdx = Number(node.dataset.targetBlock);
+            const blk = (payload.actions[phase] || [])[bIdx];
+            if (blk && isActionBlock(blk)) {
+                blk.steps = blk.steps || [];
+                blk.steps.push(actionRow);
+                state.openStep = `${phase}:${bIdx}:${blk.steps.length - 1}`;
+                renderAll();
+                touch();
+                return;
+            }
+        }
         actionRow.script = "";
         actionRow.label = "";
         actionRow.template_name = "";
@@ -4658,19 +4994,20 @@ app.addEventListener("click", (event) => {
         renderAll();
     } else if (action === "add-when") {
         const phase = node.dataset.phase;
-        const index = Number(node.dataset.index);
-        const actionRow = payload.actions[phase][index];
-        condStore(actionRow, condNewRule(phase, index));
+        const ref = node.dataset.ref ?? node.dataset.index;
+        const actionRow = resolveStepRef(phase, ref)?.action;
+        if (!actionRow) return;
+        condStore(actionRow, condNewRule(phase, ref));
         renderAll();
         touch();
     } else if (action === "clear-when") {
-        const actionRow = payload.actions[node.dataset.phase][Number(node.dataset.index)];
+        const actionRow = resolveStepRef(node.dataset.phase, node.dataset.ref ?? node.dataset.index)?.action;
         actionRow.when = "";
         actionRow._whenMode = "visual";
         renderAll();
         touch();
     } else if (action === "when-jinja") {
-        const actionRow = payload.actions[node.dataset.phase][Number(node.dataset.index)];
+        const actionRow = resolveStepRef(node.dataset.phase, node.dataset.ref ?? node.dataset.index)?.action;
         const tree = asTree(actionRow.when);
         const text = tree ? compileCondition(tree) : typeof actionRow.when === "string" ? actionRow.when : "";
         if (text === null) {
@@ -4683,7 +5020,7 @@ app.addEventListener("click", (event) => {
         renderAll();
         if (changed) touch();
     } else if (action === "when-visual") {
-        const actionRow = payload.actions[node.dataset.phase][Number(node.dataset.index)];
+        const actionRow = resolveStepRef(node.dataset.phase, node.dataset.ref ?? node.dataset.index)?.action;
         if (actionRow.when && !asTree(actionRow.when)) {
             toast("This condition uses Jinja the builder can’t show, so it stays in Jinja.");
             return;
@@ -4696,23 +5033,23 @@ app.addEventListener("click", (event) => {
     } else if (action === "cond-wrap") {
         const kind = node.dataset.kind === "any" ? "any" : "all";
         const phase = node.dataset.phase;
-        const index = Number(node.dataset.index);
-        condEdit(phase, index, (tree) => ({ [kind]: [tree, condNewRule(phase, index)] }));
+        const ref = node.dataset.ref ?? node.dataset.index;
+        condEdit(phase, ref, (tree) => ({ [kind]: [tree, condNewRule(phase, ref)] }));
     } else if (action === "cond-add-rule" || action === "cond-add-group") {
         const phase = node.dataset.phase;
-        const index = Number(node.dataset.index);
+        const ref = node.dataset.ref ?? node.dataset.index;
         const base = node.dataset.condPath;
-        condEdit(phase, index, (tree) => {
+        condEdit(phase, ref, (tree) => {
             const list = condAt(tree, base);
             if (!Array.isArray(list)) return tree;
             const other = base.endsWith("all") ? "any" : "all";
-            list.push(action === "cond-add-rule" ? condNewRule(phase, index) : { [other]: [condNewRule(phase, index)] });
+            list.push(action === "cond-add-rule" ? condNewRule(phase, ref) : { [other]: [condNewRule(phase, ref)] });
             return tree;
         });
     } else if (action === "cond-remove") {
-        condRemove(node.dataset.phase, Number(node.dataset.index), node.dataset.condPath);
+        condRemove(node.dataset.phase, node.dataset.ref ?? node.dataset.index, node.dataset.condPath);
     } else if (action === "add-var") {
-        const actionRow = payload.actions[node.dataset.phase][Number(node.dataset.index)];
+        const actionRow = resolveStepRef(node.dataset.phase, node.dataset.ref ?? node.dataset.index)?.action;
         const map = varBucket(actionRow);
         const missing = ((scriptMeta(actionRow) || {}).params || []).find((param) => !(param.name in map));
         const key = missing ? missing.name : uniqueKey(actionRow.type === "awx" ? "variable" : "param", Object.keys(map));
@@ -4726,7 +5063,7 @@ app.addEventListener("click", (event) => {
             if (added.select) added.select();
         }
     } else if (action === "add-param") {
-        const actionRow = payload.actions[node.dataset.phase][Number(node.dataset.index)];
+        const actionRow = resolveStepRef(node.dataset.phase, node.dataset.ref ?? node.dataset.index)?.action;
         const key = node.dataset.key;
         const decl = declFor(actionRow, key);
         const input = inputByKey(key);
@@ -4736,16 +5073,18 @@ app.addEventListener("click", (event) => {
         const added = app.querySelector(`#nwe-p-${node.dataset.phase}-${node.dataset.index}-${key} select, #nwe-p-${node.dataset.phase}-${node.dataset.index}-${key} input, #nwe-p-${node.dataset.phase}-${node.dataset.index}-${key} textarea`);
         if (added) added.focus();
     } else if (action === "param-mode") {
-        setParamMode(node.dataset.phase, Number(node.dataset.index), node.dataset.key, node.dataset.mode);
+        setParamMode(node.dataset.phase, node.dataset.ref ?? node.dataset.index, node.dataset.key, node.dataset.mode);
     } else if (action === "step-type") {
-        changeStepType(node.dataset.phase, Number(node.dataset.index), node.dataset.type);
+        changeStepType(node.dataset.phase, node.dataset.ref ?? node.dataset.index, node.dataset.type);
     } else if (action === "key-from-label") {
-        const row = payload.actions[node.dataset.phase][Number(node.dataset.index)];
+        const ref = node.dataset.ref ?? node.dataset.index;
+        const row = resolveStepRef(node.dataset.phase, ref)?.action;
+        if (!row) return;
         row._nameTouched = false;
-        followLabel(node.dataset.phase, Number(node.dataset.index));
+        followLabel(node.dataset.phase, ref);
         renderEditor();
     } else if (action === "rm-var") {
-        const actionRow = payload.actions[node.dataset.phase][Number(node.dataset.index)];
+        const actionRow = resolveStepRef(node.dataset.phase, node.dataset.ref ?? node.dataset.index)?.action;
         delete varBucket(actionRow)[node.dataset.key];
         if (actionRow._modes) delete actionRow._modes[node.dataset.key];
         renderAll();
@@ -4754,23 +5093,24 @@ app.addEventListener("click", (event) => {
         if (event.target.closest(".nwe-row-acts, button, select, input, a")) return;
         state.modalTrigger = node;
         state.modalFocusPending = true;
-        state.openStep = `${node.dataset.phase}:${node.dataset.index}`;
+        state.openStep = `${node.dataset.phase}:${node.dataset.ref ?? node.dataset.index}`;
         state.openInput = -1;
         state.addType = false;
         renderAll();
     } else if (action === "remove-step") {
         const phase = node.dataset.phase;
-        const index = Number(node.dataset.index);
-        const row = payload.actions[phase][index];
+        const stepRes = resolveStepRef(phase, node.dataset.ref ?? node.dataset.index);
+        const row = stepRes?.action;
+        if (!row) return;
         const users = stepReferences(row.name, row);
         const label = row.label || row.name || "this step";
         if (users.length && !window.confirm(`Delete “${label}”? ${users.join(", ")} ${users.length === 1 ? "uses" : "use"} its result.`)) return;
-        payload.actions[phase].splice(index, 1);
+        stepRes.list.splice(stepRes.index, 1);
         state.openStep = "";
         renderAll();
         touch();
         toast(`Deleted “${label}”.`, () => {
-            payload.actions[phase].splice(index, 0, row);
+            stepRes.list.splice(stepRes.index, 0, row);
             renderAll();
             touch();
         });
@@ -4855,6 +5195,48 @@ app.addEventListener("dragover", (event) => {
 app.addEventListener("drop", (event) => {
     if (!drag) return;
     event.preventDefault();
+    if (drag.kind === "step") {
+        const src = resolveStepRef(drag.phase, drag.ref ?? drag.index);
+        if (!src || !src.action) { drag = null; return; }
+        const targetStep = event.target.closest('[data-drag="step"]');
+        const targetBlock = event.target.closest("[data-drop-block]");
+        const targetRoot = event.target.closest('[data-drop-root^="steps:"]');
+        if (targetStep && targetStep.dataset.phase === drag.phase) {
+            const dst = resolveStepRef(drag.phase, targetStep.dataset.ref ?? targetStep.dataset.index);
+            if (dst && (dst.list !== src.list || dst.index !== src.index)) {
+                const [row] = src.list.splice(src.index, 1);
+                dst.list.splice(dst.index, 0, row);
+                state.openStep = "";
+                drag = null;
+                renderAll();
+                touch();
+                return;
+            }
+        } else if (targetBlock && targetBlock.dataset.dropBlock.startsWith(drag.phase + ":")) {
+            const bIdx = Number(targetBlock.dataset.dropBlock.split(":")[1]);
+            const blk = (payload.actions[drag.phase] || [])[bIdx];
+            if (blk && isActionBlock(blk) && src.blockIndex !== bIdx) {
+                const [row] = src.list.splice(src.index, 1);
+                blk.steps = blk.steps || [];
+                blk.steps.push(row);
+                state.openStep = "";
+                drag = null;
+                renderAll();
+                touch();
+                return;
+            }
+        } else if (targetRoot && targetRoot.dataset.dropRoot === "steps:" + drag.phase && src.blockIndex >= 0) {
+            const [row] = src.list.splice(src.index, 1);
+            payload.actions[drag.phase].push(row);
+            state.openStep = "";
+            drag = null;
+            renderAll();
+            touch();
+            return;
+        }
+        drag = null;
+        return;
+    }
     if (drag.kind === "input") {
         const src = resolveInputRef(drag.ref ?? drag.index);
         if (!src || !src.input) { drag = null; return; }
@@ -4905,7 +5287,7 @@ app.addEventListener("drop", (event) => {
         const [row] = payload.inputs.splice(drag.index, 1);
         payload.inputs.splice(target, 0, row);
     }
-    if (drag.kind === "step" && node.dataset.phase === drag.phase && target !== drag.index) {
+    if (drag.kind === "block" && node.dataset.phase === drag.phase && target !== drag.index) {
         const list = payload.actions[drag.phase];
         const [row] = list.splice(drag.index, 1);
         list.splice(target, 0, row);

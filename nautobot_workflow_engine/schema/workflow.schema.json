@@ -135,7 +135,18 @@
     "pre_actions": {
       "type": "array",
       "items": {
-        "$ref": "#/$defs/action"
+        "if": {
+          "type": "object",
+          "required": [
+            "block"
+          ]
+        },
+        "then": {
+          "$ref": "#/$defs/action_block"
+        },
+        "else": {
+          "$ref": "#/$defs/action"
+        }
       },
       "title": "Pre-actions",
       "x-aliases": [
@@ -155,7 +166,18 @@
     "actions": {
       "type": "array",
       "items": {
-        "$ref": "#/$defs/action"
+        "if": {
+          "type": "object",
+          "required": [
+            "block"
+          ]
+        },
+        "then": {
+          "$ref": "#/$defs/action_block"
+        },
+        "else": {
+          "$ref": "#/$defs/action"
+        }
       },
       "title": "Actions",
       "x-aliases": [
@@ -174,7 +196,18 @@
     "post_actions": {
       "type": "array",
       "items": {
-        "$ref": "#/$defs/action"
+        "if": {
+          "type": "object",
+          "required": [
+            "block"
+          ]
+        },
+        "then": {
+          "$ref": "#/$defs/action_block"
+        },
+        "else": {
+          "$ref": "#/$defs/action"
+        }
       },
       "title": "Post-actions",
       "x-aliases": [
@@ -1094,6 +1127,41 @@
             "$ref": "#/$defs/input"
           },
           "title": "Grouped inputs"
+        }
+      }
+    },
+    "action_block": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "block"
+      ],
+      "properties": {
+        "block": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "title": "Block heading"
+        },
+        "when": {
+          "oneOf": [
+            {
+              "type": "string",
+              "maxLength": 10240
+            },
+            {
+              "type": "object",
+              "additionalProperties": true
+            }
+          ],
+          "title": "Run block when"
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/action"
+          },
+          "title": "Block steps"
         }
       }
     }

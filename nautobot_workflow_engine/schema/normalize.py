@@ -178,7 +178,45 @@ def _normalize_choices(choices):
     return normalized
 
 
+def is_action_block(item):
+    """True when an entry in an actions list is a block container rather than an action step."""
+    return isinstance(item, dict) and "block" in item and "type" not in item
+
+
+def iter_phase_actions(items, phase_key="actions"):
+    """Yield (action_dict, block_name, block_when, pointer) for top-level and blocked steps."""
+    for index, item in enumerate(items or []):
+        if not isinstance(item, dict):
+            continue
+        if is_action_block(item):
+            block_name = str(item.get("block") or "").strip()
+            block_when = item.get("when") if item.get("when") not in (None, "") else None
+            children = item.get("steps")
+            if isinstance(children, list):
+                for child_idx, child in enumerate(children):
+                    if isinstance(child, dict) and not is_action_block(child):
+                        yield child, block_name, block_when, f"/{phase_key}/{index}/steps/{child_idx}"
+            continue
+        yield item, "", None, f"/{phase_key}/{index}"
+
+
 def _normalize_action(item):
+    if is_action_block(item):
+        built = {"block": str(item.get("block") or "").strip()}
+        when = item.get("when")
+        if is_structured(when):
+            built["when"] = order_condition(when)
+        elif isinstance(when, str) and when.strip():
+            built["when"] = when.strip()
+        raw_steps = item.get("steps")
+        if isinstance(raw_steps, list):
+            built["steps"] = [
+                _normalize_action(child) if isinstance(child, dict) and not is_action_block(child) else child
+                for child in raw_steps
+            ]
+        else:
+            built["steps"] = [] if raw_steps is None else raw_steps
+        return built
     built = dict(item)
     preserved = built.pop("preserved", None)
     built.pop("order", None)
