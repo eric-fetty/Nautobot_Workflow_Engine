@@ -624,6 +624,7 @@ def _script_request(user, data):
         MAX_BODY_CHARS,
         SCRIPT_PERMISSION,
         check_script,
+        parameter_sources,
         parameters_spec,
         render_script,
         script_path,
@@ -631,7 +632,9 @@ def _script_request(user, data):
 
     name = str(data.get("name") or "").strip()
     path = script_path(name)
-    spec = parameters_spec(data.get("parameters") if isinstance(data.get("parameters"), list) else [])
+    raw_params = data.get("parameters") if isinstance(data.get("parameters"), list) else []
+    spec = parameters_spec(raw_params)
+    sources = parameter_sources(raw_params)
     can_write = user.has_perm(SCRIPT_PERMISSION)
     body = data.get("body") if can_write and isinstance(data.get("body"), str) else None
     problems = []
@@ -640,7 +643,13 @@ def _script_request(user, data):
     if body is not None and len(body) > MAX_BODY_CHARS:
         problems.append({"line": 0, "message": f"The code is too long. Keep it under {MAX_BODY_CHARS} characters."})
         body = None
-    content = render_script(path=path or "scripts/new_script.py", title=data.get("title") or name, spec=spec, body=body)
+    content = render_script(
+        path=path or "scripts/new_script.py",
+        title=data.get("title") or name,
+        spec=spec,
+        body=body,
+        sources=sources,
+    )
     lines = content.splitlines()
     first_body_line = lines.index("def run(params):") + 3 if "def run(params):" in lines else 0
     for problem in check_script(content):
@@ -1163,6 +1172,22 @@ class WorkflowViewSet(ViewSet):
                     )
                     payload["detail"] = blocker
                     return Response(payload, status=400)
+            if data.get("source") == "builder":
+                manual = definition.get("manual_duration_minutes")
+                if manual is None or isinstance(manual, bool) or not isinstance(manual, int) or manual <= 0:
+                    msg = "Manual effort per run is required and must be a positive whole number."
+                    err_payload = _errors_payload(
+                        [
+                            FieldError(
+                                "/manual_duration_minutes",
+                                "manual_duration_required",
+                                msg,
+                                path="manual_duration_minutes",
+                            )
+                        ]
+                    )
+                    err_payload["detail"] = msg
+                    return Response(err_payload, status=400)
             saved, revision = publish(
                 user=request.user,
                 workflow=workflow,

@@ -24,6 +24,16 @@ STARTER_NOTE = (
 )
 MAX_BODY_CHARS = 20000
 _ALLOWED_TOP = ("PARAMETERS",)
+_PY_TYPE = {
+    "string": "str",
+    "integer": "int",
+    "boolean": "bool",
+    "object": "object",
+    "multiobject": "list",
+    "list": "list",
+    "choice": "str",
+    "dict": "dict",
+}
 
 
 def scripts_dir():
@@ -82,12 +92,66 @@ def _model_label(value):
     return bool(dot) and all(re.fullmatch(r"\w+", part) for part in (app_label, model))
 
 
-def default_body(spec):
-    """A starter body: print every value the step passes, one line per parameter.
+def parameter_sources(rows):
+    """Return a map of valid parameter names to their source kind ("input" or "step")."""
+    sources = {}
+    for row in rows or []:
+        if not isinstance(row, dict):
+            continue
+        name = str(row.get("name") or "").strip()
+        if not name.isidentifier() or keyword.iskeyword(name) or name in sources:
+            continue
+        source = str(row.get("source") or "").strip().lower()
+        if source in ("input", "step"):
+            sources[name] = source
+    return sources
+
+
+def _unpack_line(name, entry):
+    """Format a typed local variable assignment unpacking one entry from params."""
+    kind = entry.get("type", "string")
+    py_type = _PY_TYPE.get(kind, "object")
+    required = bool(entry.get("required", True))
+    annotation = py_type if required else f"{py_type} | None"
+    notes = []
+    if entry.get("model"):
+        notes.append(entry["model"])
+    if entry.get("help"):
+        notes.append(re.sub(r"\s+", " ", str(entry["help"]).strip())[:100])
+    if not required:
+        notes.append("optional")
+    comment = f"  # {' — '.join(notes)}" if notes else ""
+    return f'{name}: {annotation} = params.get("{name}"){comment}'
+
+
+def default_body(spec, *, sources=None):
+    """A starter body: unpack typed variables for each parameter, then print what arrived.
 
     ``print()`` output goes to the run's log, so a new user sees exactly what arrived.
     """
-    lines = ["# Replace this with your logic."]
+    lines = []
+    sources = sources or {}
+    if spec:
+        inputs = [n for n in spec if sources.get(n) == "input"]
+        steps = [n for n in spec if sources.get(n) == "step"]
+        others = [n for n in spec if n not in inputs and n not in steps]
+        if inputs or steps:
+            if inputs:
+                lines.append("# Workflow inputs")
+                lines.extend(_unpack_line(n, spec[n]) for n in inputs)
+                lines.append("")
+            if steps:
+                lines.append("# Earlier step results")
+                lines.extend(_unpack_line(n, spec[n]) for n in steps)
+                lines.append("")
+            if others:
+                lines.append("# Additional parameters")
+                lines.extend(_unpack_line(n, spec[n]) for n in others)
+                lines.append("")
+        else:
+            lines.extend(_unpack_line(n, spec[n]) for n in spec)
+            lines.append("")
+    lines.append("# Replace this with your logic.")
     for name in spec:
         lines.append(f"print(f\"{name}: {{params.get('{name}')!r}}\")")
     if not spec:
@@ -97,11 +161,13 @@ def default_body(spec):
     return "\n".join(lines) + "\n"
 
 
-def render_script(*, path, title, spec, body=None):
+def render_script(*, path, title, spec, body=None, sources=None):
     """The whole file: a docstring, ``PARAMETERS`` and ``run(params)``."""
     title = re.sub(r"\s+", " ", str(title or "").strip()) or path
     title = title.replace('"""', "'''")[:120]
-    text = (body if body is not None and str(body).strip() else default_body(spec)).replace("\t", "    ")
+    text = (body if body is not None and str(body).strip() else default_body(spec, sources=sources)).replace(
+        "\t", "    "
+    )
     lines = text.rstrip("\n").splitlines() or ["pass"]
     indented = "\n".join(f"    {line}" if line.strip() else "" for line in lines)
     params = _literal(spec)
