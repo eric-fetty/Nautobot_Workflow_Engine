@@ -316,6 +316,8 @@ class WorkflowInput(BaseModel):
     choices = models.JSONField(null=True, blank=True)
     columns = models.JSONField(null=True, blank=True)
     visible_when = models.JSONField(null=True, blank=True)
+    group = models.CharField(max_length=120, blank=True, default="")
+    group_when = models.JSONField(null=True, blank=True)
     help_text = models.CharField(max_length=500, blank=True)
     placeholder = models.CharField(max_length=200, blank=True, default="")
     min_value = models.FloatField(null=True, blank=True)

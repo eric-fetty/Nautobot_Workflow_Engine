@@ -215,6 +215,21 @@ def _is_visible(row, values, user=None):
     for dep in row.depends_on or []:
         if not values.get(dep):
             return False
+    group_when = getattr(row, "group_when", None)
+    if group_when not in (None, "", {}):
+        from .executors import SafeUser
+
+        expr = when_to_jinja(group_when)
+        if expr:
+            context = {"inputs": values or {}}
+            if user is not None and getattr(user, "is_authenticated", False):
+                context["user"] = SafeUser.from_user(user)
+            try:
+                rendered = _render(expr, context)
+            except Exception:
+                return False
+            if str(rendered or "").strip().lower() in ("", "false", "none", "0", "no"):
+                return False
     visible_when = row.visible_when
     if isinstance(visible_when, str) and visible_when.strip():
         from .executors import SafeUser
@@ -359,10 +374,12 @@ def _resolve_objects(user, rows, cleaned):
 
 
 def _input_rows(definition):
+    from nautobot_workflow_engine.schema.normalize import iter_inputs
+
     rows = []
-    for index, item in enumerate(definition.get("inputs") or []):
-        if not isinstance(item, dict):
-            continue
+    for index, (item, current_group, current_group_when, _ptr) in enumerate(
+        iter_inputs(definition.get("inputs") or [])
+    ):
         row = WorkflowInput(
             key=item.get("key") or f"field-{index}",
             label=item.get("label") or item.get("key") or "Field",
@@ -376,6 +393,8 @@ def _input_rows(definition):
             placeholder=item.get("placeholder") or "",
             validators=item.get("validators"),
             visible_when=item.get("show_if"),
+            group=current_group,
+            group_when=current_group_when,
             columns=item.get("columns"),
         )
         row.content_type = _content_type(item.get("model"))

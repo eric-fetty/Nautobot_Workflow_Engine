@@ -601,3 +601,47 @@ export function referencedSteps(when) {
     while ((match = pattern.exec(String(when || "")))) found.add(match[1] || match[2]);
     return [...found];
 }
+
+/** Evaluate a structured condition tree client-side against an inputs map (for input section visibility). */
+export function evaluateCondition(tree, inputs = {}) {
+    if (!tree || typeof tree !== "object") return true;
+    if (Array.isArray(tree.all)) return tree.all.every((child) => evaluateCondition(child, inputs));
+    if (Array.isArray(tree.any)) return tree.any.some((child) => evaluateCondition(child, inputs));
+    if (!tree.var || !tree.op) return true;
+    const parts = String(tree.var).split(".");
+    if (parts[0] !== "inputs" || parts.length < 2) return true;
+    let cur = inputs[parts[1]];
+    for (let i = 2; i < parts.length && cur != null; i += 1) {
+        cur = typeof cur === "object" ? cur[parts[i]] : undefined;
+    }
+    const op = tree.op;
+    const val = tree.value;
+    const str = (x) => (typeof x === "boolean" ? (x ? "true" : "false") : x == null ? "" : String(x));
+    const truthy = (x) => {
+        if (typeof x === "boolean") return x;
+        if (Array.isArray(x)) return x.length > 0;
+        const t = str(x).trim().toLowerCase();
+        return t !== "" && !["false", "none", "0", "no"].includes(t);
+    };
+    const empty = (x) => x == null || x === "" || (Array.isArray(x) && x.length === 0);
+    if (op === "is_true") return truthy(cur);
+    if (op === "is_false") return !truthy(cur);
+    if (op === "is_empty") return empty(cur);
+    if (op === "is_not_empty") return !empty(cur);
+    if (op === "equals") return str(cur) === str(val);
+    if (op === "not_equals") return str(cur) !== str(val);
+    if (op === "in") return Array.isArray(val) && val.map(str).includes(str(cur));
+    if (op === "not_in") return !Array.isArray(val) || !val.map(str).includes(str(cur));
+    if (op === "contains") return Array.isArray(cur) ? cur.map(str).includes(str(val)) : str(cur).includes(str(val));
+    if (op === "not_contains") return Array.isArray(cur) ? !cur.map(str).includes(str(val)) : !str(cur).includes(str(val));
+    if (["gt", "gte", "lt", "lte"].includes(op)) {
+        const a = Number(cur);
+        const b = Number(val);
+        if (Number.isNaN(a) || Number.isNaN(b)) return false;
+        if (op === "gt") return a > b;
+        if (op === "gte") return a >= b;
+        if (op === "lt") return a < b;
+        return a <= b;
+    }
+    return true;
+}
