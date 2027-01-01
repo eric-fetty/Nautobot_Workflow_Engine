@@ -94,9 +94,7 @@ class RunHistoryPolishTestCase(TestCase):
         self.assertContains(response, 'id="per-page-select"')
 
     def test_leaving_a_custom_range_clears_it(self):
-        self.client.get(
-            self.url, {"time_range": "custom", "start": "2020-01-01T00:00", "end": "2020-01-02T00:00"}
-        )
+        self.client.get(self.url, {"time_range": "custom", "start": "2020-01-01T00:00", "end": "2020-01-02T00:00"})
         response = self.client.get(self.url, {"time_range": "365d"})
         self.assertEqual(response.context["selected_start"], "")
         self.assertEqual(self._chips(response)["time_range"]["value"], "Last 365 days")
